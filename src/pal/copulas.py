@@ -2252,11 +2252,28 @@ def _student_t_ppf_from_beta(probability: _VineArray, dof: float) -> _VineArray:
     """
     tail = 2 * np.minimum(probability, 1 - probability)
     central = tail > 0.5
-    root = special.betaincinv(
-        np.where(central, 0.5, dof / 2),
-        np.where(central, dof / 2, 0.5),
-        np.where(central, np.abs(2 * probability - 1), tail),
-    )
+    a = np.where(central, 0.5, dof / 2)
+    b = np.where(central, dof / 2, 0.5)
+    target = np.where(central, np.abs(2 * probability - 1), tail)
+    root = special.betaincinv(a, b, target)
+    if np.__name__ != "numpy":
+        # CuPy's inverse beta can return a finite but inaccurate root in the
+        # tails at large degrees of freedom. Check the probability residual
+        # and repair only those entries, keeping all arrays on the device.
+        residual = np.abs(special.betainc(a, b, root) - target)
+        repair = (target > 0) & (~np.isfinite(residual) | (residual > 1e-10 * target))
+        if np.any(repair):
+            active_a, active_b, active_target = a[repair], b[repair], target[repair]
+            lower = np.full_like(active_target, math.log(np.finfo(float).tiny))
+            upper = np.full_like(lower, -math.log(np.finfo(float).eps / 2))
+            # Logit coordinates resolve tiny roots as well as roots near one.
+            # 56 halvings reach double precision across this finite interval.
+            for _ in range(56):
+                midpoint = (lower + upper) / 2
+                below = special.betainc(active_a, active_b, special.expit(midpoint)) < active_target
+                lower = np.where(below, midpoint, lower)
+                upper = np.where(below, upper, midpoint)
+            root[repair] = special.expit((lower + upper) / 2)
     with errstate(divide="ignore", invalid="ignore"):
         squared_over_dof = np.where(central, root / (1 - root), (1 - root) / root)
     return np.sign(probability - 0.5) * np.sqrt(dof * squared_over_dof)

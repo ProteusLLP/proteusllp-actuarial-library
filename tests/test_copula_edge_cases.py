@@ -267,3 +267,14 @@ def test_student_t_quantile_is_accurate_in_the_far_tails(dof):
     for probabilities in (lower, 1 - np.array([1e-12, 1e-15])):
         quantile = asnumpy(copulas._student_t_ppf(xp.asarray(probabilities), dof))
         assert np.max(_tail_relative_error(quantile, probabilities, dof)) < 1e-6
+
+
+def test_student_t_large_dof_quantiles_against_high_precision_reference():
+    """Resolve large-degree tails against 80-digit incomplete-beta inversion."""
+    probabilities = xp.asarray([1e-12, 1e-15, 1e-100, 1e-200, 1e-299])
+    # Invert I_{1000/(1000+x*x)}(500, 1/2)/2 at 80 decimal digits.
+    expected = np.array(
+        [7.124228925314409, 8.070281832298524, 23.930617087826443, 38.61719445322675, 54.12415028021244]
+    )
+    quantile = asnumpy(copulas._student_t_ppf(probabilities, 1000.0))
+    np.testing.assert_allclose(quantile, -expected, rtol=3e-11, atol=0)
