@@ -82,6 +82,25 @@ A copula changes dependence by reordering simulations. It should not change eith
 
 Do not manually reorder `.values` when PAL coupling groups should propagate the reordering to related variables.
 
+## Measure and choose dependence
+
+Measure the dependence that simulated variables show, and choose copula parameters from a rank correlation or tail dependence coefficient:
+
+<!--pytest-codeblocks:cont-->
+
+```python
+from pal.copulas import GumbelCopula
+from pal.dependence import jep, tail_dependence
+
+both_in_worst_1pct = jep([motor, property_loss], tail_probability=0.01)
+upper_tail = tail_dependence(motor, property_loss, tail_probability=0.01)
+
+copula = GumbelCopula.from_kendall_tau(0.4, dimension=2)
+copula.upper_tail_dependence()
+```
+
+`jep` takes two or more variables (all must exceed their thresholds together). `jep_matrix`, `tail_dependence_matrix` and `blomqvist_beta_matrix` evaluate every pair of a `ProteusVariable` at once. Every copula has `kendall_tau()`, `spearman_rho()`, `blomqvist_beta()`, `lower_tail_dependence()`, `upper_tail_dependence()`, their `_matrix()` forms and `cdf()`.
+
 ## Frequency-severity models
 
 For a random number of random-sized claims:

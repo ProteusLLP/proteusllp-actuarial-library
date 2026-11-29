@@ -6,18 +6,25 @@ import typing as t
 from abc import ABC
 
 import numpy.typing as npt
+import scipy.stats
 
 from .. import ProteusVariable, StochasticScalar
 from .._correlation_preparation import RepairMode, prepare_correlation_matrix
-from .._maths import special
+from .._maths import asnumpy, special
 from .._maths import xp as np
 from ..qmc import (
     RandomizedQMCGenerator,  # noqa: F401  (forward reference in RandomGenerator)
     _draw_scenarios,
 )
 from ..types import RandomGenerator
-from ._numerics import _student_t_cdf
+from ._measures import PairSpec, pair_parameter_matrix
+from ._numerics import _bivariate_normal_cdf, _bivariate_t_cdf, _student_t_cdf, _student_t_ppf
 from .base import Copula
+
+# SciPy's type stubs give the arguments of the frozen multivariate normal and t
+# distributions, and the cdf option maxpts, the wrong types.
+_multivariate_normal: t.Any = scipy.stats.multivariate_normal
+_multivariate_t: t.Any = scipy.stats.multivariate_t
 
 
 class EllipticalCopula(Copula, ABC):
@@ -101,6 +108,12 @@ class GaussianCopula(EllipticalCopula):
 
     The Gaussian copula is an elliptical copula that models dependence through
     a multivariate normal distribution.
+
+    Its Kendall's tau is :math:`\tau = \tfrac{2}{\pi}\arcsin\rho` and its
+    Spearman's rho is :math:`\rho_S = \tfrac{6}{\pi}\arcsin\tfrac{\rho}{2}`.
+    Use :meth:`from_kendall_tau_matrix` or :meth:`from_spearman_rho_matrix` to
+    build the copula from rank correlations. The Gaussian copula has no tail
+    dependence unless :math:`\rho = 1`.
     """
 
     def __init__(
@@ -131,6 +144,83 @@ class GaussianCopula(EllipticalCopula):
             weights=weights,
             pattern=pattern,
         )
+
+    @classmethod
+    def from_kendall_tau_matrix(
+        cls,
+        tau_matrix: npt.ArrayLike,
+        *,
+        repair: RepairMode = "higham",
+        weights: npt.ArrayLike | None = None,
+        pattern: t.Sequence[tuple[int, int]] | None = None,
+    ) -> GaussianCopula:
+        r"""Create a Gaussian copula from a matrix of Kendall's :math:`\tau`.
+
+        Each correlation is :math:`\rho = \sin(\pi\tau/2)`. Rank correlations
+        estimated pair by pair do not always give a positive semidefinite
+        correlation matrix, so the usual repair options apply.
+
+        Args:
+            tau_matrix: Symmetric matrix of Kendall's tau values. Its diagonal is ignored.
+            repair: Whether and how to repair an invalid correlation matrix.
+            weights: Optional weights controlling correlation matrix repair.
+            pattern: Optional structural constraints on correlation matrix repair.
+
+        Returns:
+            The Gaussian copula whose pairs have those rank correlations.
+        """
+        matrix = pair_parameter_matrix("kendall_tau", tau_matrix, "gaussian", diagonal=1.0)
+        return cls(matrix, repair=repair, weights=weights, pattern=pattern)
+
+    @classmethod
+    def from_spearman_rho_matrix(
+        cls,
+        rho_matrix: npt.ArrayLike,
+        *,
+        repair: RepairMode = "higham",
+        weights: npt.ArrayLike | None = None,
+        pattern: t.Sequence[tuple[int, int]] | None = None,
+    ) -> GaussianCopula:
+        r"""Create a Gaussian copula from a matrix of Spearman's :math:`\rho_S`.
+
+        Each correlation is :math:`\rho = 2\sin(\pi\rho_S/6)`. Rank correlations
+        estimated pair by pair do not always give a positive semidefinite
+        correlation matrix, so the usual repair options apply.
+
+        Args:
+            rho_matrix: Symmetric matrix of Spearman's rho values. Its diagonal is ignored.
+            repair: Whether and how to repair an invalid correlation matrix.
+            weights: Optional weights controlling correlation matrix repair.
+            pattern: Optional structural constraints on correlation matrix repair.
+
+        Returns:
+            The Gaussian copula whose pairs have those rank correlations.
+        """
+        matrix = pair_parameter_matrix("spearman_rho", rho_matrix, "gaussian", diagonal=1.0)
+        return cls(matrix, repair=repair, weights=weights, pattern=pattern)
+
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+        """
+        return PairSpec("gaussian", float(self.correlation_matrix[i, j]))
+
+    def _cdf(self, points: t.Any) -> t.Any:
+        """Evaluate the multivariate normal distribution at the normal scores.
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+        """
+        scores = special.ndtri(points)
+        if points.shape[1] == 2:
+            return _bivariate_normal_cdf(scores[:, 0], scores[:, 1], float(self.correlation_matrix[0, 1]))
+        distribution = _multivariate_normal(
+            mean=None, cov=asnumpy(self.correlation_matrix), allow_singular=True, abseps=1e-6, releps=1e-6
+        )
+        return np.asarray(distribution.cdf(asnumpy(scores)), dtype=float).reshape(-1)
 
     def _transform_to_uniform(self, unnormalised_samples: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Transform normal samples to uniform using CDF.
@@ -185,6 +275,13 @@ class StudentsTCopula(EllipticalCopula):
 
     where :math:`\nu` is the degrees of freedom and :math:`\rho` is the correlation parameter.
 
+    Its Kendall's tau is :math:`\tau = \tfrac{2}{\pi}\arcsin\rho` for every
+    degrees of freedom, so :meth:`from_kendall_tau_matrix` is the usual way to
+    choose the correlations from data (Demarta and McNeil, 2005). Spearman's
+    rho depends on the degrees of freedom and is evaluated by numerical
+    integration. Use :meth:`from_tail_dependence_matrix` to choose the
+    correlations from tail dependence coefficients.
+
     Attributes:
         dof: Degrees of freedom of the Student's t copula.
     """
@@ -221,6 +318,86 @@ class StudentsTCopula(EllipticalCopula):
         if dof <= 0:
             raise ValueError("Degrees of Freedom must be positive")
         self.dof = dof
+
+    @classmethod
+    def from_kendall_tau_matrix(
+        cls,
+        tau_matrix: npt.ArrayLike,
+        dof: float,
+        *,
+        repair: RepairMode = "higham",
+        weights: npt.ArrayLike | None = None,
+        pattern: t.Sequence[tuple[int, int]] | None = None,
+    ) -> StudentsTCopula:
+        r"""Create a Student's t copula from a matrix of Kendall's :math:`\tau`.
+
+        Each correlation is :math:`\rho = \sin(\pi\tau/2)`. Rank correlations
+        estimated pair by pair do not always give a positive semidefinite
+        correlation matrix, so the usual repair options apply.
+
+        Args:
+            tau_matrix: Symmetric matrix of Kendall's tau values. Its diagonal is ignored.
+            dof: Degrees of freedom of the Student's t distribution.
+            repair: Whether and how to repair an invalid correlation matrix.
+            weights: Optional weights controlling correlation matrix repair.
+            pattern: Optional structural constraints on correlation matrix repair.
+
+        Returns:
+            The Student's t copula whose pairs have those rank correlations.
+        """
+        matrix = pair_parameter_matrix("kendall_tau", tau_matrix, "students_t", dof, diagonal=1.0)
+        return cls(matrix, dof, repair=repair, weights=weights, pattern=pattern)
+
+    @classmethod
+    def from_tail_dependence_matrix(
+        cls,
+        tail_dependence_matrix: npt.ArrayLike,
+        dof: float,
+        *,
+        repair: RepairMode = "higham",
+        weights: npt.ArrayLike | None = None,
+        pattern: t.Sequence[tuple[int, int]] | None = None,
+    ) -> StudentsTCopula:
+        r"""Create a Student's t copula from a matrix of tail dependence coefficients.
+
+        The upper and lower tail dependence coefficients of the Student's t
+        copula are equal, so one matrix specifies both. For a given degrees of
+        freedom each coefficient determines the correlation of its pair.
+
+        Args:
+            tail_dependence_matrix: Symmetric matrix of tail dependence
+                coefficients in :math:`[0, 1]`. Its diagonal is ignored.
+            dof: Degrees of freedom of the Student's t distribution.
+            repair: Whether and how to repair an invalid correlation matrix.
+            weights: Optional weights controlling correlation matrix repair.
+            pattern: Optional structural constraints on correlation matrix repair.
+
+        Returns:
+            The Student's t copula whose pairs have those tail dependence coefficients.
+        """
+        matrix = pair_parameter_matrix("upper_tail_dependence", tail_dependence_matrix, "students_t", dof, diagonal=1.0)
+        return cls(matrix, dof, repair=repair, weights=weights, pattern=pattern)
+
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+        """
+        return PairSpec("students_t", float(self.correlation_matrix[i, j]), float(self.dof))
+
+    def _cdf(self, points: t.Any) -> t.Any:
+        """Evaluate the multivariate Student's t distribution at the t scores.
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+        """
+        scores = _student_t_ppf(points, self.dof)
+        if points.shape[1] == 2:
+            return _bivariate_t_cdf(scores[:, 0], scores[:, 1], float(self.correlation_matrix[0, 1]), self.dof)
+        distribution = _multivariate_t(shape=asnumpy(self.correlation_matrix), df=self.dof, allow_singular=True)
+        return np.asarray(distribution.cdf(asnumpy(scores), maxpts=10_000 * points.shape[1]), dtype=float).reshape(-1)
 
     def _transform_to_uniform(self, unnormalised_samples: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Transform t-distributed samples to uniform using CDF.

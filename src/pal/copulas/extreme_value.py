@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 import typing as t
 
@@ -17,10 +18,16 @@ from ..qmc import (
     _draw_scenarios,
 )
 from ..types import RandomGenerator
-from .base import Copula
+from ._measures import PairSpec, pair_parameter_matrix
+from ._numerics import _logsumexp
+from .base import Copula, _SingleParameterCopula
+from .pair import PairCopula
+
+# The Galambos CDF sums over every subset of the variables.
+_GALAMBOS_MAX_CDF_DIMENSION = 12
 
 
-class GalambosCopula(Copula):
+class GalambosCopula(_SingleParameterCopula):
     r"""A class to represent a Galambos copula.
 
     The Galambos copula is an example of a multivariate extreme value copula,
@@ -48,7 +55,9 @@ class GalambosCopula(Copula):
 
         \lambda_U = 2^{-1/\theta}
 
-    where :math:`\theta > 0` is the copula parameter.
+    where :math:`\theta > 0` is the copula parameter. Use
+    :meth:`from_tail_dependence` or :meth:`from_kendall_tau` to choose
+    :math:`\theta` from a tail dependence coefficient or a rank correlation.
 
     The multivariate extension to :math:`d` dimensions is a complicated expression
     given in Joe (1997, Chapter 5), but it can be simulated using the max stable / reciprocal
@@ -67,6 +76,9 @@ class GalambosCopula(Copula):
         theta: Dependence parameter of the copula.
     """
 
+    _pair_family = "galambos"
+    _tail = "upper"
+
     def __init__(self, theta: float, dimension: int | None = None) -> None:
         """Initialize a Galambos copula.
 
@@ -79,6 +91,49 @@ class GalambosCopula(Copula):
         self.theta = theta
         if dimension is not None:
             self.dimension = dimension
+
+    @classmethod
+    def _from_pair_parameter(cls, parameter: float, dimension: int | None) -> GalambosCopula:
+        """Create the copula from its parameter.
+
+        Args:
+            parameter: Value of theta.
+            dimension: Number of variables.
+        """
+        return cls(parameter, dimension)
+
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+        """
+        return PairSpec("galambos", float(self.theta))
+
+    def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        r"""Evaluate the copula from its sum over subsets of the variables.
+
+        .. math::
+
+            \ln C(u) = \sum_{S \neq \emptyset} (-1)^{|S|}
+                \Bigl(\sum_{i \in S} (-\ln u_i)^{-\theta}\Bigr)^{-1/\theta}
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+        """
+        dimension = points.shape[1]
+        if dimension > _GALAMBOS_MAX_CDF_DIMENSION:
+            raise NotImplementedError(
+                f"The Galambos CDF is available for at most {_GALAMBOS_MAX_CDF_DIMENSION} dimensions"
+            )
+        log_a = np.log(-np.log(points))
+        log_c = np.zeros(points.shape[0])
+        for size in range(1, dimension + 1):
+            sign = -1.0 if size % 2 else 1.0
+            for subset in itertools.combinations(range(dimension), size):
+                log_c += sign * np.exp(-_logsumexp(-self.theta * log_a[:, list(subset)], axis=1) / self.theta)
+        return np.exp(log_c)
 
     def _generate_unnormalised(self, n_sims: int, rng: RandomGenerator) -> npt.NDArray[np.floating]:
         """Vectorised simulation from the d-dimensional Galambos copula.
@@ -422,6 +477,47 @@ class HuslerReissCopula(Copula):
         u = np.exp(-1.0 / z)
         return u.T
 
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+        """
+        return PairSpec("husler_reiss", float(self.adjusted_lambda_matrix[i, j]))
+
+    def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        """Evaluate the bivariate copula.
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+        """
+        if points.shape[1] != 2:
+            raise NotImplementedError("The Hüsler-Reiss CDF is available for two dimensions only")
+        # lambda = 0 is comonotonicity, approached by a very small value.
+        pair = PairCopula("husler_reiss", max(float(self.adjusted_lambda_matrix[0, 1]), 1e-9))
+        return pair._cdf_unrotated(points[:, 0], points[:, 1])
+
+    @classmethod
+    def from_kendall_tau_matrix(cls, tau_matrix: npt.ArrayLike) -> HuslerReissCopula:
+        r"""Create a Hüsler-Reiss copula from a matrix of Kendall's :math:`\tau`.
+
+        Each coefficient is inverted separately. The result is adjusted to a
+        valid Hüsler-Reiss matrix if necessary; see ``is_adjusted``.
+
+        Args:
+            tau_matrix: Symmetric matrix of non-negative Kendall's tau values.
+                Its diagonal is ignored.
+
+        Returns:
+            The copula whose pairs have those rank correlations.
+
+        Raises:
+            ValueError: If the matrix is not symmetric and non-negative, or a
+                value cannot be attained.
+        """
+        return cls(pair_parameter_matrix("kendall_tau", tau_matrix, "husler_reiss", diagonal=0.0))
+
     @property
     def tail_dependence_matrix(self) -> npt.NDArray[np.floating]:
         r"""Calculate the upper tail dependence matrix for the Hüsler-Reiss copula.
@@ -619,6 +715,47 @@ class ExtremalTCopula(Copula):
             raise ValueError("Correlation matrix diagonal must be all ones")
         self.nu = nu
         self.dimension = self.correlation_matrix.shape[0]
+
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+        """
+        return PairSpec("extremal_t", float(self.correlation_matrix[i, j]), float(self.nu))
+
+    def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        """Evaluate the bivariate copula.
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+        """
+        if points.shape[1] != 2:
+            raise NotImplementedError("The extremal-t CDF is available for two dimensions only")
+        rho = min(max(float(self.correlation_matrix[0, 1]), -1 + 1e-12), 1 - 1e-12)
+        return PairCopula("extremal_t", rho, parameter2=self.nu)._cdf_unrotated(points[:, 0], points[:, 1])
+
+    @classmethod
+    def from_kendall_tau_matrix(cls, tau_matrix: npt.ArrayLike, nu: float) -> ExtremalTCopula:
+        r"""Create an Extremal-t copula from a matrix of Kendall's :math:`\tau`.
+
+        Each coefficient is inverted separately. The degrees of freedom are not
+        determined by the rank correlation and must be supplied.
+
+        Args:
+            tau_matrix: Symmetric matrix of non-negative Kendall's tau values.
+                Its diagonal is ignored.
+            nu: Degrees of freedom parameter (must be > 0).
+
+        Returns:
+            The copula whose pairs have those rank correlations.
+
+        Raises:
+            ValueError: If the matrix is not symmetric and non-negative, or a
+                value cannot be attained.
+        """
+        return cls(pair_parameter_matrix("kendall_tau", tau_matrix, "extremal_t", nu, diagonal=1.0), nu)
 
     def _generate_unnormalised(self, n_sims: int, rng: RandomGenerator) -> npt.NDArray[np.floating]:
         """Exact simulation of the t-EV copula.

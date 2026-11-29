@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import functools
 import math
 import typing as t
 
+import numpy
 import numpy.typing as npt
 from numpy import errstate
 
@@ -75,6 +77,177 @@ def _student_t_pdf(values: t.Any, dof: float) -> t.Any:
 
 
 _VineArray = npt.NDArray[np.float64]
+
+# Points are processed in blocks so that the (points, nodes) integrand array
+# stays small however many points are requested.
+_BIVARIATE_BLOCK = 1 << 15
+_BIVARIATE_ORDER = 96
+# Joint lower tail points with x + y below minus this are integrated from perfect
+# negative dependence.
+_FAR_LOWER_TAIL = 3.0
+
+
+@functools.cache
+def _gauss_legendre(order: int) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Return host Gauss-Legendre nodes and weights on [-1, 1].
+
+    Args:
+        order: Number of nodes.
+    """
+    nodes, weights = numpy.polynomial.legendre.leggauss(order)
+    return nodes, weights
+
+
+def _correlation_integral(
+    x: t.Any,
+    y: t.Any,
+    lower: float,
+    upper: float,
+    kernel: t.Callable[[t.Any], t.Any],
+) -> t.Any:
+    """Integrate the bivariate density over the angle s with correlation sin(s).
+
+    Substituting r = sin(s) removes the singularity of the density at r = +-1,
+    leaving an integrand of the form kernel(q) / (2 pi) with
+    q = (x^2 - 2 x y sin s + y^2) / cos(s)^2. For some arguments it is steep
+    at the ends of the interval, so the quadrature nodes are clustered there
+    by s = lower + (upper - lower) h(w) with the smoothstep h(w) = w^2 (3 - 2w).
+
+    Args:
+        x: First coordinates, a flat array.
+        y: Second coordinates, a flat array of the same length.
+        lower: Lower limit of the angle.
+        upper: Upper limit of the angle.
+        kernel: The derivative of the CDF with respect to the correlation as a
+            function of q, without its 1 / (2 pi) factor.
+    """
+    nodes, weights = _gauss_legendre(_BIVARIATE_ORDER)
+    w = np.asarray(0.5 * (nodes + 1))
+    span = upper - lower
+    angle = lower + span * w * w * (3 - 2 * w)
+    node_weights = np.asarray(0.5 * weights) * 6 * w * (1 - w) * (span / (2 * math.pi))
+    sin_angle, inverse_cos_squared = np.sin(angle), 1 / np.cos(angle) ** 2
+    integral = np.empty_like(x)
+    with errstate(over="ignore", under="ignore", invalid="ignore"):
+        for start in range(0, x.size, _BIVARIATE_BLOCK):
+            block = slice(start, start + _BIVARIATE_BLOCK)
+            xb, yb = x[block, None], y[block, None]
+            # x^2 - 2 x y sin(s) + y^2 = (x - y sin s)^2 + y^2 cos(s)^2, which has no
+            # cancellation as s approaches +-pi/2.
+            q = (xb - yb * sin_angle) ** 2 * inverse_cos_squared + yb * yb
+            integral[block] = (kernel(q) * node_weights).sum(axis=1)
+    return integral
+
+
+def _bivariate_elliptical_cdf(
+    x: t.Any,
+    y: t.Any,
+    rho: float,
+    marginal_cdf: t.Callable[[t.Any], t.Any],
+    kernel: t.Callable[[t.Any], t.Any],
+    *,
+    independent_at_zero: bool,
+) -> t.Any:
+    """Evaluate a bivariate normal or Student's t CDF by integrating over the correlation.
+
+    The derivative of the bivariate normal CDF with respect to the correlation
+    is the bivariate normal density (Plackett, 1954). A Student's t variable
+    is a normal variable scaled by an independent chi-square mixing variable,
+    so its CDF is the mixture of normal CDFs and its derivative is the mixture
+    of normal densities.
+
+    The integral starts from a correlation at which the CDF is known. For the
+    normal distribution that is independence, except for negative correlation
+    far in the joint lower tail. There the CDF is much smaller than the
+    product of the margins, so it is integrated instead from perfect negative
+    dependence, where the CDF is the Frechet lower bound, to keep every term
+    positive and the relative accuracy of a small probability. Student's t
+    margins are dependent at zero correlation, so the t integral always
+    starts from perfect negative dependence.
+
+    Args:
+        x: First coordinate.
+        y: Second coordinate, broadcast against the first.
+        rho: Correlation, in [-1, 1].
+        marginal_cdf: Univariate CDF of the distribution.
+        kernel: The derivative with respect to the correlation as a function
+            of q, without its 1 / (2 pi) factor.
+        independent_at_zero: Whether the margins are independent at zero correlation.
+    """
+    x, y = np.broadcast_arrays(np.asarray(x, dtype=float), np.asarray(y, dtype=float))
+    shape = x.shape
+    x, y = x.ravel(), y.ravel()
+    cdf_x, cdf_y = marginal_cdf(x), marginal_cdf(y)
+    frechet_lower = np.maximum(cdf_x + cdf_y - 1, 0)
+    if rho >= 1:
+        return np.minimum(cdf_x, cdf_y).reshape(shape)
+    if rho <= -1:
+        return frechet_lower.reshape(shape)
+    upper = math.asin(rho)
+    if independent_at_zero:
+        result = cdf_x * cdf_y + _correlation_integral(x, y, 0.0, upper, kernel)
+        if rho < 0:
+            far_tail = (x < 0) & (y < 0) & (x + y < -_FAR_LOWER_TAIL)
+            if bool(np.any(far_tail)):
+                integral = _correlation_integral(x[far_tail], y[far_tail], -math.pi / 2, upper, kernel)
+                result[far_tail] = frechet_lower[far_tail] + integral
+    else:
+        result = frechet_lower + _correlation_integral(x, y, -math.pi / 2, upper, kernel)
+    return np.clip(result, 0.0, 1.0).reshape(shape)
+
+
+def _bivariate_normal_cdf(x: t.Any, y: t.Any, rho: float) -> t.Any:
+    """Evaluate the standard bivariate normal CDF.
+
+    Args:
+        x: First coordinate.
+        y: Second coordinate.
+        rho: Correlation, in [-1, 1].
+    """
+    return _bivariate_elliptical_cdf(x, y, rho, special.ndtr, lambda q: np.exp(-q / 2), independent_at_zero=True)
+
+
+def _bivariate_t_cdf(x: t.Any, y: t.Any, rho: float, dof: float) -> t.Any:
+    """Evaluate the standard bivariate Student's t CDF.
+
+    Args:
+        x: First coordinate.
+        y: Second coordinate.
+        rho: Correlation, in [-1, 1].
+        dof: Degrees of freedom.
+    """
+    return _bivariate_elliptical_cdf(
+        x,
+        y,
+        rho,
+        lambda value: _student_t_cdf(value, dof),
+        lambda q: np.exp(-dof / 2 * np.log1p(q / dof)),
+        independent_at_zero=False,
+    )
+
+
+def _log1mexp(value: t.Any) -> t.Any:
+    """Evaluate log(1 - exp(x)) for negative x on the active backend.
+
+    Args:
+        value: Negative arguments.
+    """
+    # expm1 is accurate for x near zero and log1p for very negative x.
+    with errstate(divide="ignore", invalid="ignore"):
+        return np.where(value > -math.log(2), np.log(-np.expm1(value)), np.log1p(-np.exp(value)))
+
+
+def _logsumexp(values: t.Any, axis: int) -> t.Any:
+    """Evaluate log(sum(exp(values))) along an axis on the active backend.
+
+    Args:
+        values: Array of logarithms, at least one entry of which is finite.
+        axis: Axis to reduce.
+    """
+    peak = np.max(values, axis=axis, keepdims=True)
+    with errstate(invalid="ignore"):
+        total = np.log(np.sum(np.exp(values - peak), axis=axis, keepdims=True)) + peak
+    return np.squeeze(total, axis=axis)
 
 
 def _open_unit(value: _FloatArray) -> _FloatArray:

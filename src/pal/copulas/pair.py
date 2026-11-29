@@ -8,9 +8,12 @@ from dataclasses import dataclass
 
 from numpy import errstate
 
-from .._maths import special
+from .._maths import scalar_or_array, special
 from .._maths import xp as np
+from ._measures import Measure, PairSpec, pair_measure, pair_parameter
 from ._numerics import (
+    _bivariate_normal_cdf,
+    _bivariate_t_cdf,
     _log_expm1,
     _open_unit,
     _student_t_cdf,
@@ -19,6 +22,7 @@ from ._numerics import (
     _student_t_tail,
     _VineArray,
 )
+from .archimedean import ClaytonCopula, FrankCopula, GumbelCopula, JoeCopula
 
 # Conditional quantiles without a closed form are found by Newton iteration.
 # Quadratic convergence means a step below the tolerance leaves an error far
@@ -243,6 +247,172 @@ class PairCopula:
             rotation: Pair copula rotation in degrees.
         """
         return cls("mm1", theta, rotation, delta)
+
+    @classmethod
+    def from_kendall_tau(
+        cls,
+        family: _PairFamily,
+        tau: float,
+        *,
+        parameter2: float | None = None,
+        rotation: _PairRotation = 0,
+    ) -> PairCopula:
+        r"""Create a pair copula with a given Kendall's :math:`\tau`.
+
+        Rotations of 90 and 270 degrees reverse the sign of the association, so
+        a negative tau is obtained by rotating a family with positive dependence.
+
+        Args:
+            family: Bivariate copula family.
+            tau: Kendall's tau of the pair, including the effect of the rotation.
+            parameter2: Degrees of freedom for Student's t and extremal-t. These
+                are not determined by tau.
+            rotation: Pair copula rotation in degrees.
+
+        Returns:
+            The pair copula with that rank correlation.
+
+        Raises:
+            ValueError: If the family and rotation cannot attain the value.
+            NotImplementedError: If the family cannot be parameterised by Kendall's tau.
+        """
+        if family == "independence":
+            if tau != 0:
+                raise ValueError("The independence copula has Kendall's tau of zero")
+            return cls()
+        unrotated = -tau if rotation in (90, 270) else tau
+        return cls(family, pair_parameter("kendall_tau", unrotated, family, parameter2), rotation, parameter2)
+
+    def _measure(self, measure: Measure) -> float:
+        """Evaluate a dependence measure of the unrotated copula.
+
+        Args:
+            measure: The measure to evaluate.
+        """
+        return pair_measure(measure, PairSpec(self.family, self.parameter, self.parameter2))
+
+    def _signed_measure(self, measure: Measure) -> float:
+        """Evaluate a rank correlation, which reverses sign under 90 and 270 degree rotations.
+
+        Args:
+            measure: The measure to evaluate.
+        """
+        value = self._measure(measure)
+        return -value if self.rotation in (90, 270) else value
+
+    def kendall_tau(self) -> float:
+        r"""Kendall's rank correlation :math:`\tau` of the pair.
+
+        Returns:
+            Kendall's tau, in :math:`[-1, 1]`.
+        """
+        return self._signed_measure("kendall_tau")
+
+    def spearman_rho(self) -> float:
+        r"""Spearman's rank correlation :math:`\rho_S` of the pair.
+
+        Returns:
+            Spearman's rho, in :math:`[-1, 1]`.
+        """
+        return self._signed_measure("spearman_rho")
+
+    def blomqvist_beta(self) -> float:
+        r"""Blomqvist's medial correlation :math:`\beta` of the pair.
+
+        Returns:
+            Blomqvist's beta, in :math:`[-1, 1]`.
+        """
+        return self._signed_measure("blomqvist_beta")
+
+    def lower_tail_dependence(self) -> float:
+        r"""Lower tail dependence coefficient :math:`\lambda_L` of the pair.
+
+        A 180-degree rotation interchanges the lower and upper tails. The 90
+        and 270 degree rotations have neither.
+
+        Returns:
+            The lower tail dependence coefficient, in :math:`[0, 1]`.
+        """
+        if self.rotation == 0:
+            return self._measure("lower_tail_dependence")
+        return self._measure("upper_tail_dependence") if self.rotation == 180 else 0.0
+
+    def upper_tail_dependence(self) -> float:
+        r"""Upper tail dependence coefficient :math:`\lambda_U` of the pair.
+
+        A 180-degree rotation interchanges the lower and upper tails. The 90
+        and 270 degree rotations have neither.
+
+        Returns:
+            The upper tail dependence coefficient, in :math:`[0, 1]`.
+        """
+        if self.rotation == 0:
+            return self._measure("upper_tail_dependence")
+        return self._measure("lower_tail_dependence") if self.rotation == 180 else 0.0
+
+    def cdf(self, u: t.Any, v: t.Any) -> t.Any:
+        r"""Evaluate the pair copula :math:`C(u, v) = P(U \le u, V \le v)`.
+
+        Args:
+            u: Probability of the first margin, in the unit interval. Arrays
+                are evaluated elementwise.
+            v: Probability of the second margin, broadcast against ``u``.
+
+        Returns:
+            The copula at each point.
+
+        Raises:
+            ValueError: If an argument lies outside the unit interval.
+        """
+        first, second = np.broadcast_arrays(np.asarray(u, dtype=float), np.asarray(v, dtype=float))
+        shape = first.shape
+        first, second = first.ravel(), second.ravel()
+        if not bool(np.all((first >= 0) & (first <= 1) & (second >= 0) & (second <= 1))):
+            raise ValueError("u and v must lie in the unit interval [0, 1]")
+        # The rotation identities evaluate the unrotated copula at reflected arguments.
+        clipped_u, clipped_v = _open_unit(first), _open_unit(second)
+        if self.rotation == 0:
+            result = self._cdf_unrotated(clipped_u, clipped_v)
+        elif self.rotation == 90:
+            result = clipped_v - self._cdf_unrotated(1 - clipped_u, clipped_v)
+        elif self.rotation == 180:
+            result = clipped_u + clipped_v - 1 + self._cdf_unrotated(1 - clipped_u, 1 - clipped_v)
+        else:
+            result = clipped_u - self._cdf_unrotated(clipped_u, 1 - clipped_v)
+        result = np.where((first <= 0) | (second <= 0), 0.0, np.clip(result, 0.0, 1.0))
+        return scalar_or_array(result.reshape(shape))
+
+    def _cdf_unrotated(self, u: t.Any, v: t.Any) -> t.Any:
+        """Evaluate the unrotated copula at points in the open unit square.
+
+        Args:
+            u: First margin.
+            v: Second margin.
+        """
+        theta = self.parameter
+        if self.family == "independence":
+            return u * v
+        if self.family == "gaussian":
+            return _bivariate_normal_cdf(special.ndtri(u), special.ndtri(v), theta)
+        if self.family == "students_t":
+            dof = self._second_parameter()
+            return _bivariate_t_cdf(_student_t_ppf(u, dof), _student_t_ppf(v, dof), theta, dof)
+        if self.family in ("clayton", "gumbel", "frank", "joe", "mm1"):
+            points = np.stack([u, v], axis=1)
+            if self.family == "mm1":
+                return GumbelCopula(theta * self._second_parameter())._cdf(points)
+            archimedean = {"clayton": ClaytonCopula, "gumbel": GumbelCopula, "frank": FrankCopula, "joe": JoeCopula}
+            return archimedean[self.family](theta)._cdf(points)
+        if self.family == "plackett":
+            # C = (S - R) / (2 (delta - 1)) = 2 delta u v / (S + R), which has no
+            # cancellation for small u and v and no singularity at delta = 1.
+            excess = theta - 1
+            s = 1 + excess * (u + v)
+            root = np.sqrt(1 + 2 * excess * (u * (1 - v) + v * (1 - u)) + excess**2 * (u - v) ** 2)
+            return 2 * theta * u * v / (s + root)
+        # C = exp(-V) = v exp(b - V) for the extreme-value families.
+        log_scale = self._extreme_value_terms(u, v)[0]
+        return v * np.exp(log_scale)
 
     @property
     def _independent(self) -> bool:

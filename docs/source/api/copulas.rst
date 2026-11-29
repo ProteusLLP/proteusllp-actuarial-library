@@ -50,6 +50,195 @@ Extreme-value and other copulas
    pal.copulas.MM1Copula
    pal.copulas.PlackettCopula
 
+Dependence measures
+-------------------
+
+Every copula in this module except the vine copula reports the dependence it
+implies between any two of its variables. The measures depend only on the
+copula, not on the marginal distributions, so they describe a model before
+anything is simulated and can be compared with the same measures estimated
+from simulated or historical data (see :doc:`dependence`).
+
+For a pair of variables with copula :math:`C`:
+
+.. math::
+
+    \tau &= 4\,\mathrm{E}[C(U, V)] - 1 \\
+    \rho_S &= 12 \int_0^1\!\!\int_0^1 C(u, v)\,du\,dv - 3 \\
+    \beta &= 4\,C(\tfrac12, \tfrac12) - 1 \\
+    \lambda_L &= \lim_{q \to 0} \frac{C(q, q)}{q}
+    \qquad
+    \lambda_U = \lim_{q \to 1} \frac{1 - 2q + C(q, q)}{1 - q}
+
+Kendall's :math:`\tau` and Spearman's :math:`\rho_S` are rank correlations,
+Blomqvist's :math:`\beta` measures dependence around the median, and
+:math:`\lambda_L` and :math:`\lambda_U` are the lower and upper tail dependence
+coefficients: the probability that one variable is extreme given that the
+other is. A copula can have strong rank correlation and no tail dependence,
+as the Gaussian copula does, so the tail coefficients are worth reading
+alongside :math:`\tau`.
+
+Each measure is a method of the copula taking the indices of the two variables
+(the first two by default), and a ``_matrix`` method evaluates every pair:
+
+.. code-block:: python
+
+   from pal.copulas import ClaytonCopula, GaussianCopula
+
+   clayton = ClaytonCopula(theta=2.0, dimension=3)
+   clayton.kendall_tau()               # theta / (theta + 2) = 0.5
+   clayton.lower_tail_dependence()     # 2 ** (-1 / theta) = 0.707
+   clayton.upper_tail_dependence()     # 0.0
+
+   gaussian = GaussianCopula([[1.0, 0.6, 0.2], [0.6, 1.0, 0.4], [0.2, 0.4, 1.0]])
+   gaussian.spearman_rho(0, 2)         # one pair
+   gaussian.kendall_tau_matrix()       # every pair
+
+The methods are :meth:`~pal.copulas.Copula.kendall_tau`,
+:meth:`~pal.copulas.Copula.spearman_rho`,
+:meth:`~pal.copulas.Copula.blomqvist_beta`,
+:meth:`~pal.copulas.Copula.lower_tail_dependence` and
+:meth:`~pal.copulas.Copula.upper_tail_dependence`, with the matrix forms
+:meth:`~pal.copulas.Copula.kendall_tau_matrix`,
+:meth:`~pal.copulas.Copula.spearman_rho_matrix`,
+:meth:`~pal.copulas.Copula.blomqvist_beta_matrix`,
+:meth:`~pal.copulas.Copula.lower_tail_dependence_matrix` and
+:meth:`~pal.copulas.Copula.upper_tail_dependence_matrix`. Kendall's tau,
+Blomqvist's beta and the tail coefficients have closed forms or one-dimensional
+integrals. Spearman's rho has a closed form for the Gaussian, Frank and
+Plackett copulas and is otherwise evaluated by numerical integration, which is
+accurate to better than :math:`10^{-9}` unless the rank correlation is above
+0.99.
+
+The pairs of a Gaussian or Student's t copula use the entries of its correlation
+matrix, those of a Hüsler-Reiss or extremal-t copula use the entries of its
+matrix, and those of an MM1 copula use its pairwise ``delta_matrix``. For the
+Archimedean and Galambos copulas every pair has the same dependence, so the
+methods do not need a dimension. The matrix methods do.
+
+Kendall's tau and Blomqvist's beta of the Gaussian and Student's t copulas are
+:math:`\tfrac{2}{\pi}\arcsin\rho` for every degrees of freedom, and the lower
+and upper tail dependence of the Student's t copula are equal. Spearman's rho
+of the Gaussian copula is :math:`\tfrac{6}{\pi}\arcsin\tfrac{\rho}{2}`; for the
+Student's t copula it depends on the degrees of freedom and is evaluated
+numerically. All extreme-value copulas have :math:`\lambda_L = 0`, and
+Blomqvist's beta is :math:`2^{\lambda_U} - 1`.
+
+Choosing parameters from dependence measures
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Dependence is more often known as a rank correlation or a tail dependence
+coefficient than as a copula parameter. The constructors below find the
+parameter that produces a given value of the measure. Their results satisfy
+``Copula.from_kendall_tau(tau).kendall_tau() == tau`` to within the accuracy of
+the numerical root finding, about :math:`10^{-9}`.
+
+For the single-parameter copulas (Clayton, Gumbel, Frank, Joe, Galambos and
+Plackett) the constructors take one value, which applies to every pair of
+variables:
+
+.. code-block:: python
+
+   from pal.copulas import ClaytonCopula, GumbelCopula
+
+   ClaytonCopula.from_kendall_tau(0.5, dimension=3)    # theta = 2
+   GumbelCopula.from_tail_dependence(0.5)              # theta = 1.71
+   GumbelCopula.from_spearman_rho(0.6)
+   GumbelCopula.from_blomqvist_beta(0.4)
+
+These are ``from_kendall_tau``, ``from_spearman_rho``, ``from_blomqvist_beta``
+and ``from_tail_dependence``. The tail dependence constructor applies to the
+lower tail for the Clayton copula and the upper tail for the Gumbel, Joe and
+Galambos copulas, and the Frank and Plackett copulas have none. Only the Frank
+and Plackett copulas can have negative dependence among these; for the others,
+reverse the sign of the association with a rotated :class:`~pal.copulas.PairCopula`.
+Rank correlations very close to one are not supported, because the integrals
+that define some of the measures become unreliable: the limit is about 0.99 for
+the Gumbel, Joe, Galambos and Plackett copulas, and :math:`\tau \approx 0.994`
+for the Frank copula, whose parameter is capped at 700.
+
+For the Gaussian, Student's t, Hüsler-Reiss and extremal-t copulas the
+constructors take a symmetric matrix and convert each entry:
+
+.. code-block:: python
+
+   import numpy as np
+   from pal.copulas import GaussianCopula, StudentsTCopula
+
+   tau = np.array([[1.0, 0.4, 0.2], [0.4, 1.0, 0.3], [0.2, 0.3, 1.0]])
+
+   # Each correlation is sin(pi * tau / 2)
+   gaussian = GaussianCopula.from_kendall_tau_matrix(tau)
+   student = StudentsTCopula.from_kendall_tau_matrix(tau, dof=5)
+
+Converting rank correlations estimated pair by pair does not always give a
+positive semidefinite correlation matrix, so these constructors accept the
+``repair``, ``weights`` and ``pattern`` options of the copulas themselves
+(see :doc:`correlation`). The constructors are
+:meth:`~pal.copulas.GaussianCopula.from_kendall_tau_matrix` and
+:meth:`~pal.copulas.GaussianCopula.from_spearman_rho_matrix` for the Gaussian
+copula, :meth:`~pal.copulas.StudentsTCopula.from_kendall_tau_matrix` and
+:meth:`~pal.copulas.StudentsTCopula.from_tail_dependence_matrix` for the
+Student's t copula, which also needs its degrees of freedom, and
+:meth:`~pal.copulas.HuslerReissCopula.from_kendall_tau_matrix` and
+:meth:`~pal.copulas.ExtremalTCopula.from_kendall_tau_matrix` for the
+extreme-value copulas, in addition to their existing
+``from_tail_dependence_matrix``. Demarta and McNeil (2005) recommend Kendall's
+tau for the Student's t copula, because Spearman's rho of that copula depends
+on the degrees of freedom.
+
+The CDF
+~~~~~~~
+
+:meth:`~pal.copulas.Copula.cdf` evaluates the copula,
+:math:`C(u_1, \ldots, u_d) = P(U_1 \le u_1, \ldots, U_d \le u_d)`, at one or
+many points. The last axis of its argument has one entry per dimension:
+
+.. code-block:: python
+
+   import numpy as np
+   from pal.copulas import ClaytonCopula
+
+   copula = ClaytonCopula(theta=2.0, dimension=2)
+   copula.cdf([0.99, 0.99])                      # both variables below their 99th percentiles
+   copula.cdf(np.array([[0.5, 0.5], [0.9, 0.9]]))  # two points
+
+   # Joint probability that both variables exceed their 99th percentiles
+   1 - 2 * 0.99 + copula.cdf([0.99, 0.99])
+
+The CDF is available for the Gaussian, Student's t, Clayton, Gumbel, Frank,
+Joe, MM1 and Plackett copulas in any dimension the copula supports, for the
+Galambos copula in up to 12 dimensions, and for the Hüsler-Reiss and
+extremal-t copulas in two dimensions. Values are accurate to about
+:math:`10^{-12}`, with the exception of the Gaussian and Student's t copulas in
+more than two dimensions, where SciPy integrates the multivariate distribution
+numerically (about :math:`10^{-5}`, on the CPU). It is evaluated in logarithms,
+so small joint probabilities keep their relative accuracy for strongly
+dependent copulas. A vine copula has no closed-form CDF and does not provide one.
+
+Together with the measures above, :meth:`~pal.copulas.PairCopula.cdf`,
+:meth:`~pal.copulas.PairCopula.kendall_tau` and the other measure methods of a
+:class:`~pal.copulas.PairCopula` apply to the edges of a vine, including their
+rotations, and :meth:`~pal.copulas.PairCopula.from_kendall_tau` creates an edge
+with a given rank correlation. Negative Kendall's tau is obtained by rotating
+a family with positive dependence by 90 or 270 degrees:
+
+.. code-block:: python
+
+   from pal.copulas import PairCopula
+
+   edge = PairCopula.from_kendall_tau("gumbel", -0.4, rotation=90)
+   edge.kendall_tau()    # -0.4
+
+References for dependence measures:
+
+- Demarta, S., & McNeil, A. J. (2005). The t copula and related copulas.
+  *International Statistical Review*, 73(1), 111-129.
+- Genest, C., & MacKay, J. (1986). The joy of copulas: bivariate distributions
+  with uniform marginals. *The American Statistician*, 40(4), 280-283.
+- Joe, H. (2015). *Dependence Modeling with Copulas*. Chapman and Hall.
+- Nelsen, R. B. (2006). *An Introduction to Copulas*, 2nd ed. Springer.
+
 Vine copulas
 ------------
 
