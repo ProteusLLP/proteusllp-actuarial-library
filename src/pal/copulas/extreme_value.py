@@ -1,0 +1,849 @@
+"""Extreme-value copulas: Galambos, Husler-Reiss and extremal t."""
+
+from __future__ import annotations
+
+import math
+import typing as t
+
+import numpy.typing as npt
+import scipy.stats
+
+from .. import ProteusVariable, StochasticScalar
+from .._maths import asnumpy
+from .._maths import xp as np
+from ..qmc import (
+    RandomizedQMCGenerator,  # noqa: F401  (forward reference in RandomGenerator)
+    _draw_active_scenarios,
+    _draw_scenarios,
+)
+from ..types import RandomGenerator
+from .base import Copula
+
+
+class GalambosCopula(Copula):
+    r"""A class to represent a Galambos copula.
+
+    The Galambos copula is an example of a multivariate extreme value copula,
+    which is particularly suited for modeling upper tail dependence between
+    random variables.
+
+    The bivariate cumulative distribution function (CDF) of the Galambos copula is given by:
+
+    .. math::
+
+        \begin{aligned}
+        C(u, v)
+          &= uv\exp\!\left\{
+              \left[(-\ln u)^{-\theta} + (-\ln v)^{-\theta}\right]^{-1/\theta}
+            \right\}
+        \end{aligned}
+
+    Its dependence structure is characterized by a single parameter,
+    :math:`\theta > 0`, which controls the strength of the upper tail dependence.
+
+    The upper tail dependence coefficient between any pair of variables in the
+    Galambos copula is given by:
+
+    .. math::
+
+        \lambda_U = 2^{-1/\theta}
+
+    where :math:`\theta > 0` is the copula parameter.
+
+    The multivariate extension to :math:`d` dimensions is a complicated expression
+    given in Joe (1997, Chapter 5), but it can be simulated using the max stable / reciprocal
+    Archimedean representation detailed in Mai (2018).
+
+
+    References:
+        Galambos, János. The Asymptotic Theory of Extreme Order Statistics. New York:
+        John Wiley & Sons, 1978.
+        Joe, H. (1997). Multivariate Models and Dependence Concepts. Chapman and Hall.
+        Mai, Jan-Frederik. "Exact Simulation of Reciprocal Archimedean Copulas."
+        Statistical Probability Letters (2018). arXiv preprint arXiv:1802.09996
+
+    Attributes:
+        dimension: Number of uniform margins in the copula.
+        theta: Dependence parameter of the copula.
+    """
+
+    def __init__(self, theta: float, dimension: int | None = None) -> None:
+        """Initialize a Galambos copula.
+
+        Args:
+            theta: Copula parameter (must be > 0).
+            dimension: Number of variables.
+        """
+        if theta <= 0:
+            raise ValueError("Theta must be in the range (0, inf)")
+        self.theta = theta
+        if dimension is not None:
+            self.dimension = dimension
+
+    def _generate_unnormalised(self, n_sims: int, rng: RandomGenerator) -> npt.NDArray[np.floating]:
+        """Vectorised simulation from the d-dimensional Galambos copula.
+
+        Exact algorithm based on the max stable / reciprocal Archimedean
+        representation in Mai (2018).
+
+        References:
+            Mai, Jan-Frederik. "Exact Simulation of Reciprocal Archimedean Copulas."
+            Statistical Probability Letters (2018). arXiv preprint arXiv:1802.09996
+
+        Args:
+            n_sims: Number of samples.
+            rng: Random generator.
+
+        Returns:
+            Samples on (0, 1)^d from the Galambos copula, with one row per
+            dimension and one column per simulation.
+        """
+        d = self.dimension
+        # Independence shortcut if needed
+        if self.theta < 1e-4:
+            return _draw_scenarios(rng, "uniform", 0, 1, size=(d, n_sims), scenario_axis=1)
+        # Compute c_theta for the Galambos copula in dimension d,
+        # S^{-1}(t) = c_theta * t^{-theta}, with c_theta = (num / den)^(-theta). The gamma
+        # functions overflow for small theta, so work with logarithms.
+        log_num_den = (
+            math.lgamma(d) + math.lgamma(1.0 / self.theta) - math.lgamma(d + 1.0 / self.theta) - math.log(self.theta)
+        )
+        c_theta = math.exp(-self.theta * log_num_den)
+
+        inv_theta = 1.0 / self.theta
+        c_th = c_theta
+
+        # Y holds the max stable representation for all samples
+        y = np.zeros((d, n_sims))
+
+        # Each row has its own Poisson process time T and radius R
+        # First jump times T ~ Exp(1)
+        t = rng.exponential(scale=1.0, size=n_sims)
+        r = c_th * (t ** (-self.theta))
+
+        # Loop over series terms, updating all active samples together
+        while True:
+            # For each sample, check whether the current radius still matters
+            y_min = y.min(axis=0)
+            active = r > y_min
+
+            if not np.any(active):
+                break  # all series truncated
+
+            # ``size`` arguments require a host integer. Transfer only this
+            # scalar count; all simulation arrays remain on the device.
+            active_indices = np.flatnonzero(active)
+            m = int(active_indices.size)
+
+            # Every iteration consumes coordinates of the original n_sims
+            # design, even when the number of active paths has decreased.
+            e = _draw_active_scenarios(
+                rng, "exponential", n_sims, active_indices, scale=1.0, size=(d, m), scenario_axis=1
+            )
+            e_sum = e.sum(axis=0, keepdims=True)
+
+            # Candidate contribution for Y on active rows
+            val = r[active] * e / e_sum
+
+            # Update Y on active rows with elementwise max
+            y_active = y[:, active]
+            np.maximum(y_active, val, out=y_active)
+            y[:, active] = y_active
+
+            # Advance the Poisson times and radii for active rows only
+            t[active] += _draw_active_scenarios(rng, "exponential", n_sims, active_indices, scale=1.0, size=m)
+            r[active] = c_th * (t[active] ** (-self.theta))
+
+        # Map max stable representation to uniforms:
+        # U_i = exp( - Y_i^{-1/theta} )
+        u = np.exp(-(y ** (-inv_theta)))
+        return u
+
+    def generate(
+        self, n_sims: int | None = None, rng: RandomGenerator | None = None
+    ) -> ProteusVariable[StochasticScalar]:
+        """Generate samples from the Galambos copula.
+
+        Exact algorithm based on the max stable / reciprocal Archimedean
+        representation in Mai (2018).
+
+        Mai, Jan-Frederik. "Exact Simulation of Reciprocal Archimedean Copulas."
+        Statistical Probability Letters (2018). arXiv preprint arXiv:1802.09996
+
+        Args:
+            n_sims: Number of simulations to generate. Uses config.n_sims if None.
+            rng: Random number generator. Uses config.rng if None.
+
+        Returns:
+            ProteusVariable with StochasticScalar values representing samples from the
+            Galambos copula.
+        """
+        return self._generate_base(n_sims, rng)
+
+
+class HuslerReissCopula(Copula):
+    r"""A class to represent a Hüsler-Reiss copula.
+
+    The Hüsler-Reiss copula is an example of a multivariate extreme value copula,
+    which is suited for modeling upper tail dependence between
+    random variables and allows for a flexible specification of tail dependency
+    for each bivariate pair of variables.
+
+    The bivariate cumulative distribution function (CDF) of the Hüsler-Reiss
+    copula is given by:
+
+    .. math::
+
+        \begin{aligned}
+        C(u_i, u_j)
+          &= \exp\Bigg\{
+              \ln u_i \, \Phi\!\left(
+                  \lambda_{ij}
+                  + \frac{1}{2\lambda_{ij}}
+                    \ln\!\left(\frac{-\ln u_i}{-\ln u_j}\right)
+              \right) \\
+          &\qquad\quad +
+              \ln u_j \, \Phi\!\left(
+                  \lambda_{ij}
+                  + \frac{1}{2\lambda_{ij}}
+                    \ln\!\left(\frac{-\ln u_j}{-\ln u_i}\right)
+              \right)
+            \Bigg\}
+        \end{aligned}
+
+    where :math:`\Phi` is the standard normal CDF and :math:`\lambda_{ij}` is the parameter
+    controlling the dependence between the two variables.
+
+    Its dependence structure is characterized by a matrix :math:`\lambda_{ij}`
+    which controls the strength of the upper tail dependence between each pair
+    of variables. Lower values in the matrix correspond to stronger dependence.
+    Hüsler and Reiss (1989) parameterise the same family by the reciprocal of
+    :math:`\lambda_{ij}`, so that larger values give stronger dependence there.
+
+    The upper tail dependence coefficient between any pair of variables
+    :math:`i` and :math:`j` in the Hüsler-Reiss copula is given by:
+
+    .. math::
+
+        \chi_{ij} = 2\left(1 - \Phi(\lambda_{ij})\right)
+
+    where :math:`\Phi` is the standard normal CDF and :math:`\lambda_{ij}` are
+    the elements of the lambda matrix.
+
+    References:
+        Hüsler, J., & Reiss, R. D. (1989). Maxima of normal random vectors: between
+        independence and complete dependence. Statistics & Probability Letters,
+        7(4), 283-286.
+
+    Attributes:
+        adjusted_lambda_matrix: Valid Hüsler-Reiss dependence matrix after any necessary adjustment.
+        dimension: Number of uniform margins in the copula.
+        is_adjusted: Whether the supplied Hüsler-Reiss matrix was adjusted.
+    """
+
+    is_adjusted: bool = False
+    """Indicates whether the provided lambda matrix was adjusted to ensure validity."""
+    dimension: int
+    """The dimension of the copula."""
+    adjusted_lambda_matrix: npt.NDArray[np.floating]
+    """The adjusted lambda matrix after ensuring validity."""
+
+    def __init__(
+        self,
+        lambda_matrix: npt.NDArray[np.floating] | list[list[float]],
+    ) -> None:
+        r"""Initialize a Hüsler-Reiss copula.
+
+        Its dependence structure is characterized by a matrix :math:`\Lambda_{ij}`
+        which controls the strength of the upper tail dependence between each pair
+        of variables. Lower values in the matrix correspond to stronger dependence.
+
+        The upper tail dependence coefficient between any pair of variables
+        :math:`i` and :math:`j` in the Hüsler-Reiss copula is given by:
+
+        .. math::
+
+            \chi_{ij} = 2\left(1 - \Phi(\lambda_{ij})\right)
+
+        where :math:`\Phi` is the standard normal CDF.
+
+        The parameters :math:`\lambda_{ij}` must be non-negative, and the matrix
+        must be symmetric. The diagonal elements :math:`\lambda_{ij}` must always
+        be zero. Values of :math:`\lambda_{ij}` are capped at 100 to avoid
+        numerical issues during simulation.
+
+        The matrix :math:`\lambda_{ij}` must satisfy certain conditions to ensure
+        it corresponds to a valid Hüsler-Reiss copula. In particular, the matrix
+        must be conditionally negative definite. That is, its square must correspond
+        to a valid variogram of a random field :math:`Z_j`:
+
+        .. math::
+
+            \lambda_{ij}^2 = \frac{1}{4}\left(
+                \operatorname{Var}(Z_i) + \operatorname{Var}(Z_j)
+                - 2\operatorname{Cov}(Z_i, Z_j)
+            \right)
+
+        This is checked during initialization by attempting to construct a valid
+        covariance matrix for the random process :math:`Z_i` from the provided
+        :math:`\lambda_{ij}` matrix.
+
+        If the provided matrix does not satisfy these conditions, it is adjusted
+        to the nearest valid matrix by modifying the eigenvalues of the corresponding
+        covariance matrix. The `is_adjusted` attribute will be set to True in this
+        case.
+
+        References:
+            Hüsler, J., & Reiss, R. D. (1989). Maxima of normal random vectors: between
+            independence and complete dependence. Statistics & Probability Letters,
+            7(4), 283-286.
+
+        Args:
+            lambda_matrix: Symmetric matrix :math:`\lambda_{ij}` determining the
+                pairwise dependency between variables.
+        """
+        # Copy, because the values are clipped in place below.
+        lambda_matrix = t.cast(npt.NDArray[np.floating], np.array(lambda_matrix, dtype=float))
+        if lambda_matrix.ndim != 2 or lambda_matrix.shape[0] != lambda_matrix.shape[1]:  # type: ignore[union-attr]
+            raise ValueError("Parameter matrix must be square")
+        if lambda_matrix.min() < 0.0:  # type: ignore[union-attr]
+            raise ValueError("Matrix values must be non-negative")
+        if not np.allclose(lambda_matrix, lambda_matrix.T):  # type: ignore[union-attr]
+            raise ValueError("Matrix must be symmetric")
+        if not np.allclose(np.diag(lambda_matrix), 0.0):  # type: ignore[union-attr]
+            raise ValueError("Matrix diagonal must be zero")
+
+        # calculate the covariance matrix from the lambda matrix
+        d = lambda_matrix.shape[0]  # type: ignore[union-attr]
+        np.clip(lambda_matrix, a_min=0, a_max=100, out=lambda_matrix)  # type: ignore[arg-type]
+        # pivot on the first variable to construct a covariance matrix
+        # consistent with the variogram defined by lambda_matrix squared
+        covariance_matrix = 2 * (lambda_matrix[0] ** 2 + lambda_matrix[:, 0, None] ** 2 - lambda_matrix**2)  # type: ignore[index,operator]
+        covariance_sub = covariance_matrix[1:, 1:]
+        vals, vecs = np.linalg.eigh(covariance_sub)
+        if vals.min() < 1e-6:
+            covariance_sub = vecs @ np.diag(np.clip(vals, a_min=1e-6, a_max=None)) @ vecs.T
+            self.is_adjusted = True
+        try:
+            chol_sub = np.linalg.cholesky(covariance_sub)
+            self._chol = np.zeros((d, d))
+            self._chol[1:, 1:] = chol_sub
+        except np.linalg.LinAlgError as e:
+            raise ValueError("Could not construct a valid correlation matrix") from e
+        covariance_matrix = self._chol @ self._chol.T
+        self.dimension = d
+        self.adjusted_lambda_matrix = (
+            np.sqrt(np.diag(covariance_matrix) + np.diag(covariance_matrix)[:, None] - 2 * covariance_matrix) / 2
+        )
+
+    def _generate_unnormalised(self, n_sims: int, rng: RandomGenerator) -> npt.NDArray[np.floating]:
+        """Exact simulation from a d-dimensional Hüsler-Reiss copula.
+
+        See Dombry-Engelke-Oesting (2016), Algorithm 2 (spectral measure on the
+        L1-sphere; numbered Algorithm 1 in arXiv:1506.04430v1).
+
+        References:
+            Dombry, C., Engelke, S., & Oesting, M. (2016). Exact simulation of max-stable
+            processes. Biometrika 103, no. 2 (2016): 303-17.
+
+        Args:
+            n_sims: Number of samples to generate.
+            rng: Random generator.
+
+        Returns:
+            Samples from the Hüsler-Reiss copula, with one row per dimension and
+            one column per simulation.
+        """
+        d = self.dimension
+
+        # Cholesky for Gaussian simulation
+        chol = self._chol
+        # Precompute variogram appearing in Proposition 4 / Remark 2
+        h = 2 * (self.adjusted_lambda_matrix**2)
+
+        # Z will hold the unit Fréchet max-stable vector
+        z = np.zeros((n_sims, d), dtype=float)
+
+        # Poisson process in 1/zeta with rate = d (Alg. 2 in Biometrika: Exp(N))
+        # So scale = 1 / rate = 1/d
+        zeta_inv = rng.exponential(scale=1.0 / d, size=n_sims)
+        zeta = 1.0 / zeta_inv
+
+        # Track which simulations are still active (have not met stopping criterion)
+        active = np.ones(n_sims, dtype=bool)
+
+        while np.any(active):
+            # Active indices
+            idx = np.where(active)[0]
+
+            # Stopping rule: while zeta > min_j Z_j for each simulation
+            min_z = z[idx].min(axis=1)
+            still_active = zeta[idx] > min_z
+
+            if not np.any(still_active):
+                break
+
+            idx = idx[still_active]
+            na = idx.size
+
+            # 1. Sample anchor indices T ~ Uniform{0,...,d-1}
+            t = _draw_active_scenarios(rng, "integers", n_sims, idx, low=0, high=d, size=na)
+
+            # 2. Sample Gaussian W ~ N(0, sigma^2 * R) for active sims
+            g = _draw_active_scenarios(rng, "standard_normal", n_sims, idx, size=(na, d), scenario_axis=0)
+            w = g @ chol.T  # shape (na, d)
+
+            # 3. Construct Y according to P_{x_T} (Proposition 4 / Remark 2):
+            #  Y_j = exp( W_j - W_T - H_{j,T} ) with H_{j,T} = sigma^2 * (1 - R_{j,T}).
+            w_anchor = w[np.arange(na), t]  # (na,)
+            h_for_t = h[:, t].T  # (na, d), row r: H_{j, T_r}
+
+            logy = w - w_anchor[:, None] - h_for_t
+            y = np.exp(logy)  # shape (na, d)
+
+            # 4. Normalize onto the L1-sphere
+            y_sum = y.sum(axis=1, keepdims=True)
+            y /= y_sum
+
+            # 5. Update max-stable vector Z = max(Z, zeta * Y)
+            contrib = zeta[idx][:, None] * y
+            z[idx] = np.maximum(z[idx], contrib)
+
+            # 6. Next Poisson point: zeta^{-1} += Exp(rate = d)
+            e = _draw_active_scenarios(rng, "exponential", n_sims, idx, scale=1.0 / d, size=na)
+            zeta_inv[idx] += e
+            zeta[idx] = 1.0 / zeta_inv[idx]
+
+            # Update active mask for next round
+            min_z_new = z[idx].min(axis=1)
+            active[idx] = zeta[idx] > min_z_new
+
+        # Transform to unit uniform margins: U = exp(-1/Z)
+        u = np.exp(-1.0 / z)
+        return u.T
+
+    @property
+    def tail_dependence_matrix(self) -> npt.NDArray[np.floating]:
+        r"""Calculate the upper tail dependence matrix for the Hüsler-Reiss copula.
+
+        The upper tail dependence coefficient between any pair of variables
+        :math:`i` and :math:`j` in the Hüsler-Reiss copula is given by:
+
+        .. math::
+
+            \chi_{ij} = 2\left(1 - \Phi(\lambda_{ij})\right)
+
+        where :math:`\Phi` is the standard normal CDF.
+
+        Returns:
+            npt.NDArray[np.floating]: A 2D array representing the upper tail dependence
+            coefficients between each pair of variables.
+        """
+        lambda_matrix = self.adjusted_lambda_matrix
+        tail_dependence_matrix = np.asarray(2.0 * (1.0 - scipy.stats.norm.cdf(asnumpy(lambda_matrix))))
+
+        return tail_dependence_matrix
+
+    @staticmethod
+    def calculate_lambda_from_tail_dependence(
+        tail_dependence_matrix: npt.NDArray[np.floating],
+    ) -> npt.NDArray[np.floating]:
+        r"""Calculate the lambda matrix from a given upper tail dependence matrix.
+
+        The upper tail dependence coefficient between any pair of variables
+        :math:`i` and :math:`j` in the Hüsler-Reiss copula is given by:
+
+        .. math::
+
+            \chi_{ij} = 2\left(1 - \Phi(\lambda_{ij})\right)
+
+        where :math:`\Phi` is the standard normal CDF.
+
+        This method inverts the above relationship to compute the lambda matrix from
+        the provided upper tail dependence coefficients.
+
+        .. math::
+
+            \lambda_{ij} = \Phi^{-1}\left(1 - \frac{\chi_{ij}}{2}\right)
+
+        where :math:`\Phi^{-1}` is the inverse standard normal CDF.
+
+        Args:
+            tail_dependence_matrix (npt.NDArray[np.floating]): A 2D array
+                representing the upper tail dependence coefficients between
+                each pair of variables.
+
+        Returns:
+            npt.NDArray[np.floating]: A 2D array representing the lambda matrix
+            corresponding to the given upper tail dependence coefficients.
+        """
+        chi_ij = tail_dependence_matrix
+        lambda_matrix = np.asarray(scipy.stats.norm.ppf(1.0 - asnumpy(chi_ij) / 2.0))
+
+        return lambda_matrix
+
+    @classmethod
+    def from_tail_dependence_matrix(cls, tail_dependence_matrix: npt.NDArray[np.floating]) -> HuslerReissCopula:
+        r"""Create a Hüsler-Reiss copula from a given upper tail dependence matrix.
+
+        The upper tail dependence coefficient between any pair of variables
+        :math:`i` and :math:`j` in the Hüsler-Reiss copula is given by:
+
+        .. math::
+
+            \chi_{ij} = 2\left(1 - \Phi(\lambda_{ij})\right)
+
+        where :math:`\Phi` is the standard normal CDF.
+
+        Args:
+            tail_dependence_matrix (npt.NDArray[np.floating]): A 2D array
+                representing the upper tail dependence coefficients between
+                each pair of variables.
+
+        Returns:
+            HuslerReissCopula: An instance of the Hüsler-Reiss copula initialized
+            with the lambda matrix corresponding to the given upper tail
+            dependence coefficients.
+        """
+        lambda_matrix = cls.calculate_lambda_from_tail_dependence(tail_dependence_matrix)
+        return cls(lambda_matrix)
+
+    def generate(
+        self, n_sims: int | None = None, rng: RandomGenerator | None = None
+    ) -> ProteusVariable[StochasticScalar]:
+        """Generate samples from the Hüsler-Reiss copula.
+
+        The simulation uses the exact algorithm from Dombry-Engelke-Oesting (2016)
+
+        References:
+            Dombry, C., Engelke, S., & Oesting, M. (2016). Exact simulation of max-stable
+            processes. Biometrika 103, no. 2 (2016): 303-17.
+
+        Args:
+            n_sims: Number of simulations to generate. Uses config.n_sims if None.
+            rng: Random number generator. Uses config.rng if None.
+
+        Returns:
+            ProteusVariable with StochasticScalar values representing samples from the
+            Hüsler-Reiss copula.
+        """
+        return self._generate_base(n_sims, rng)
+
+
+class ExtremalTCopula(Copula):
+    r"""A class to represent an Extremal-t copula.
+
+    The Extremal-t copula, also known as the t-EV copula, is an example of a
+    multivariate extreme value copula, which is suited for modeling upper tail
+    dependence between random variables.
+
+    The bivariate cumulative distribution function (CDF) of the Extremal-t copula is
+    given by:
+
+    .. math::
+
+        \begin{aligned}
+        C(u_i, u_j)
+          &= \exp\Bigg\{
+              \ln u_i \, t_{\nu+1}\!\left(
+                  \sqrt{\frac{\nu+1}{1-\rho_{ij}^2}}
+                  \left[
+                      \left(\frac{-\ln u_i}{-\ln u_j}\right)^{1/\nu}
+                      - \rho_{ij}
+                  \right]
+              \right) \\
+          &\qquad\quad +
+              \ln u_j \, t_{\nu+1}\!\left(
+                  \sqrt{\frac{\nu+1}{1-\rho_{ij}^2}}
+                  \left[
+                      \left(\frac{-\ln u_j}{-\ln u_i}\right)^{1/\nu}
+                      - \rho_{ij}
+                  \right]
+              \right)
+            \Bigg\}.
+        \end{aligned}
+
+    Its dependence structure is characterized by a correlation matrix and a degrees
+    of freedom parameter :math:`\nu > 0`, which controls the strength of the
+    upper tail dependence.
+
+    The upper tail dependence coefficient between any pair of variables :math:`i`
+    and :math:`j` in the Extremal-t copula is given by:
+
+    .. math::
+
+        \lambda_{ij} = 2\, t_{\nu+1}\left(-\sqrt{\frac{(\nu+1)(1-\rho_{ij})}{1+\rho_{ij}}}\right)
+
+    where :math:`t_{\nu+1}` is the CDF of a univariate t-distribution with
+    :math:`\nu+1` degrees of freedom and :math:`\rho_{ij}` is the correlation
+    between variables :math:`i` and :math:`j`.
+
+    The lower tail dependence coefficient is zero for all pairs of variables.
+
+    References:
+        Nikoloulopoulos, A. K., Joe, H., & Li, H. (2009). Extreme value properties of
+        multivariate t copulas. Extremes, 12(2), 129-148.
+
+    Attributes:
+        correlation_matrix: Correlation matrix specifying the elliptical or extremal-t dependence.
+        dimension: Number of uniform margins in the copula.
+        nu: Degrees of freedom controlling extremal-t dependence.
+    """
+
+    def __init__(
+        self,
+        correlation_matrix: npt.NDArray[np.floating],
+        nu: float,
+    ) -> None:
+        """Initialize an Extremal-t copula.
+
+        Args:
+            correlation_matrix: Correlation matrix determining the pairwise
+                dependency between variables. Must be positive
+                semi-definite. Only the diagonal and lower triangle are used;
+                the upper triangle is ignored and replaced by their transpose.
+            nu: Degrees of freedom parameter (must be > 0).
+        """
+        if nu <= 0:
+            raise ValueError("Degrees of freedom nu must be in the range (0, inf)")
+        matrix = np.array(correlation_matrix, dtype=float)
+        # validate correlation matrix
+        if matrix.ndim != 2 or (matrix.shape[0] != matrix.shape[1]):
+            raise ValueError("Correlation matrix must be square")
+        # The simulation reads whole columns, so an asymmetric matrix would
+        # silently give non-uniform margins.
+        self.correlation_matrix = np.tril(matrix) + np.tril(matrix, -1).T
+        if self.correlation_matrix.min() < -1.0 or self.correlation_matrix.max() > 1.0:
+            raise ValueError("Correlation matrix values must be in the range [-1, 1]")
+        if not np.allclose(np.diag(self.correlation_matrix), 1.0):
+            raise ValueError("Correlation matrix diagonal must be all ones")
+        self.nu = nu
+        self.dimension = self.correlation_matrix.shape[0]
+
+    def _generate_unnormalised(self, n_sims: int, rng: RandomGenerator) -> npt.NDArray[np.floating]:
+        """Exact simulation of the t-EV copula.
+
+        See Dombry-Engle-Oesting (2016).
+
+        References:
+            Dombry, C., Engelke, S., & Oesting, M. (2016). Exact simulation of max-stable
+            processes. Biometrika 103, no. 2 (2016): 303-17.
+
+        Args:
+            n_sims: Number of simulations on the scenario axis.
+            rng: Random number generator supplying the draws.
+        """
+        d = self.correlation_matrix.shape[0]
+
+        conditional_cholesky: list[npt.NDArray[np.floating]] = []
+        conditional_mu: list[npt.NDArray[np.floating]] = []
+        conditional_mask: list[npt.NDArray[np.bool_]] = []
+        rho = self.correlation_matrix
+        nu = self.nu
+
+        for j in range(d):
+            rho_j = rho[:, j]
+
+            # Schur Complement: Sigma_cond = rho - rho_j * rho_j^T
+            sigma_cond_full = rho - np.outer(rho_j, rho_j)
+
+            # Drop j-th row/col to avoid singularity
+            mask = np.ones(d, dtype=bool)
+            mask[j] = False
+
+            sigma_cond_sub = sigma_cond_full[mask][:, mask]
+
+            # Scale by (nu + 1)
+            covar_scaled = sigma_cond_sub / (nu + 1.0)
+
+            try:
+                l_sub = np.linalg.cholesky(covar_scaled)
+            except np.linalg.LinAlgError as e:
+                raise ValueError(
+                    "Could not compute Cholesky decomposition of "
+                    "conditional covariance matrix. "
+                    "Check that the correlation matrix is valid."
+                ) from e
+
+            conditional_cholesky.append(l_sub)
+            conditional_mu.append(rho_j)
+            conditional_mask.append(mask)
+
+        zeta = rng.exponential(1.0, size=n_sims)
+        chi_sq = rng.chisquare(df=nu + 1.0, size=(1, n_sims))
+
+        # Gaussian: Shape (d-1, n)
+        z_sub = _draw_scenarios(rng, "normal", size=(d - 1, n_sims), scenario_axis=1)
+        normal_dev_sub = conditional_cholesky[0] @ z_sub
+
+        # Scale deviations
+        scale_factor = np.sqrt((nu + 1.0) / chi_sq)
+        x_sub = normal_dev_sub * scale_factor
+        x = np.zeros((d, n_sims))
+        x[0, :] = 1.0
+
+        # Broadcasting mu (d-1, 1) against x_sub (d-1, n)
+        mu_sub_0 = conditional_mu[0][conditional_mask[0]][:, np.newaxis]
+        x[conditional_mask[0], :] = mu_sub_0 + x_sub
+
+        y = np.maximum(0, x) ** nu
+        samp = y / zeta
+        for j in range(1, d):
+            # Boolean mask for active samples
+            active_mask = np.ones(n_sims, dtype=bool)
+            current_zeta = rng.exponential(1.0, size=n_sims)
+
+            # Unpack parameters for speed
+            l_sub = conditional_cholesky[j]
+            mask_j = conditional_mask[j]
+            # Prepare mu as column vector (d-1, 1)
+            mu_sub = conditional_mu[j][mask_j][:, np.newaxis]
+
+            while True:  # 'active_mask' check is done inside via indices
+                # Find running samples: (1/zeta > samp[j])
+                # Subset active arrays
+                # We work with indices to avoid copying the whole big mask
+                active_idx = np.flatnonzero(active_mask)
+
+                if active_idx.size == 0:
+                    break
+
+                # Check thresholds
+                thresholds = samp[j, active_idx]
+                intensities = 1.0 / current_zeta[active_idx]
+
+                still_running_mask = intensities > thresholds
+
+                # Identify samples to process in this batch
+                process_idx = active_idx[still_running_mask]
+
+                # Samples that stopped are removed from active_mask
+                finished_idx = active_idx[~still_running_mask]
+                active_mask[finished_idx] = False
+
+                n_proc = process_idx.size
+                if n_proc == 0:
+                    break
+
+                # --- Generate Y anchored at j ---
+
+                # 1. Chi-Square & Normal
+                chi_sq_j = _draw_active_scenarios(
+                    rng, "chisquare", n_sims, process_idx, df=nu + 1.0, size=(1, n_proc), scenario_axis=1
+                )
+                z_sub_j = _draw_active_scenarios(
+                    rng, "normal", n_sims, process_idx, size=(d - 1, n_proc), scenario_axis=1
+                )
+
+                # 2. Cholesky & Scale
+                normal_dev = l_sub @ z_sub_j
+                scale_j = np.sqrt((nu + 1.0) / chi_sq_j)
+                x_sub_j = normal_dev * scale_j
+
+                # 3. Construct X_j (d, n_proc)
+                x_j = np.zeros((d, n_proc))
+                x_j[j, :] = 1.0
+                x_j[mask_j, :] = mu_sub + x_sub_j
+
+                # 4. Spectral Function Y
+                y_j = np.maximum(0, x_j) ** nu
+
+                # --- Acceptance Check (0...j-1) ---
+
+                # Candidates: Y_j / zeta
+                zeta_proc = current_zeta[process_idx]
+                candidates = y_j / zeta_proc
+
+                # Current values for indices 0 to j-1
+                currents = samp[0:j, process_idx]
+                cand_check = candidates[0:j, :]
+
+                # Violation: any(candidate > current) along dim 0
+                violation = np.any(cand_check >= currents, axis=0)
+
+                accepted_batch_mask = ~violation
+
+                if np.any(accepted_batch_mask):
+                    # Indices in the full array
+                    final_acc_idx = process_idx[accepted_batch_mask]
+
+                    # Accepted values
+                    acc_cand = candidates[:, accepted_batch_mask]
+                    acc_curr = samp[:, final_acc_idx]
+
+                    # Update Maxima (all dimensions 0..d)
+                    samp[:, final_acc_idx] = np.maximum(acc_curr, acc_cand)
+
+                # Increment Poisson Process
+                current_zeta[process_idx] += _draw_active_scenarios(
+                    rng, "exponential", n_sims, process_idx, scale=1.0, size=n_proc
+                )
+
+        # --- 5. Final Transform ---
+        # Transpose back to (n_samples, d) for standard format
+        # exp(-1/z)
+        return np.exp(-1.0 / samp)
+
+    def generate(
+        self, n_sims: int | None = None, rng: RandomGenerator | None = None
+    ) -> ProteusVariable[StochasticScalar]:
+        """Generate samples from the Extremal-t copula.
+
+        The simulation uses the exact algorithm from Dombry et al. (2016).
+
+        References:
+            Nikoloulopoulos, A. K., Joe, H., & Li, H. (2009). Extreme value properties of
+            multivariate t copulas. Extremes, 12(2), 129-148.
+            Dombry, C., Engelke, S., & Oesting, M. (2016). Exact simulation of max-stable
+            processes. Biometrika 103, no. 2 (2016): 303-17.
+
+
+        Args:
+            n_sims: Number of simulations to generate. Uses config.n_sims if None.
+            rng: Random number generator. Uses config.rng if None.
+
+        Returns:
+            ProteusVariable with StochasticScalar values representing samples from the
+            Extremal-t copula.
+        """
+        return self._generate_base(n_sims, rng)
+
+    @classmethod
+    def from_tail_dependence_matrix(
+        cls,
+        tail_dependence_matrix: npt.NDArray[np.floating],
+        nu: float,
+    ) -> ExtremalTCopula:
+        r"""Create an Extremal-t copula from a given upper tail dependence matrix.
+
+        The upper tail dependence coefficient between any pair of variables
+        :math:`i` and :math:`j` in the Extremal-t copula is given by:
+
+        .. math::
+
+            \chi_{ij} = 2 \, t_{\nu+1}\left(-\sqrt{
+            \frac{(\nu+1)(1-\rho_{ij})}{1+\rho_{ij}}}\right)
+
+        where :math:`t_{\nu+1}` is the CDF of a univariate t-distribution with
+        :math:`\nu+1` degrees of freedom and :math:`\rho_{ij}` is the correlation
+        between variables :math:`i` and :math:`j`.
+
+        This method inverts the above relationship to compute the correlation matrix
+        from the provided upper tail dependence coefficients.
+
+        Args:
+            tail_dependence_matrix (npt.NDArray[np.floating]): A 2D array
+                representing the upper tail dependence coefficients between
+                each pair of variables.
+            nu: Degrees of freedom parameter (must be > 0).
+
+        Returns:
+            ExtremalTCopula: An instance of the Extremal-t copula initialized
+            with the correlation matrix corresponding to the given upper tail
+            dependence coefficients.
+        """
+        chi_ij = tail_dependence_matrix
+        inv_t = np.asarray(scipy.stats.t.ppf(1 - asnumpy(chi_ij) / 2.0, df=nu + 1.0))
+        rho_matrix = -((inv_t**2) / (nu + 1.0) - 1) / ((inv_t**2) / (nu + 1.0) + 1)
+        np.fill_diagonal(rho_matrix, 1.0)
+        return cls(rho_matrix, nu)

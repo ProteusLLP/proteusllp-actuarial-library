@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from pal.distributions import Gamma, InverseBurr, InverseExponential, InverseParalogistic, InverseWeibull, LogLogistic
-from pal.fitting import _frozen_distribution
+from pal.fitting.families import _frozen_distribution
 
 
 @pytest.mark.parametrize(

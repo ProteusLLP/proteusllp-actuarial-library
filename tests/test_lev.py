@@ -39,7 +39,7 @@ from pal.distributions import (
     Weibull,
     WeightedDistribution,
 )
-from pal.fitting import _other_families, _supported_families
+from pal.fitting.families import _other_families, _supported_families
 
 
 @pytest.mark.parametrize(

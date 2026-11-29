@@ -16,7 +16,8 @@ from scipy import stats
 from ._maths import to_backend, xp
 from .config import config
 from .couplings import couple_stochastic_results
-from .fitting import FitResult, _prepare
+from .fitting import FitResult
+from .fitting.likelihood import _prepare
 from .qmc import _sample_rng
 from .stochastic_scalar import StochasticScalar
 
@@ -291,8 +292,8 @@ def asymptotic_parameter_uncertainty(
         weights: Observation weights used in the original fitted likelihood.
     """
     from . import distributions as d
-    from .fitting import _other_families, _supported_families
-    from .fitting_remaining import _discrete_families, _input
+    from .fitting.families import _other_families, _supported_families
+    from .fitting_remaining._common import _discrete_families, _input
     from .fitting_uncertainty_likelihood import _loglik, _parameter_names, _transform_types
 
     if not fit.converged:
