@@ -27,7 +27,7 @@ import scipy.optimize
 import scipy.special
 
 from .._maths import asnumpy
-from ._numerics import _bivariate_t_cdf, _log_expm1
+from ._numerics import _bivariate_t_cdf
 
 Measure = t.Literal[
     "kendall_tau",
@@ -252,9 +252,10 @@ def _clayton_cdf_grid(theta: float, u: numpy.ndarray[t.Any, t.Any], v: numpy.nda
         v: Second margin.
     """
     # C = (1 + (u^-theta - 1) + (v^-theta - 1))^(-1/theta), in logarithms.
+    first, second = -theta * numpy.log(u), -theta * numpy.log(v)
     log_terms = numpy.logaddexp(
         0.0,
-        numpy.logaddexp(_log_expm1(-theta * numpy.log(u)), _log_expm1(-theta * numpy.log(v))),
+        numpy.logaddexp(first + numpy.log(-numpy.expm1(-first)), second + numpy.log(-numpy.expm1(-second))),
     )
     return numpy.exp(-log_terms / theta)
 
@@ -808,6 +809,8 @@ def _parameter_from_tail_dependence(measure: Measure, value: float, family: str)
     upper = measure == "upper_tail_dependence"
     name = measure.replace("_", " ")
     if family == "clayton" and not upper:
+        if value == 1:
+            return _unattainable(name, value)
         return 0.0 if value == 0 else -math.log(2) / math.log(value)
     if family in ("gumbel", "joe") and upper:
         return math.log(2) / math.log(2 - value) if value < 1 else _unattainable(name, value)

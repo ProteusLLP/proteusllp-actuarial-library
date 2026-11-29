@@ -382,6 +382,7 @@ def tail_dependence_matrix(
     tail_probability: float | t.Sequence[float] = 0.01,
     *,
     tail: Tail = "upper",
+    normalization: t.Literal["symmetric", "conditional"] = "symmetric",
 ) -> npt.NDArray[numpy.float64]:
     r"""Estimate the tail dependence coefficient of every pair of variables.
 
@@ -396,7 +397,8 @@ def tail_dependence_matrix(
     :math:`q` the natural estimate is the proportion of the :math:`nq`
     simulations in which :math:`X_i` is extreme that are also extreme for
     :math:`X_j`. That is the joint exceedance probability divided by the
-    marginal exceedance probability, evaluated here for every pair together.
+    marginal exceedance probability. This is the ``normalization="conditional"``
+    estimate; the symmetric default averages the two directions geometrically.
 
     The estimate has a trade-off. A large :math:`q` gives a precise estimate of
     the dependence at that level, which can be well above the limit; a small
@@ -408,8 +410,10 @@ def tail_dependence_matrix(
 
     Ties in the data, such as the many zero losses of a frequency model, make the
     tail probability only approximate: all tied values are in or out of the
-    tail together, and the estimate is the conditional probability at that
-    threshold.
+    tail together. The default symmetric estimate is p_ij/sqrt(p_i*p_j),
+    the geometric mean of the two directional conditional probabilities.
+    Use normalization="conditional" for entry (i,j) = P(j extreme | i extreme).
+    These estimates agree when all marginal tail probabilities are equal.
 
     Args:
         variables: The variables, at least two.
@@ -417,9 +421,11 @@ def tail_dependence_matrix(
             variable, for example 0.01 for the largest 1% (``tail="upper"``) or the
             smallest 1% (``tail="lower"``). A sequence evaluates several levels.
         tail: ``"upper"`` for upper tail dependence or ``"lower"`` for lower.
+        normalization: ``"symmetric"`` for geometric-mean normalization or
+            ``"conditional"`` to condition each row on its own tail event.
 
     Returns:
-        Symmetric matrix with ones on the diagonal, or one such matrix for
+        Matrix with ones on the diagonal, symmetric by default, or one such matrix for
         each tail probability stacked along a leading axis when a sequence is
         given. An entry is NaN if no simulation lies in the tail of its variables.
 
@@ -433,8 +439,15 @@ def tail_dependence_matrix(
     if not several:
         joint = joint[None]
     marginal = numpy.diagonal(joint, axis1=-2, axis2=-1)
+    if normalization not in ("symmetric", "conditional"):
+        raise ValueError("normalization must be symmetric or conditional")
+    denominator = (
+        numpy.sqrt(marginal[..., :, None] * marginal[..., None, :])
+        if normalization == "symmetric"
+        else marginal[..., :, None]
+    )
     with numpy.errstate(divide="ignore", invalid="ignore"):
-        estimate = joint / numpy.sqrt(marginal[..., :, None] * marginal[..., None, :])
+        estimate = joint / denominator
     diagonal = numpy.arange(joint.shape[-1])
     estimate[..., diagonal, diagonal] = 1.0
     # A variable with nothing in its tail, such as a constant, has no estimate.
@@ -448,6 +461,7 @@ def tail_dependence(
     tail_probability: float | t.Sequence[float] = 0.01,
     *,
     tail: Tail = "upper",
+    normalization: t.Literal["symmetric", "conditional"] = "symmetric",
 ) -> float | npt.NDArray[numpy.float64]:
     r"""Estimate the tail dependence coefficient between two variables.
 
@@ -461,6 +475,8 @@ def tail_dependence(
             variable, for example 0.01 for the largest 1% (``tail="upper"``) or the
             smallest 1% (``tail="lower"``). A sequence evaluates several levels.
         tail: ``"upper"`` for upper tail dependence or ``"lower"`` for lower.
+        normalization: ``"symmetric"`` for the geometric mean of the two
+            directions, or ``"conditional"`` for P(y extreme | x extreme).
 
     Returns:
         The estimate, or an array with one estimate per tail probability.
@@ -469,7 +485,7 @@ def tail_dependence(
         ValueError: If a tail probability is not strictly between 0 and 1, or
             the variables differ in their number of simulations.
     """
-    result = tail_dependence_matrix([x, y], tail_probability, tail=tail)
+    result = tail_dependence_matrix([x, y], tail_probability, tail=tail, normalization=normalization)
     return scalar_or_array(result[..., 0, 1])
 
 
@@ -529,19 +545,18 @@ def blomqvist_beta(x: StochasticScalar | npt.ArrayLike, y: StochasticScalar | np
 def empirical_copula(variables: VariablesLike, points: npt.ArrayLike) -> t.Any:
     r"""Evaluate the empirical copula of simulated variables.
 
-    The empirical copula is the joint distribution function of the ranks of the
-    variables,
+    The checkerboard empirical copula spreads each tied group uniformly over
+    its marginal empirical probability interval. It evaluates
 
     .. math::
 
-        C_n(u_1, \ldots, u_d) = \frac{1}{n} \sum_{k=1}^n \prod_{i=1}^d
-            \mathbf{1}\left\{\frac{R_{ki}}{n + 1} \le u_i\right\}
+        C_n(u) = \frac{1}{n} \sum_{k=1}^n \prod_{i=1}^d
+        \left[\frac{u_i-F_{ni}(x_{ki}-)}{F_{ni}(x_{ki})-F_{ni}(x_{ki}-)}\right]_0^1.
 
-    where :math:`R_{ki}` is the rank of simulation :math:`k` of variable
-    :math:`i`. It does not depend on the marginal distributions, so it can be
-    compared directly with a copula's ``cdf`` to see whether a fitted copula
-    reproduces the simulated dependence, or to evaluate the joint probability
-    that every variable is below its own quantile.
+    Here the brackets clip to [0, 1]. This definition is invariant to a paired
+    permutation of observations, including discrete or zero-inflated margins.
+    A constant margin supplies no identified dependence information: two
+    constant margins give the independent checkerboard extension u*v.
 
     Args:
         variables: The variables.
@@ -561,17 +576,22 @@ def empirical_copula(variables: VariablesLike, points: npt.ArrayLike) -> t.Any:
     if grid.ndim == 0 or grid.shape[-1] != len(arrays):
         raise ValueError(f"points must have {len(arrays)} coordinates, one per variable")
     flat = np.asarray(grid.reshape(-1, len(arrays)))
-    ranks = np.empty((len(arrays), n))
-    order_positions = np.arange(1, n + 1) / (n + 1)
-    for row, array in enumerate(arrays):
-        ranks[row, np.argsort(array, kind="stable")] = order_positions
-    # Work through the points in blocks that bound the (points, simulations) array.
-    step = max(1, (1 << 25) // n)
+    if not numpy.all(numpy.isfinite(grid) & (grid >= 0) & (grid <= 1)):
+        raise ValueError("points must lie in the unit hypercube")
+    lower, width = [], []
+    for array in arrays:
+        ordered = np.sort(array)
+        left = np.searchsorted(ordered, array, side="left")
+        right = np.searchsorted(ordered, array, side="right")
+        lower.append(left / n)
+        width.append((right - left) / n)
+    # Bound each floating-point (points, simulations) temporary to about 32 MiB.
+    step = max(1, (1 << 22) // n)
     result = np.empty(flat.shape[0])
     for start in range(0, flat.shape[0], step):
         block = flat[start : start + step]
-        inside = np.ones((block.shape[0], n), dtype=bool)
+        inside = np.ones((block.shape[0], n))
         for row in range(len(arrays)):
-            inside &= ranks[row][None, :] <= block[:, row, None]
+            inside *= np.clip((block[:, row, None] - lower[row][None, :]) / width[row][None, :], 0, 1)
         result[start : start + step] = inside.mean(axis=1)
     return scalar_or_array(asnumpy(result).reshape(grid.shape[:-1]))

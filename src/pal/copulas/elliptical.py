@@ -217,10 +217,15 @@ class GaussianCopula(EllipticalCopula):
         scores = special.ndtri(points)
         if points.shape[1] == 2:
             return _bivariate_normal_cdf(scores[:, 0], scores[:, 1], float(self.correlation_matrix[0, 1]))
-        distribution = _multivariate_normal(
-            mean=None, cov=asnumpy(self.correlation_matrix), allow_singular=True, abseps=1e-6, releps=1e-6
+        result = _multivariate_normal.cdf(
+            asnumpy(scores),
+            mean=None,
+            cov=asnumpy(self.correlation_matrix),
+            allow_singular=True,
+            abseps=1e-6,
+            releps=1e-6,
         )
-        return np.asarray(distribution.cdf(asnumpy(scores)), dtype=float).reshape(-1)
+        return np.asarray(result, dtype=float).reshape(-1)
 
     def _transform_to_uniform(self, unnormalised_samples: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Transform normal samples to uniform using CDF.

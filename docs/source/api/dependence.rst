@@ -82,10 +82,13 @@ variable is extreme given that another is,
     \lambda_U = \lim_{q \to 0} P\left(X_j > F_j^{-1}(1 - q) \mid X_i > F_i^{-1}(1 - q)\right),
 
 with the corresponding limit for the lower tail. At a tail probability :math:`q`
-the estimate is the proportion of the simulations in which :math:`X_i` is in its
-tail that are also in the tail of :math:`X_j`, the JEP divided by the marginal
-exceedance probability. Both the estimate and the copula's own coefficient are
-available for every pair at once:
+the directional estimate is the proportion of simulations in which :math:`X_i`
+is in its tail that are also in the tail of :math:`X_j`, the JEP divided by the
+marginal exceedance probability. The default ``normalization="symmetric"`` uses
+the geometric mean of the two directional estimates. These coincide for equal
+marginal tail masses, but can differ with ties. Use ``normalization="conditional"``
+for entry :math:`(i,j)` to condition on variable :math:`i`. Both the estimate and
+the copula's own coefficient are available for every pair at once:
 
 .. code-block:: python
 
@@ -130,15 +133,19 @@ the dependence around the centre of the distribution.
 Empirical copula
 ----------------
 
-The empirical copula is the joint distribution function of the ranks of the
-variables,
+The empirical copula uses a checkerboard extension of the empirical marginal
+CDFs. For each observation and margin, let :math:`L_{ki}` and :math:`H_{ki}`
+be the fractions of observations strictly below and at or below that value.
+Then
 
 .. math::
 
     C_n(u_1, \ldots, u_d) = \frac{1}{n} \sum_{k=1}^n \prod_{i=1}^d
-        \mathbf{1}\left\{\frac{R_{ki}}{n + 1} \le u_i\right\},
+        \operatorname{clip}\left(\frac{u_i-L_{ki}}{H_{ki}-L_{ki}},0,1\right).
 
-where :math:`R_{ki}` is the rank of simulation :math:`k` of variable :math:`i`.
+This gives uniform margins, treats tied observations equally, and is invariant
+to permutation of the simulations. Constant margins contribute their evaluation
+probability, so two constant variables give :math:`C_n(u,v)=uv`.
 Comparing it with a copula's :meth:`~pal.copulas.Copula.cdf` shows whether the
 copula reproduces the dependence in the data:
 

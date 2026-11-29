@@ -10,7 +10,6 @@ import time
 
 import numpy as np
 import pytest
-import scipy.stats
 
 import pal
 from pal import ProteusVariable, StochasticScalar, config, dependence
@@ -465,9 +464,10 @@ def test_blomqvist_beta_matches_the_copula_cdf_at_the_centre():
 def test_empirical_copula_follows_its_definition():
     rng = np.random.default_rng(6)
     data = rng.standard_normal((3, 50))
-    pseudo = np.array([scipy.stats.rankdata(row) / 51 for row in data])
+    lower = np.array([np.mean(row[:, None] > row, axis=1) for row in data])
+    widths = np.array([np.mean(row[:, None] == row, axis=1) for row in data])
     points = rng.uniform(size=(20, 3))
-    expected = np.array([np.mean(np.all(pseudo.T <= p, axis=1)) for p in points])
+    expected = np.array([np.mean(np.prod(np.clip((p[:, None] - lower) / widths, 0, 1), axis=0)) for p in points])
     np.testing.assert_allclose(dependence.empirical_copula(data, points), expected, atol=1e-12)
 
 
@@ -497,7 +497,9 @@ def test_empirical_copula_boundary_and_independence_values():
 def test_empirical_copula_of_a_simulation_matches_the_copula_cdf(copula):
     uniforms = copula.generate(200_000)
     points = np.random.default_rng(8).uniform(0.05, 0.95, size=(15, copula.dimension))
-    np.testing.assert_allclose(dependence.empirical_copula(uniforms, points), copula.cdf(points), atol=0.006)
+    np.testing.assert_allclose(
+        dependence.empirical_copula(uniforms, points), host_values(copula.cdf(points)), atol=0.006
+    )
 
 
 def test_empirical_copula_is_the_same_when_points_are_processed_in_several_blocks():

@@ -7,6 +7,7 @@ import typing as t
 from dataclasses import dataclass
 
 from numpy import errstate
+from numpy.polynomial.legendre import leggauss
 
 from .._maths import scalar_or_array, special
 from .._maths import xp as np
@@ -36,6 +37,9 @@ _LOGIT_LOWER = math.log(np.finfo(float).tiny)
 
 
 _LOGIT_UPPER = -math.log(np.finfo(float).eps / 2)
+_SURVIVAL_NODES, _SURVIVAL_WEIGHTS = leggauss(32)
+_SURVIVAL_NODES = (_SURVIVAL_NODES + 1) / 2
+_SURVIVAL_WEIGHTS = _SURVIVAL_WEIGHTS / 2
 
 
 _PairFamily = t.Literal[
@@ -369,18 +373,100 @@ class PairCopula:
         first, second = first.ravel(), second.ravel()
         if not bool(np.all((first >= 0) & (first <= 1) & (second >= 0) & (second <= 1))):
             raise ValueError("u and v must lie in the unit interval [0, 1]")
-        # The rotation identities evaluate the unrotated copula at reflected arguments.
-        clipped_u, clipped_v = _open_unit(first), _open_unit(second)
-        if self.rotation == 0:
-            result = self._cdf_unrotated(clipped_u, clipped_v)
-        elif self.rotation == 90:
-            result = clipped_v - self._cdf_unrotated(1 - clipped_u, clipped_v)
-        elif self.rotation == 180:
-            result = clipped_u + clipped_v - 1 + self._cdf_unrotated(1 - clipped_u, 1 - clipped_v)
-        else:
-            result = clipped_u - self._cdf_unrotated(clipped_u, 1 - clipped_v)
-        result = np.where((first <= 0) | (second <= 0), 0.0, np.clip(result, 0.0, 1.0))
+        result = np.minimum(first, second)
+        interior = (first > 0) & (first < 1) & (second > 0) & (second < 1)
+        if np.any(interior):
+            x, y = first[interior], second[interior]
+            if self._independent:
+                values = x * y
+            elif self.rotation == 0:
+                values = self._cdf_unrotated(x, y)
+            elif self.family in ("gaussian", "students_t", "plackett", "frank"):
+                # These families are radially symmetric. A single reflection
+                # negates rho/theta or reciprocates the Plackett odds ratio.
+                if self.rotation == 180:
+                    values = self._cdf_unrotated(x, y)
+                elif self.family == "frank":
+                    values = FrankCopula(-self.parameter)._cdf(np.stack([x, y], axis=1))
+                else:
+                    parameter = 1 / self.parameter if self.family == "plackett" else -self.parameter
+                    values = PairCopula(self.family, parameter, parameter2=self.parameter2)._cdf_unrotated(x, y)
+            elif self.rotation == 180:
+                values = self._survival_cdf(x, y)
+            else:
+                values = self._single_reflection_cdf(x, y) if self.rotation == 90 else self._single_reflection_cdf(y, x)
+            result[interior] = np.clip(values, np.maximum(x + y - 1, 0), np.minimum(x, y))
         return scalar_or_array(result.reshape(shape))
+
+    def _single_reflection_cdf(self, u: t.Any, v: t.Any) -> t.Any:
+        """Evaluate v-C(1-u,v) without rounding tiny u out of its complement.
+
+        Args:
+            u: First probability in the open unit interval.
+            v: Second probability in the open unit interval.
+        """
+        theta = self.parameter
+        if self.family == "mm1":
+            theta *= self._second_parameter()
+        if self.family == "clayton":
+            term = _log_expm1(-theta * np.log1p(-u)) + theta * np.log(v)
+            return -v * np.expm1(-np.logaddexp(0, term) / theta)
+        if self.family in ("gumbel", "mm1"):
+            a, b = -np.log1p(-u), -np.log(v)
+            delta = np.logaddexp(0, theta * (np.log(a) - np.log(b))) / theta
+            return -v * np.expm1(-b * np.expm1(delta))
+        if self.family == "joe":
+            log_b = np.log1p(-v)
+            term = theta * (np.log(u) - log_b) + np.log(-np.expm1(theta * log_b))
+            return np.exp(log_b) * np.expm1(np.logaddexp(0, term) / theta)
+        log_scale = self._extreme_value_terms(1 - u, v, log_arguments=(-np.log1p(-u), -np.log(v)))[0]
+        return -v * np.expm1(log_scale)
+
+    def _survival_cdf(self, u: t.Any, v: t.Any) -> t.Any:
+        """Evaluate P(U>1-u,V>1-v) retaining small upper-tail probabilities.
+
+        Args:
+            u: First upper-tail probability.
+            v: Second upper-tail probability.
+        """
+        theta = self.parameter
+        if self.family == "mm1":
+            theta *= self._second_parameter()
+        small, large = np.minimum(u, v), np.maximum(u, v)
+        a, b = -np.log1p(-small), -np.log1p(-large)
+        if self.family in ("gumbel", "mm1"):
+            delta = np.logaddexp(0, theta * (np.log(a) - np.log(b))) / theta
+            return small + (1 - large) * np.expm1(-b * np.expm1(delta))
+        if self.family == "joe":
+            term = theta * (np.log(small) - np.log(large)) + np.log1p(-(large**theta))
+            return small - large * np.expm1(np.logaddexp(0, term) / theta)
+        if self.family == "clayton":
+            term = _log_expm1(theta * a) - theta * b
+            result = small + (1 - large) * np.expm1(-np.logaddexp(0, term) / theta)
+            # Only near cancellation is quadrature needed. Integrate the
+            # conditional survival probability over the shorter interval.
+            repair = result < 1e-6 * small
+            if np.any(repair):
+                from_nodes = np.asarray(_SURVIVAL_NODES)
+                s = small[repair, None] * from_nodes
+                term = _log_expm1(theta * b[repair, None]) + theta * np.log1p(-s)
+                integrand = -np.expm1(-(1 + 1 / theta) * np.logaddexp(0, term))
+                result[repair] = small[repair] * (integrand @ np.asarray(_SURVIVAL_WEIGHTS))
+            return result
+        ratio = np.log(a) - np.log(b)
+        if self.family == "galambos":
+            overlap = a * np.exp(-np.logaddexp(0, theta * ratio) / theta)
+        elif self.family == "husler_reiss":
+            z = ratio / (2 * theta)
+            overlap = a * special.ndtr(-theta - z) + b * special.ndtr(-theta + z)
+        else:
+            nu = self._second_parameter()
+            scale = math.sqrt((nu + 1) / ((1 - theta) * (1 + theta)))
+            z1 = scale * (np.exp(np.minimum(ratio / nu, 700)) - theta)
+            z2 = scale * (np.exp(np.minimum(-ratio / nu, 700)) - theta)
+            overlap = a * _student_t_cdf(-z1, nu + 1) + b * _student_t_cdf(-z2, nu + 1)
+        # C(1-u,1-v)=(1-u)(1-v)*exp(overlap).
+        return u * v + (1 - u) * (1 - v) * np.expm1(overlap)
 
     def _cdf_unrotated(self, u: t.Any, v: t.Any) -> t.Any:
         """Evaluate the unrotated copula at points in the open unit square.
@@ -390,7 +476,7 @@ class PairCopula:
             v: Second margin.
         """
         theta = self.parameter
-        if self.family == "independence":
+        if self._independent:
             return u * v
         if self.family == "gaussian":
             return _bivariate_normal_cdf(special.ndtri(u), special.ndtri(v), theta)
@@ -404,12 +490,12 @@ class PairCopula:
             archimedean = {"clayton": ClaytonCopula, "gumbel": GumbelCopula, "frank": FrankCopula, "joe": JoeCopula}
             return archimedean[self.family](theta)._cdf(points)
         if self.family == "plackett":
-            # C = (S - R) / (2 (delta - 1)) = 2 delta u v / (S + R), which has no
-            # cancellation for small u and v and no singularity at delta = 1.
-            excess = theta - 1
-            s = 1 + excess * (u + v)
-            root = np.sqrt(1 + 2 * excess * (u * (1 - v) + v * (1 - u)) + excess**2 * (u - v) ** 2)
-            return 2 * theta * u * v / (s + root)
+            # Switch rationalisations when S changes sign. The conditional
+            # discriminant written as a sum of squares avoids cancellation.
+            s = (1 - u - v) + theta * (u + v)
+            root = np.hypot((1 - u - v) + theta * (v - u), 2 * math.sqrt(theta) * np.sqrt(u * (1 - u)))
+            with errstate(divide="ignore", invalid="ignore"):
+                return np.where(s >= 0, 2 * u * v / (s / theta + root / theta), (s - root) / (2 * (theta - 1)))
         # C = exp(-V) = v exp(b - V) for the extreme-value families.
         log_scale = self._extreme_value_terms(u, v)[0]
         return v * np.exp(log_scale)
@@ -498,7 +584,9 @@ class PairCopula:
             h = np.exp(log_num - log_den)
         return h
 
-    def _extreme_value_terms(self, u: _VineArray, v: _VineArray) -> tuple[_VineArray, ...]:
+    def _extreme_value_terms(
+        self, u: _VineArray, v: _VineArray, *, log_arguments: tuple[t.Any, t.Any] | None = None
+    ) -> tuple[_VineArray, ...]:
         """Evaluate the exponent-function terms of an extreme-value pair copula.
 
         Writing C(u, v) = exp(-V(a, b)) with a = -log(u) and b = -log(v), the
@@ -508,12 +596,13 @@ class PairCopula:
         Args:
             u: Target uniform probabilities.
             v: Conditioning uniform probabilities.
+            log_arguments: Optional negative logarithms, preserving reflected tails.
 
         Returns:
             The terms b - V, V_a, V_b and -V_ab.
         """
         theta = self.parameter
-        a, b = -np.log(u), -np.log(v)
+        a, b = (-np.log(u), -np.log(v)) if log_arguments is None else log_arguments
         log_ratio = np.log(a) - np.log(b)
         if self.family == "galambos":
             # V = a + b - m with m = (a^-theta + b^-theta)^(-1/theta).

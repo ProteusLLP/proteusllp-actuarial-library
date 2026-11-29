@@ -16,6 +16,7 @@ import scipy.special
 import scipy.stats
 
 from pal import config, copulas
+from pal._maths import xp
 from pal.copulas import (
     ClaytonCopula,
     ExtremalTCopula,
@@ -32,7 +33,7 @@ from pal.copulas import (
     VineCopula,
 )
 from pal.copulas._measures import PairSpec, pair_measure
-from tests._assertions import host_values
+from tests._assertions import assert_allclose, host_values
 
 
 @pytest.fixture(autouse=True)
@@ -79,7 +80,7 @@ def _sample(copula: copulas.Copula, n: int) -> np.ndarray:
 def test_kendall_tau_equals_four_expected_cdf_minus_one(factory):
     """Kendall's tau is 4 E[C(U, V)] - 1, which uses only the CDF and simulation."""
     copula = factory()
-    estimate = 4 * np.mean(copula.cdf(_sample(copula, 100_000))) - 1
+    estimate = 4 * np.mean(host_values(copula.cdf(_sample(copula, 100_000)))) - 1
     assert copula.kendall_tau() == pytest.approx(estimate, abs=0.01)
 
 
@@ -89,7 +90,7 @@ def test_spearman_rho_equals_twelve_integral_of_cdf_minus_three(factory):
     copula = factory()
     midpoints = (np.arange(300) + 0.5) / 300
     grid = np.array(list(itertools.product(midpoints, midpoints)))
-    estimate = 12 * np.mean(copula.cdf(grid)) - 3
+    estimate = 12 * np.mean(host_values(copula.cdf(grid))) - 3
     assert copula.spearman_rho() == pytest.approx(estimate, abs=3e-3)
 
 
@@ -190,9 +191,7 @@ def test_extreme_value_tail_dependence_closed_forms():
     assert GalambosCopula(1.2, 2).upper_tail_dependence() == pytest.approx(2 ** (-1 / 1.2))
     husler_reiss = HuslerReissCopula([[0, 0.9], [0.9, 0]])
     assert husler_reiss.upper_tail_dependence() == pytest.approx(2 * (1 - scipy.stats.norm.cdf(0.9)))
-    np.testing.assert_allclose(
-        husler_reiss.upper_tail_dependence_matrix(), husler_reiss.tail_dependence_matrix, atol=1e-12
-    )
+    assert_allclose(husler_reiss.upper_tail_dependence_matrix(), husler_reiss.tail_dependence_matrix, atol=1e-12)
     nu, rho = 3.0, 0.5
     expected = 2 * scipy.stats.t.cdf(-math.sqrt((nu + 1) * (1 - rho) / (1 + rho)), nu + 1)
     assert ExtremalTCopula(np.array(_corr(rho)), nu).upper_tail_dependence() == pytest.approx(expected)
@@ -276,18 +275,18 @@ def test_matrix_methods_for_gaussian_copula():
     correlation = np.array([[1, 0.6, 0.2], [0.6, 1, -0.4], [0.2, -0.4, 1]])
     copula = GaussianCopula(correlation)
     tau = copula.kendall_tau_matrix()
-    np.testing.assert_allclose(tau, 2 / math.pi * np.arcsin(correlation), atol=1e-12)
-    np.testing.assert_allclose(copula.blomqvist_beta_matrix(), tau, atol=1e-12)
-    np.testing.assert_allclose(copula.spearman_rho_matrix(), 6 / math.pi * np.arcsin(correlation / 2), atol=1e-12)
-    np.testing.assert_allclose(copula.upper_tail_dependence_matrix(), np.eye(3))
-    np.testing.assert_allclose(copula.lower_tail_dependence_matrix(), np.eye(3))
+    assert_allclose(tau, 2 / math.pi * np.arcsin(correlation), atol=1e-12)
+    assert_allclose(copula.blomqvist_beta_matrix(), tau, atol=1e-12)
+    assert_allclose(copula.spearman_rho_matrix(), 6 / math.pi * np.arcsin(correlation / 2), atol=1e-12)
+    assert_allclose(copula.upper_tail_dependence_matrix(), np.eye(3))
+    assert_allclose(copula.lower_tail_dependence_matrix(), np.eye(3))
     assert copula.kendall_tau(2, 1) == tau[1, 2]
 
 
 def test_matrix_methods_for_exchangeable_copula_have_one_off_diagonal_value():
     matrix = ClaytonCopula(2.0, 4).kendall_tau_matrix()
     assert matrix.shape == (4, 4)
-    np.testing.assert_allclose(matrix[~np.eye(4, dtype=bool)], 0.5)
+    assert_allclose(matrix[~np.eye(4, dtype=bool)], 0.5)
     np.testing.assert_array_equal(np.diag(matrix), 1)
 
 
@@ -401,10 +400,10 @@ def test_constructor_errors():
 def test_gaussian_constructors_from_rank_correlations():
     tau = np.array([[1, 0.4, 0.2], [0.4, 1, 0.3], [0.2, 0.3, 1]])
     copula = GaussianCopula.from_kendall_tau_matrix(tau)
-    np.testing.assert_allclose(copula.correlation_matrix, np.sin(math.pi * tau / 2), atol=1e-12)
-    np.testing.assert_allclose(copula.kendall_tau_matrix(), tau, atol=1e-12)
+    assert_allclose(copula.correlation_matrix, np.sin(math.pi * tau / 2), atol=1e-12)
+    assert_allclose(copula.kendall_tau_matrix(), tau, atol=1e-12)
     spearman = GaussianCopula.from_spearman_rho_matrix(tau)
-    np.testing.assert_allclose(spearman.spearman_rho_matrix(), tau, atol=1e-12)
+    assert_allclose(spearman.spearman_rho_matrix(), tau, atol=1e-12)
 
 
 def test_rank_correlation_constructors_repair_matrices_that_are_not_valid():
@@ -427,21 +426,21 @@ def test_students_t_constructors():
     tau = np.array([[1, 0.4], [0.4, 1]])
     copula = StudentsTCopula.from_kendall_tau_matrix(tau, 5.0)
     assert copula.dof == 5.0
-    np.testing.assert_allclose(copula.kendall_tau_matrix(), tau, atol=1e-12)
+    assert_allclose(copula.kendall_tau_matrix(), tau, atol=1e-12)
     tail = np.array([[1, 0.25, 0.1], [0.25, 1, 0.3], [0.1, 0.3, 1]])
     from_tail = StudentsTCopula.from_tail_dependence_matrix(tail, 4.0)
-    np.testing.assert_allclose(from_tail.upper_tail_dependence_matrix(), tail, atol=1e-9)
-    np.testing.assert_allclose(from_tail.lower_tail_dependence_matrix(), tail, atol=1e-9)
+    assert_allclose(from_tail.upper_tail_dependence_matrix(), tail, atol=1e-9)
+    assert_allclose(from_tail.lower_tail_dependence_matrix(), tail, atol=1e-9)
 
 
 def test_extreme_value_matrix_constructors():
     tau = np.array([[1, 0.4, 0.2], [0.4, 1, 0.3], [0.2, 0.3, 1]])
     husler_reiss = HuslerReissCopula.from_kendall_tau_matrix(tau)
     assert husler_reiss.is_adjusted == (not np.allclose(husler_reiss.kendall_tau_matrix(), tau))
-    np.testing.assert_allclose(husler_reiss.kendall_tau_matrix()[0, 1], tau[0, 1], atol=0.05)
+    assert_allclose(husler_reiss.kendall_tau_matrix()[0, 1], tau[0, 1], atol=0.05)
     extremal = ExtremalTCopula.from_kendall_tau_matrix(tau, nu=3.0)
     assert extremal.nu == 3.0
-    np.testing.assert_allclose(extremal.kendall_tau_matrix(), tau, atol=1e-9)
+    assert_allclose(extremal.kendall_tau_matrix(), tau, atol=1e-9)
     two = HuslerReissCopula.from_kendall_tau_matrix(np.array([[1, 0.4], [0.4, 1]]))
     assert two.kendall_tau() == pytest.approx(0.4, abs=1e-9)
     with pytest.raises(ValueError, match="negative"):
@@ -557,7 +556,7 @@ def test_cdf_matches_textbook_formulas_for_multivariate_families(dimension):
         (GalambosCopula(1.1, dimension), _galambos(points, 1.1)),
     ]
     for copula, expected in cases:
-        np.testing.assert_allclose(copula.cdf(points), expected, rtol=1e-10, atol=1e-14, err_msg=type(copula).__name__)
+        assert_allclose(copula.cdf(points), expected, rtol=1e-10, atol=1e-14, err_msg=type(copula).__name__)
 
 
 def test_cdf_matches_textbook_formulas_for_bivariate_families():
@@ -571,37 +570,37 @@ def test_cdf_matches_textbook_formulas_for_bivariate_families():
         (MM1Copula([[1, 1.5], [1.5, 1]], 1.3), _mm1(points, [[1, 1.5], [1.5, 1]], 1.3)),
     ]
     for copula, expected in cases:
-        np.testing.assert_allclose(copula.cdf(points), expected, rtol=1e-9, atol=1e-13, err_msg=type(copula).__name__)
+        assert_allclose(copula.cdf(points), expected, rtol=1e-9, atol=1e-13, err_msg=type(copula).__name__)
 
 
 def test_cdf_matches_the_mm1_formula_in_three_dimensions():
     deltas = [[1, 1.5, 1.2], [1.5, 1, 1.8], [1.2, 1.8, 1]]
-    np.testing.assert_allclose(MM1Copula(deltas, 1.3).cdf(_POINTS), _mm1(_POINTS, deltas, 1.3), rtol=1e-10)
+    assert_allclose(MM1Copula(deltas, 1.3).cdf(_POINTS), _mm1(_POINTS, deltas, 1.3), rtol=1e-10)
 
 
 def test_cdf_of_elliptical_copulas_matches_scipy():
     points = _POINTS[:6, :2]
     for rho in (-0.8, -0.2, 0.0, 0.5, 0.95):
         scores = scipy.stats.norm.ppf(points)
-        expected = scipy.stats.multivariate_normal(mean=[0, 0], cov=_corr(rho), abseps=1e-12, releps=1e-12).cdf(scores)
-        np.testing.assert_allclose(GaussianCopula(_corr(rho)).cdf(points), expected, atol=2e-6)
+        expected = scipy.stats.multivariate_normal.cdf(scores, mean=[0, 0], cov=_corr(rho), abseps=1e-12, releps=1e-12)
+        assert_allclose(GaussianCopula(_corr(rho)).cdf(points), expected, atol=2e-6)
     for rho, dof in ((-0.6, 1.5), (0.3, 4.0), (0.9, 30.0)):
         scores = scipy.stats.t.ppf(points[:4], dof)
         expected = scipy.stats.multivariate_t(shape=_corr(rho), df=dof).cdf(scores, maxpts=300_000)
-        np.testing.assert_allclose(StudentsTCopula(_corr(rho), dof).cdf(points[:4]), expected, atol=5e-5)
+        assert_allclose(StudentsTCopula(_corr(rho), dof).cdf(points[:4]), expected, atol=5e-5)
 
 
 def test_cdf_of_elliptical_copulas_in_three_dimensions_matches_scipy():
     correlation = np.array([[1, 0.5, 0.3], [0.5, 1, 0.4], [0.3, 0.4, 1]])
     points = _POINTS[:8]
-    expected = scipy.stats.multivariate_normal(mean=np.zeros(3), cov=correlation, abseps=1e-9, releps=1e-9).cdf(
-        scipy.stats.norm.ppf(points)
+    expected = scipy.stats.multivariate_normal.cdf(
+        scipy.stats.norm.ppf(points), mean=np.zeros(3), cov=correlation, abseps=1e-9, releps=1e-9
     )
-    np.testing.assert_allclose(GaussianCopula(correlation).cdf(points), expected, atol=1e-5)
+    assert_allclose(GaussianCopula(correlation).cdf(points), expected, atol=1e-5)
     t_expected = scipy.stats.multivariate_t(shape=correlation, df=5.0).cdf(
         scipy.stats.t.ppf(points, 5.0), maxpts=500_000
     )
-    np.testing.assert_allclose(StudentsTCopula(correlation, 5.0).cdf(points), t_expected, atol=2e-5)
+    assert_allclose(StudentsTCopula(correlation, 5.0).cdf(points), t_expected, atol=2e-5)
 
 
 def test_bivariate_gaussian_cdf_keeps_relative_accuracy_in_the_joint_lower_tail():
@@ -611,8 +610,8 @@ def test_bivariate_gaussian_cdf_keeps_relative_accuracy_in_the_joint_lower_tail(
     # With negative correlation the tail is far below the product of the margins.
     value = GaussianCopula(_corr(-0.5)).cdf([1e-8, 1e-9])
     assert 0 < value < 1e-17
-    reference = scipy.stats.multivariate_normal(cov=_corr(-0.5), abseps=1e-30, releps=1e-8).cdf(
-        scipy.stats.norm.ppf([1e-8, 1e-9])
+    reference = scipy.stats.multivariate_normal.cdf(
+        scipy.stats.norm.ppf([1e-8, 1e-9]), cov=_corr(-0.5), abseps=1e-30, releps=1e-8
     )
     assert value == pytest.approx(reference, rel=1e-4)
 
@@ -638,12 +637,12 @@ def test_cdf_is_a_copula(factory):
     copula = factory()
     rng = np.random.default_rng(1)
     u = rng.uniform(0.01, 0.99, size=(300, 2))
-    values = np.asarray(copula.cdf(u))
+    values = host_values(copula.cdf(u))
     assert np.all(values >= np.maximum(u.sum(axis=1) - 1, 0) - 1e-12)
     assert np.all(values <= u.min(axis=1) + 1e-12)
     for column in (0, 1):
-        np.testing.assert_allclose(copula.cdf(np.where(np.arange(2) == column, u, 1.0)), u[:, column], atol=1e-9)
-        assert np.all(np.asarray(copula.cdf(np.where(np.arange(2) == column, u, 0.0))) == 0)
+        assert_allclose(copula.cdf(np.where(np.arange(2) == column, u, 1.0)), u[:, column], atol=1e-9)
+        assert np.all(host_values(copula.cdf(np.where(np.arange(2) == column, u, 0.0))) == 0)
     # The mass of a rectangle is non-negative.
     lower, upper = u, np.minimum(u + 0.05, 1.0)
     mass = (
@@ -652,7 +651,7 @@ def test_cdf_is_a_copula(factory):
         - copula.cdf(np.column_stack([upper[:, 0], lower[:, 1]]))
         + copula.cdf(lower)
     )
-    assert np.all(mass > -1e-9)
+    assert np.all(host_values(mass) > -1e-9)
 
 
 @pytest.mark.parametrize(
@@ -679,7 +678,7 @@ def test_cdf_matches_the_empirical_copula_of_a_simulation(factory):
     samples = _sample(copula, 100_000)
     points = np.random.default_rng(5).uniform(0.05, 0.95, size=(15, 2))
     empirical = np.array([np.mean(np.all(samples <= p, axis=1)) for p in points])
-    np.testing.assert_allclose(copula.cdf(points), empirical, atol=0.008)
+    assert_allclose(copula.cdf(points), empirical, atol=0.008)
 
 
 @pytest.mark.parametrize(
@@ -699,14 +698,14 @@ def test_trivariate_cdf_matches_the_empirical_copula_of_a_simulation(factory):
     samples = _sample(copula, 100_000)
     points = np.random.default_rng(6).uniform(0.1, 0.9, size=(12, 3))
     empirical = np.array([np.mean(np.all(samples <= p, axis=1)) for p in points])
-    np.testing.assert_allclose(copula.cdf(points), empirical, atol=0.008)
+    assert_allclose(copula.cdf(points), empirical, atol=0.008)
 
 
 def test_cdf_shapes_and_input_validation():
     copula = ClaytonCopula(2.0, 3)
     assert isinstance(copula.cdf([0.5, 0.5, 0.5]), float)
-    assert np.asarray(copula.cdf(np.full((4, 3), 0.5))).shape == (4,)
-    assert np.asarray(copula.cdf(np.full((2, 5, 3), 0.5))).shape == (2, 5)
+    assert host_values(copula.cdf(np.full((4, 3), 0.5))).shape == (4,)
+    assert host_values(copula.cdf(np.full((2, 5, 3), 0.5))).shape == (2, 5)
     with pytest.raises(ValueError, match="dimension 3"):
         copula.cdf([0.5, 0.5])
     with pytest.raises(ValueError, match="unit hypercube"):
@@ -783,8 +782,8 @@ def test_pair_copula_cdf_differentiates_to_the_conditional_distribution(pair, ro
     step = 1e-5
     derivative_v = (pair.cdf(u, v + step) - pair.cdf(u, v - step)) / (2 * step)
     derivative_u = (pair.cdf(u + step, v) - pair.cdf(u - step, v)) / (2 * step)
-    np.testing.assert_allclose(derivative_v, pair._conditional(u, v, first=True), atol=2e-6)
-    np.testing.assert_allclose(derivative_u, pair._conditional(v, u, first=False), atol=2e-6)
+    assert_allclose(derivative_v, pair._conditional(xp.asarray(u), xp.asarray(v), first=True), atol=2e-6)
+    assert_allclose(derivative_u, pair._conditional(xp.asarray(v), xp.asarray(u), first=False), atol=2e-6)
 
 
 @pytest.mark.parametrize("pair", PAIR_FAMILIES, ids=lambda pair: pair.family)
@@ -795,15 +794,15 @@ def test_rotated_pair_copula_cdf_follows_the_documented_identities(pair):
     def rotated(degrees):
         return PairCopula(pair.family, pair.parameter, degrees, pair.parameter2)  # type: ignore[arg-type]
 
-    np.testing.assert_allclose(rotated(90).cdf(u, v), v - base.cdf(1 - u, v), atol=1e-12)
-    np.testing.assert_allclose(rotated(270).cdf(u, v), u - base.cdf(u, 1 - v), atol=1e-12)
-    np.testing.assert_allclose(rotated(180).cdf(u, v), u + v - 1 + base.cdf(1 - u, 1 - v), atol=1e-12)
+    assert_allclose(rotated(90).cdf(u, v), v - base.cdf(1 - u, v), atol=1e-12)
+    assert_allclose(rotated(270).cdf(u, v), u - base.cdf(u, 1 - v), atol=1e-12)
+    assert_allclose(rotated(180).cdf(u, v), u + v - 1 + base.cdf(1 - u, 1 - v), atol=1e-12)
 
 
 def test_pair_copula_cdf_broadcasts_and_validates():
     pair = PairCopula.Clayton(2.0)
-    assert np.asarray(pair.cdf(np.linspace(0.1, 0.9, 5), 0.5)).shape == (5,)
-    assert np.asarray(pair.cdf(np.full((3, 4), 0.5), np.full((3, 4), 0.5))).shape == (3, 4)
+    assert host_values(pair.cdf(np.linspace(0.1, 0.9, 5), 0.5)).shape == (5,)
+    assert host_values(pair.cdf(np.full((3, 4), 0.5), np.full((3, 4), 0.5))).shape == (3, 4)
     assert isinstance(pair.cdf(0.5, 0.5), float)
     assert pair.cdf(0.0, 0.5) == 0
     assert PairCopula.Independence().cdf(0.5, 0.4) == pytest.approx(0.2)
