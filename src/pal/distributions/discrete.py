@@ -1,0 +1,638 @@
+"""Discrete and categorical distributions."""
+
+from __future__ import annotations
+
+import datetime as dt
+import typing as t
+
+import numpy as np
+import scipy.stats as scipy_stats
+
+from .._compat import override
+from .._maths import asnumpy, scalar_or_array, special, xp
+from .._value_arrays import stochastic_array
+from ..couplings import couple_stochastic_results, validate_stochastic_axes
+from ..fitting import OptimizerMethod, UncertaintyMethod
+from ..fitting_remaining import fit_remaining, mean_excess_remaining
+from ..qmc import (
+    _sample_rng,
+    _scipy_on_backend,
+)
+from ..stochastic_scalar import StochasticScalar
+from ..types import DistributionParameter, RandomGenerator
+
+if t.TYPE_CHECKING:
+    from ..fitting import FitResult
+    from ..multivariate_distributions import Dirichlet as Dirichlet
+    from ..multivariate_distributions import GeneralizedDirichlet as GeneralizedDirichlet
+    from ..multivariate_distributions import InverseWishart as InverseWishart
+    from ..multivariate_distributions import InvertedDirichlet as InvertedDirichlet
+    from ..multivariate_distributions import InvertedGeneralizedDirichlet as InvertedGeneralizedDirichlet
+    from ..multivariate_distributions import MatrixDistributionBase as MatrixDistributionBase
+    from ..multivariate_distributions import Multinomial as Multinomial
+    from ..multivariate_distributions import MultivariateDistributionBase as MultivariateDistributionBase
+    from ..multivariate_distributions import MultivariateNormal as MultivariateNormal
+    from ..multivariate_distributions import MultivariateStudentsT as MultivariateStudentsT
+    from ..multivariate_distributions import Wishart as Wishart
+from ..qmc import RandomizedQMCGenerator  # noqa: F401  (forward reference in RandomGenerator)
+from ._common import ReturnType, _special_call
+from .base import DiscreteDistributionBase, DistributionBase
+
+
+def _negative_binomial_cdf(x: t.Any, n: t.Any, p: t.Any) -> t.Any:
+    """Evaluate the negative binomial CDF for real, not only integer, sizes.
+
+    SciPy's nbdtr truncates n to an integer, but fitted and parameter-uncertain
+    sizes are real. P(X <= k) = I_p(n, floor(k) + 1) for k >= 0, where I is the
+    regularised incomplete beta function.
+
+    Args:
+        x: Evaluation points on the active backend.
+        n: Positive size parameter.
+        p: Success probability.
+    """
+    count = xp.floor(x)
+    return xp.where(count >= 0, special.betainc(n, xp.maximum(count, 0) + 1, p), 0.0)
+
+
+def _discrete_count_ppf(
+    function: t.Callable[..., t.Any], u: DistributionParameter, *params: DistributionParameter
+) -> ReturnType:
+    """Return a nonnegative count quantile, preserving stochastic coupling.
+
+    SciPy's count PPF is used because the available special-function inverses
+    solve for a distribution parameter, not for the count. For CuPy inputs this
+    calculation transfers the arguments to the host and the result back to the
+    active backend. The zero-probability quantile is the minimum count, zero.
+
+    Args:
+        function: Probability function to evaluate on the active backend.
+        *params: Distribution parameters supplied in the order required by the probability function.
+        u: Cumulative probability in the interval from zero to one.
+    """
+    arguments = (u, *params)
+    stochastic_args = [arg for arg in arguments if isinstance(arg, StochasticScalar)]
+    validate_stochastic_axes(stochastic_args)
+    values = (arg.values if isinstance(arg, StochasticScalar) else arg for arg in arguments)
+    result = _scipy_on_backend(function, *values)
+    if isinstance(u, StochasticScalar):
+        result = xp.where(u.values == 0, 0, result)
+    elif u == 0:
+        result = xp.zeros_like(result)
+    if stochastic_args:
+        if getattr(result, "ndim", None) != 1 or len(result) != stochastic_args[0].n_sims:
+            raise ValueError("Discrete quantile result has incompatible n_sims")
+        wrapped = StochasticScalar(result)
+        couple_stochastic_results((wrapped,), stochastic_args)
+        return wrapped
+    return t.cast(ReturnType, scalar_or_array(result))
+
+
+class Poisson(DiscreteDistributionBase):
+    r"""Poisson Distribution.
+
+    The probability mass function (PMF) is:
+
+    .. math::
+
+        P(X = k) = \frac{\lambda^k e^{-\lambda}}{k!}, \quad k = 0, 1, 2, \ldots
+
+    where :math:`\lambda > 0` is the mean (and variance) of the distribution.
+
+    The cumulative distribution function is:
+
+    .. math::
+
+        F(k) = e^{-\lambda} \sum_{i=0}^{\lfloor k \rfloor} \frac{\lambda^i}{i!}
+
+    Parameters:
+        mean: Mean number of events :math:`\lambda`.
+    """
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[Poisson]:
+        """Estimate distribution parameters from observed values.
+
+        Args:
+            observations: Observed values used to estimate the distribution parameters.
+            uncertainty_method: Optional method for estimating joint parameter uncertainty.
+            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+        """
+        return fit_remaining(cls, observations, weights=weights, uncertainty_method=uncertainty_method)
+
+    def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
+        """Return conditional expected numeric excess above an attachment.
+
+        Args:
+            threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+        """
+        return mean_excess_remaining(self, threshold)
+
+    def __init__(self, mean: DistributionParameter) -> None:
+        """Initialize Poisson distribution with mean parameter.
+
+        Args:
+            mean: Expected value of the distribution.
+        """
+        super().__init__(mean=mean)
+
+    @override
+    def cdf(self, x: DistributionParameter) -> ReturnType:
+        """Compute cumulative distribution function.
+
+        Args:
+            x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+        """
+        # scipy.special functions support array inputs despite restrictive type stubs
+        (mean,) = self._params.values()
+        return _special_call(special.pdtr, x, mean)
+
+    @override
+    def invcdf(self, u: DistributionParameter) -> ReturnType:
+        """Return the smallest nonnegative count whose cumulative probability reaches u.
+
+        Args:
+            u: Cumulative probability in the interval from zero to one.
+        """
+        (mean,) = self._params.values()
+        return _discrete_count_ppf(scipy_stats.poisson.ppf, u, mean)
+
+    @override
+    def _generate(self, n_sims: int, rng: RandomGenerator) -> StochasticScalar:
+        """Generate samples using the distribution's backend-specific sampling routine.
+
+        Args:
+            n_sims: Number of simulations to generate.
+            rng: Random number generator supplying the simulation draws.
+        """
+        (mean,) = self._param_values
+        return StochasticScalar(_sample_rng(rng, "poisson", n_sims, mean))
+
+
+class NegBinomial(DiscreteDistributionBase):
+    r"""Negative Binomial Distribution.
+
+    The probability mass function (PMF) is:
+
+    .. math::
+
+        P(X = k) = \binom{k + r - 1}{k} p^r (1-p)^k, \quad k = 0, 1, 2, \ldots
+
+    where :math:`r > 0` is the number of failures until stop and :math:`0 < p < 1`
+    is the probability of success.
+
+    Often used to model overdispersed count data.
+    """
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[NegBinomial]:
+        """Estimate distribution parameters from observed values.
+
+        Args:
+            observations: Observed values used to estimate the distribution parameters.
+            uncertainty_method: Optional method for estimating joint parameter uncertainty.
+            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+        """
+        return fit_remaining(cls, observations, weights=weights, uncertainty_method=uncertainty_method)
+
+    def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
+        """Return conditional expected numeric excess above an attachment.
+
+        Args:
+            threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+        """
+        return mean_excess_remaining(self, threshold)
+
+    def __init__(
+        self,
+        n: DistributionParameter,
+        p: DistributionParameter,
+    ) -> None:
+        """Initialize negative binomial distribution.
+
+        Args:
+            n: Number of failures until stop.
+            p: Probability of success.
+        """
+        super().__init__(n=n, p=p)
+
+    @override
+    def cdf(self, x: DistributionParameter) -> ReturnType:
+        """Compute cumulative distribution function.
+
+        Args:
+            x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+        """
+        n, p = self._params.values()
+        return _special_call(_negative_binomial_cdf, x, n, p)
+
+    @override
+    def invcdf(self, u: DistributionParameter) -> ReturnType:
+        """Return the smallest count whose cumulative probability reaches u.
+
+        Args:
+            u: Cumulative probability in the interval from zero to one.
+        """
+        n, p = self._params.values()
+        return _discrete_count_ppf(scipy_stats.nbinom.ppf, u, n, p)
+
+    @override
+    def _generate(self, n_sims: int, rng: RandomGenerator) -> StochasticScalar:
+        """Generate samples using the distribution's backend-specific sampling routine.
+
+        Args:
+            n_sims: Number of simulations to generate.
+            rng: Random number generator supplying the simulation draws.
+        """
+        n, p = self._param_values
+        return StochasticScalar(_sample_rng(rng, "negative_binomial", n_sims, n, p))
+
+
+class Binomial(DiscreteDistributionBase):
+    r"""Binomial Distribution.
+
+    The probability mass function (PMF) is:
+
+    .. math::
+
+        P(X = k) = \binom{n}{k} p^k (1-p)^{n-k}, \quad k = 0, 1, \ldots, n
+
+    where :math:`n` is the number of trials and :math:`0 \leq p \leq 1` is the
+    probability of success on each trial.
+
+    Models the number of successes in a fixed number of independent Bernoulli trials.
+    """
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        n: int | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[Binomial]:
+        """Estimate distribution parameters from observed values.
+
+        Args:
+            n: Known number of trials per observed count.
+            observations: Observed values used to estimate the distribution parameters.
+            uncertainty_method: Optional method for estimating joint parameter uncertainty.
+            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+        """
+        return fit_remaining(cls, observations, weights=weights, n=n, uncertainty_method=uncertainty_method)
+
+    def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
+        """Return conditional expected numeric excess above an attachment.
+
+        Args:
+            threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+        """
+        return mean_excess_remaining(self, threshold)
+
+    def __init__(self, n: DistributionParameter, p: DistributionParameter) -> None:
+        """Initialize binomial distribution.
+
+        Args:
+            n: Number of trials.
+            p: Probability of success.
+        """
+        super().__init__(n=n, p=p)
+
+    @override
+    def cdf(self, x: DistributionParameter) -> ReturnType:
+        """Compute cumulative distribution function.
+
+        Args:
+            x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+        """
+        n, p = self._params.values()
+        return _special_call(special.bdtr, x, n, p)  # type: ignore[return-value]
+
+    @override
+    def invcdf(self, u: DistributionParameter) -> ReturnType:
+        """Return the smallest count whose cumulative probability reaches u.
+
+        Args:
+            u: Cumulative probability in the interval from zero to one.
+        """
+        n, p = self._params.values()
+        return _discrete_count_ppf(scipy_stats.binom.ppf, u, n, p)
+
+    @override
+    def _generate(self, n_sims: int, rng: RandomGenerator) -> StochasticScalar:
+        """Generate samples using the distribution's backend-specific sampling routine.
+
+        Args:
+            n_sims: Number of simulations to generate.
+            rng: Random number generator supplying the simulation draws.
+        """
+        n, p = self._param_values
+        return StochasticScalar(_sample_rng(rng, "binomial", n_sims, n, p))
+
+
+class HyperGeometric(DiscreteDistributionBase):
+    r"""Hypergeometric Distribution.
+
+    The probability mass function (PMF) is:
+
+    .. math::
+
+        P(X = k) = \frac{\binom{K}{k}\binom{N-K}{n-k}}{\binom{N}{n}}
+
+    where :math:`N` is the population size, :math:`K` is the number of success
+    states in the population, :math:`n` is the number of draws, and :math:`k`
+    is the number of observed successes.
+
+    Models the number of successes in draws without replacement from a finite population.
+
+    Parameters:
+        ngood: Number of good items :math:`K`.
+        nbad: Number of bad items :math:`N-K`.
+        n_draws: Number of items drawn :math:`n`.
+    """
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        population_size: int | None = None,
+        n_draws: int | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[HyperGeometric]:
+        """Estimate distribution parameters from observed values.
+
+        Args:
+            n_draws: Number of draws from the finite population.
+            observations: Observed values used to estimate the distribution parameters.
+            population_size: Total number of items in the population.
+            uncertainty_method: Optional method for estimating joint parameter uncertainty.
+            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+        """
+        return fit_remaining(
+            cls,
+            observations,
+            weights=weights,
+            population_size=population_size,
+            n_draws=n_draws,
+            uncertainty_method=uncertainty_method,
+        )
+
+    def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
+        """Return conditional expected numeric excess above an attachment.
+
+        Args:
+            threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+        """
+        return mean_excess_remaining(self, threshold)
+
+    def __init__(
+        self,
+        ngood: int,
+        nbad: int,
+        n_draws: int,
+    ) -> None:
+        """Initialize hypergeometric distribution.
+
+        Args:
+            ngood: Number of good items.
+            nbad: Number of bad items.
+            n_draws: Number of items drawn.
+        """
+        # Note: n_draws is stored with key 'n'
+        super().__init__(ngood=ngood, nbad=nbad, n=n_draws)
+
+    @override
+    def cdf(self, x: DistributionParameter) -> ReturnType:
+        """Compute cumulative distribution function.
+
+        Args:
+            x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+        """
+        # Use scipy.stats because scipy.special does not expose hypergeom CDF directly
+        from scipy.stats import hypergeom
+
+        self._validate_probability_inputs(x)
+        ngood, nbad, n_draws = self._param_values
+        m = ngood + nbad
+        n = ngood
+        n_total = n_draws
+        x_values = x.values if isinstance(x, StochasticScalar) else x
+        result = _scipy_on_backend(hypergeom.cdf, x_values, m, n, n_total)
+        stochastic_inputs = [value for value in (x, *self._params.values()) if isinstance(value, StochasticScalar)]
+        if stochastic_inputs:
+            wrapped = StochasticScalar(result)
+            couple_stochastic_results((wrapped,), stochastic_inputs)
+            return wrapped
+        return scalar_or_array(result)
+
+    @override
+    def invcdf(self, u: DistributionParameter) -> ReturnType:
+        """Compute inverse cumulative distribution function.
+
+        Args:
+            u: Cumulative probability in the interval from zero to one.
+        """
+        from scipy.stats import hypergeom
+
+        self._validate_probability_inputs(u)
+        ngood, nbad, n_draws = self._param_values
+        m = ngood + nbad
+        n = ngood
+        u_values = u.values if isinstance(u, StochasticScalar) else u
+        result = _scipy_on_backend(hypergeom.ppf, u_values, m, n, n_draws)
+        stochastic_inputs = [value for value in (u, *self._params.values()) if isinstance(value, StochasticScalar)]
+        if stochastic_inputs:
+            wrapped = StochasticScalar(result)
+            couple_stochastic_results((wrapped,), stochastic_inputs)
+            return wrapped
+        return scalar_or_array(result)
+
+    @override
+    def _generate(self, n_sims: int, rng: RandomGenerator) -> StochasticScalar:
+        """Generate samples using the distribution's backend-specific sampling routine.
+
+        Args:
+            n_sims: Number of simulations to generate.
+            rng: Random number generator supplying the simulation draws.
+        """
+        ngood, nbad, n_draws = self._param_values
+        return StochasticScalar(
+            _sample_rng(rng, "hypergeometric", n_sims, t.cast(int, ngood), t.cast(int, nbad), t.cast(int, n_draws))
+        )
+
+
+class Bernoulli(Binomial):
+    r"""Bernoulli Distribution.
+
+    The probability mass function (PMF) is:
+
+    .. math::
+
+        P(X = k) = p^k (1-p)^{1-k}, \quad k = 0, 1
+
+    where :math:`0 \leq p \leq 1` is the probability of success.
+
+    Models a single trial with two possible outcomes: success (1) or failure (0).
+    """
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+        optimizer_options: t.Mapping[str, t.Any] | None = None,
+        n: int | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[Bernoulli]:
+        """Estimate distribution parameters from observed values.
+
+        Args:
+            n: Number of trials; Bernoulli fitting requires one trial.
+            observations: Observed values used to estimate the distribution parameters.
+            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
+            optimizer_options: Additional options passed to the selected optimiser.
+            uncertainty_method: Optional method for estimating joint parameter uncertainty.
+            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+        """
+        if n not in (None, 1):
+            raise ValueError("Bernoulli has exactly one trial")
+        return fit_remaining(cls, observations, weights=weights, uncertainty_method=uncertainty_method)
+
+    def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
+        """Return conditional expected numeric excess above an attachment.
+
+        Args:
+            threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+        """
+        return mean_excess_remaining(self, threshold)
+
+    def __init__(self, p: DistributionParameter) -> None:
+        """Initialize Bernoulli distribution.
+
+        Args:
+            p: Probability of success.
+        """
+        super().__init__(n=1, p=p)
+
+
+class Categorical(DistributionBase):
+    """Distribution over an ordered collection of string or date labels.
+
+    The supplied order defines the cumulative probabilities used by `cdf`
+    and `invcdf`.
+    """
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[t.Any] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        values: t.Sequence[t.Any] | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[Categorical]:
+        """Estimate distribution parameters from observed values.
+
+        Args:
+            observations: Observed values used to estimate the distribution parameters.
+            uncertainty_method: Optional method for estimating joint parameter uncertainty.
+            values: Values of the categories in their specified order.
+            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+        """
+        return fit_remaining(cls, observations, weights=weights, values=values, uncertainty_method=uncertainty_method)
+
+    def __init__(
+        self,
+        values: t.Sequence[str | dt.date | np.datetime64],
+        probabilities: t.Sequence[float] | None = None,
+    ) -> None:
+        """Initialize a distribution of category labels and their probabilities.
+
+        Args:
+            probabilities: Probability mass assigned to each category, in category order.
+            values: Values of the categories in their specified order.
+        """
+        super().__init__()
+        if len(values) == 0:
+            raise ValueError("At least one category is required")
+        self._values = stochastic_array(values)
+        if self._values.dtype.kind not in "USM":
+            raise TypeError("Categories must be strings or dates")
+        if self._values.dtype.kind == "M" and np.isnat(self._values).any():
+            raise ValueError("Category dates cannot contain NaT")
+        if len(set(self._values.tolist())) != len(self._values):
+            raise ValueError("Category labels must be unique")
+        self._lookup = {label: i for i, label in enumerate(self._values.tolist())}
+        weights = (
+            np.full(len(values), 1.0 / len(values)) if probabilities is None else np.asarray(probabilities, dtype=float)
+        )
+        if weights.shape != (len(values),) or np.any(~np.isfinite(weights)) or np.any(weights < 0):
+            raise ValueError("Category probabilities must be finite, nonnegative and match the labels")
+        if not np.isclose(weights.sum(), 1.0, rtol=0, atol=1e-10):
+            raise ValueError("Category probabilities must sum to one")
+        weights = weights / weights.sum()
+        self._last_positive = int(np.flatnonzero(weights > 0)[-1])
+        self._cumulative = np.cumsum(weights)
+        self._cumulative[self._last_positive :] = 1.0
+
+    @override
+    def invcdf(self, u: DistributionParameter) -> ReturnType:
+        """Return the category corresponding to each cumulative probability.
+
+        Args:
+            u: Cumulative probability in the interval from zero to one.
+        """
+        source = u.values if isinstance(u, StochasticScalar) else u
+        p = np.asarray(asnumpy(source), dtype=float)
+        if np.any(~np.isfinite(p)) or np.any((p < 0) | (p > 1)):
+            raise ValueError("Quantile probabilities must lie between 0 and 1")
+        index = np.minimum(np.searchsorted(self._cumulative, p, side="right"), self._last_positive)
+        result = self._values[index]
+        if isinstance(u, StochasticScalar):
+            wrapped = StochasticScalar(np.atleast_1d(result))
+            couple_stochastic_results((wrapped,), (u,))
+            return wrapped
+        return t.cast(ReturnType, result)
+
+    @override
+    def cdf(self, x: t.Any) -> ReturnType:
+        """Return cumulative probability at the category's position.
+
+        Args:
+            x: Category label at which to evaluate the cumulative probability.
+        """
+        source = x.values if isinstance(x, StochasticScalar) else x
+        labels = np.asarray(asnumpy(source))
+        if self._values.dtype.kind == "M":
+            # Normalize Python dates to the stored datetime unit.
+            labels = stochastic_array(np.atleast_1d(labels)).astype(self._values.dtype).reshape(labels.shape)
+        positions = np.fromiter(
+            (self._lookup.get(label, -1) for label in labels.ravel().tolist()),
+            dtype=np.intp,
+            count=labels.size,
+        ).reshape(labels.shape)
+        if np.any(positions < 0):
+            raise ValueError("Unknown category")
+        result = self._cumulative[positions]
+        if isinstance(x, StochasticScalar):
+            wrapped = StochasticScalar(np.atleast_1d(result))
+            couple_stochastic_results((wrapped,), (x,))
+            return wrapped
+        return t.cast(ReturnType, result)

@@ -10,13 +10,9 @@ from scipy.stats import norm, t
 from pal import StochasticScalar, config, set_random_seed
 from pal._maths import asnumpy, xp
 from pal.config import set_sampling_method
-from pal.copulas import (
-    _INVERSION_MAX_ITERATIONS,
-    PairCopula,
-    VineCopula,
-    VineEdge,
-    _student_t_tail_from_beta,
-)
+from pal.copulas import PairCopula, VineCopula, VineEdge
+from pal.copulas._numerics import _student_t_tail_from_beta
+from pal.copulas.pair import _INVERSION_MAX_ITERATIONS
 
 
 def _cdf(family, theta, u, v):

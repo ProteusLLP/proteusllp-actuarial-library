@@ -14,7 +14,8 @@ from scipy import integrate, stats
 
 from pal import copulas, set_random_seed
 from pal._maths import asnumpy, xp
-from pal.copulas import _logseries_from_log_complement, _sibuya_gen
+from pal.copulas._numerics import _student_t_ppf, _student_t_ppf_from_beta
+from pal.copulas.archimedean import _logseries_from_log_complement, _sibuya_gen
 from pal.distributions import Gamma
 from tests._assertions import host_values
 
@@ -253,7 +254,7 @@ def test_student_t_quantile_from_beta_is_accurate_near_the_median_and_in_the_tai
     relative errors of order one.
     """
     grid = _student_t_grid()
-    quantile = asnumpy(copulas._student_t_ppf_from_beta(xp.asarray(grid), dof))
+    quantile = asnumpy(_student_t_ppf_from_beta(xp.asarray(grid), dof))
     assert np.all(np.isfinite(quantile))
     centre = np.abs(grid - 0.5) < 0.01
     assert np.max(np.abs(stats.t.cdf(quantile, dof) - grid)[centre]) < 2e-14
@@ -265,7 +266,7 @@ def test_student_t_quantile_is_accurate_in_the_far_tails(dof):
     """SciPy's stdtrit saturates at 1e100 and is wrong by large factors below about 1e-155."""
     lower = np.concatenate([10.0 ** -np.arange(100, 300, 7), 10.0 ** -np.arange(150, 300, 7)])
     for probabilities in (lower, 1 - np.array([1e-12, 1e-15])):
-        quantile = asnumpy(copulas._student_t_ppf(xp.asarray(probabilities), dof))
+        quantile = asnumpy(_student_t_ppf(xp.asarray(probabilities), dof))
         assert np.max(_tail_relative_error(quantile, probabilities, dof)) < 1e-6
 
 
@@ -276,5 +277,5 @@ def test_student_t_large_dof_quantiles_against_high_precision_reference():
     expected = np.array(
         [7.124228925314409, 8.070281832298524, 23.930617087826443, 38.61719445322675, 54.12415028021244]
     )
-    quantile = asnumpy(copulas._student_t_ppf(probabilities, 1000.0))
+    quantile = asnumpy(_student_t_ppf(probabilities, 1000.0))
     np.testing.assert_allclose(quantile, -expected, rtol=3e-11, atol=0)
