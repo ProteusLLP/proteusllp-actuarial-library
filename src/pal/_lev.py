@@ -11,20 +11,17 @@ from scipy import special, stats
 from . import distributions as dist
 from ._gig import _gig_log_moments
 from ._lev_integrals import _adaptive_intervals, _positive_survival_integrals
-from ._mean_excess import (
-    _gamma_logsf_coordinate,
-    _gev_small_tail,
-    _lognormal_coordinate,
-    _normal_tail_difference,
-    _positive_log_survival_array,
-)
+from ._mean_excess.elementary import _gev_small_tail
+from ._mean_excess.integration import _gamma_logsf_coordinate, _positive_log_survival_array
+from ._mean_excess.inverse_gamma_family import _normal_tail_difference
+from ._mean_excess.lognormal import _lognormal_coordinate
 from ._severity_probability import (
     _inverse_gaussian_log_tails,
     _log_beta_probability,
     _log_gamma_lower_probability,
     _log_survival_from_log_hazard,
 )
-from .fitting import _frozen_distribution, _other_families, _supported_families
+from .fitting.families import _frozen_distribution, _other_families, _supported_families
 from .stochastic_scalar import StochasticScalar
 
 if t.TYPE_CHECKING:

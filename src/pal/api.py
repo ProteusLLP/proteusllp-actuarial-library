@@ -87,7 +87,10 @@ def _is_public_member(module_name: str, name: str, obj: t.Any) -> bool:
         return True
 
     defining_module = getattr(obj, "__module__", None)
-    return defining_module == f"pal.{module_name}"
+    if not isinstance(defining_module, str):
+        return False
+    # Packages such as ``pal.copulas`` define their members in private submodules.
+    return defining_module == f"pal.{module_name}" or defining_module.startswith(f"pal.{module_name}.")
 
 
 def _kind(obj: t.Any) -> str:

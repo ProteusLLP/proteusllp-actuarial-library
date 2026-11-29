@@ -133,7 +133,7 @@ def test_uncertainty_method_is_an_option_in_every_distribution_fit() -> None:
         for cls in vars(d).values()
         if inspect.isclass(cls)
         and issubclass(cls, d.DistributionBase)
-        and cls.__module__ == d.__name__
+        and cls.__module__.startswith(d.__name__)
         and "fit" in cls.__dict__
     ]
     assert len(families) >= 30

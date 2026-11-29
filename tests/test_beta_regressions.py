@@ -12,7 +12,7 @@ import scipy.stats
 from pal import StochasticScalar
 from pal._beta import betainc, betaincinv
 from pal._maths import asnumpy, xp
-from pal.copulas import _student_t_cdf
+from pal.copulas._numerics import _student_t_cdf
 from pal.distributions import Beta, StudentsT
 
 from ._assertions import assert_beta_inverse_tail_accuracy
