@@ -388,6 +388,8 @@ class PairCopula:
                     values = self._cdf_unrotated(x, y)
                 elif self.family == "frank":
                     values = FrankCopula(-self.parameter)._cdf(np.stack([x, y], axis=1))
+                elif self.family == "plackett" and self.parameter < 1:
+                    values = self._plackett_cdf_large(x, y, inverse_parameter=self.parameter)
                 else:
                     parameter = 1 / self.parameter if self.family == "plackett" else -self.parameter
                     values = PairCopula(self.family, parameter, parameter2=self.parameter2)._cdf_unrotated(x, y)
@@ -493,11 +495,7 @@ class PairCopula:
             # Switch rationalisations when S changes sign. The conditional
             # discriminant written as a sum of squares avoids cancellation.
             if theta >= 1:
-                # Scale by theta before summing to avoid overflow for finite
-                # odds ratios near the largest representable float.
-                s = (1 - u - v) / theta + u + v
-                root = np.hypot((1 - u - v) / theta + v - u, 2 / math.sqrt(theta) * np.sqrt(u * (1 - u)))
-                return 2 * u * v / (s + root)
+                return self._plackett_cdf_large(u, v, inverse_parameter=1 / theta)
             s = (1 - u - v) + theta * (u + v)
             root = np.hypot((1 - u - v) + theta * (v - u), 2 * math.sqrt(theta) * np.sqrt(u * (1 - u)))
             with errstate(divide="ignore", invalid="ignore"):
@@ -505,6 +503,23 @@ class PairCopula:
         # C = exp(-V) = v exp(b - V) for the extreme-value families.
         log_scale = self._extreme_value_terms(u, v)[0]
         return v * np.exp(log_scale)
+
+    @staticmethod
+    def _plackett_cdf_large(u: t.Any, v: t.Any, *, inverse_parameter: float) -> t.Any:
+        """Evaluate a Plackett CDF with odds ratio at least one, scaled by its inverse.
+
+        Using the inverse directly also allows reflections of subnormal odds
+        ratios without constructing an infinite reciprocal parameter.
+
+        Args:
+            u: First margin in the open unit interval.
+            v: Second margin in the open unit interval.
+            inverse_parameter: Reciprocal odds ratio, between zero and one.
+        """
+        offset = (1 - u - v) * inverse_parameter
+        s = offset + u + v
+        root = np.hypot(offset + v - u, 2 * math.sqrt(inverse_parameter) * np.sqrt(u * (1 - u)))
+        return 2 * u * v / (s + root)
 
     @property
     def _independent(self) -> bool:

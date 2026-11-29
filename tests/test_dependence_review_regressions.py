@@ -54,7 +54,7 @@ def test_directional_tail_estimates_with_unequal_tie_masses():
         dependence.tail_dependence(x, y, normalization="unknown")
 
 
-@pytest.mark.parametrize("theta", [1e-308, 1e-8, 1e-16, 1e-18, 1e-100, 1.0, 1e100, 1e308])
+@pytest.mark.parametrize("theta", [1e-320, 1e-308, 1e-8, 1e-16, 1e-18, 1e-100, 1.0, 1e100, 1e308])
 def test_plackett_cdf_against_high_precision_reference(theta):
     points = [(0.8, 0.9), (0.1, 0.2), (0.4, 0.6), (0.3, 0.8), (0.9, 0.99)]
     with localcontext() as context:
@@ -119,3 +119,18 @@ def test_clayton_tail_endpoint_and_host_quadrature_on_each_backend():
     rho = ClaytonCopula(1).spearman_rho()
     assert rho == pytest.approx(expected, abs=2e-7)
     assert ClaytonCopula.from_spearman_rho(rho).theta == pytest.approx(1, abs=2e-7)
+
+
+@pytest.mark.parametrize("theta", [1e-320, 1e-308, 1e308])
+@pytest.mark.parametrize("rotation", [90, 270])
+def test_plackett_reflections_do_not_overflow_reciprocal_odds(theta, rotation):
+    with localcontext() as context:
+        context.prec = 700
+        t = 1 / Decimal.from_float(theta)
+        for u, v in [(0.8, 0.9), (0.5, 0.5), (1e-20, 0.2), (0.1, 0.2)]:
+            x, y = Decimal.from_float(u), Decimal.from_float(v)
+            s = 1 + (t - 1) * (x + y)
+            root = (s * s - 4 * t * (t - 1) * x * y).sqrt()
+            expected = float(2 * t * x * y / (s + root))
+            actual = PairCopula.Plackett(theta, rotation=rotation).cdf(u, v)
+            assert actual == pytest.approx(expected, rel=3e-14, abs=5e-324)
