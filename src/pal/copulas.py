@@ -665,6 +665,50 @@ class ClaytonCopula(ArchimedeanCopula):
         if dimension is not None:
             self.dimension = dimension
 
+    def _generate_unnormalised(
+        self, n_sims: int | None = None, rng: RandomGenerator | None = None
+    ) -> npt.NDArray[np.floating]:
+        """Generate latent samples, using log-uniform coordinates for theta above one.
+
+        Args:
+            n_sims: Number of simulations on the scenario axis.
+            rng: Random number generator supplying the draws.
+        """
+        if self.theta <= 1:
+            return super()._generate_unnormalised(n_sims, rng)
+        if n_sims is None:
+            n_sims = config.n_sims
+        if rng is None:
+            rng = config.rng
+        if rng is None:
+            raise RuntimeError("No random number generator is configured")
+        n_vars = getattr(self, "dimension", None)
+        if n_vars is None:
+            raise RuntimeError("Subclasses of ArchimedeanCopula must set self.dimension to the number of variables")
+        uniforms = _open_unit(_draw_scenarios(rng, "uniform", size=(n_vars, n_sims), scenario_axis=1))
+        boosted = rng.gamma(1 + 1 / self.theta, size=n_sims)
+        mixing_uniform = _open_unit(_draw_scenarios(rng, "uniform", size=n_sims, scenario_axis=0))
+        # If G ~ Gamma(1+a) and V ~ Uniform, then G*V**(1/a) ~ Gamma(a).
+        # Keep log(E/S)/theta scaled throughout: S itself can underflow, and
+        # E/S can overflow even when S is representable. The scaled softplus
+        # also has a finite comonotonic limit as theta becomes very large.
+        scaled = (np.log(-np.log(uniforms)) - np.log(boosted)[np.newaxis]) / self.theta
+        scaled -= np.log(mixing_uniform)[np.newaxis]
+        with errstate(over="ignore", under="ignore"):
+            correction = np.log1p(np.exp(-self.theta * np.abs(scaled))) / self.theta
+        return -np.maximum(scaled, 0) - correction
+
+    def _transform_to_uniform(self, unnormalised_samples: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        """Transform the latent samples into open uniform margins.
+
+        Args:
+            unnormalised_samples: Log-uniform samples for theta above one, or
+                the usual latent ratios otherwise.
+        """
+        if self.theta <= 1:
+            return super()._transform_to_uniform(unnormalised_samples)
+        return _open_unit(np.exp(unnormalised_samples))
+
     def generator_inv(self, t: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Inverse generator function for Clayton copula.
 
