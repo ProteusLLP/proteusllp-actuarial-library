@@ -794,9 +794,9 @@ def test_rotated_pair_copula_cdf_follows_the_documented_identities(pair):
     def rotated(degrees):
         return PairCopula(pair.family, pair.parameter, degrees, pair.parameter2)  # type: ignore[arg-type]
 
-    assert_allclose(rotated(90).cdf(u, v), v - base.cdf(1 - u, v), atol=1e-12)
-    assert_allclose(rotated(270).cdf(u, v), u - base.cdf(u, 1 - v), atol=1e-12)
-    assert_allclose(rotated(180).cdf(u, v), u + v - 1 + base.cdf(1 - u, 1 - v), atol=1e-12)
+    assert_allclose(rotated(90).cdf(u, v), v - host_values(base.cdf(1 - u, v)), atol=1e-12)
+    assert_allclose(rotated(270).cdf(u, v), u - host_values(base.cdf(u, 1 - v)), atol=1e-12)
+    assert_allclose(rotated(180).cdf(u, v), u + v - 1 + host_values(base.cdf(1 - u, 1 - v)), atol=1e-12)
 
 
 def test_pair_copula_cdf_broadcasts_and_validates():
