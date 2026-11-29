@@ -54,19 +54,19 @@ def test_directional_tail_estimates_with_unequal_tie_masses():
         dependence.tail_dependence(x, y, normalization="unknown")
 
 
-@pytest.mark.parametrize("theta", [1e-8, 1e-16, 1e-18, 1e-100, 1.0, 1e100])
+@pytest.mark.parametrize("theta", [1e-308, 1e-8, 1e-16, 1e-18, 1e-100, 1.0, 1e100, 1e308])
 def test_plackett_cdf_against_high_precision_reference(theta):
-    points = [(0.8, 0.9), (0.1, 0.2), (0.4, 0.6), (0.3, 0.8)]
+    points = [(0.8, 0.9), (0.1, 0.2), (0.4, 0.6), (0.3, 0.8), (0.9, 0.99)]
     with localcontext() as context:
-        context.prec = 250
+        context.prec = 660
         t = Decimal.from_float(theta)
         for u, v in points:
             x, y = Decimal.from_float(u), Decimal.from_float(v)
             s = 1 + (t - 1) * (x + y)
             root = (s * s - 4 * t * (t - 1) * x * y).sqrt()
             expected = float(2 * t * x * y / (s + root))
-            assert PlackettCopula(theta).cdf([u, v]) == pytest.approx(expected, rel=3e-14, abs=1e-115)
-            assert PairCopula.Plackett(theta).cdf(u, v) == pytest.approx(expected, rel=3e-14, abs=1e-115)
+            assert PlackettCopula(theta).cdf([u, v]) == pytest.approx(expected, rel=3e-14, abs=5e-324)
+            assert PairCopula.Plackett(theta).cdf(u, v) == pytest.approx(expected, rel=3e-14, abs=5e-324)
 
 
 PAIRS = [

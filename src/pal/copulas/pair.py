@@ -492,10 +492,16 @@ class PairCopula:
         if self.family == "plackett":
             # Switch rationalisations when S changes sign. The conditional
             # discriminant written as a sum of squares avoids cancellation.
+            if theta >= 1:
+                # Scale by theta before summing to avoid overflow for finite
+                # odds ratios near the largest representable float.
+                s = (1 - u - v) / theta + u + v
+                root = np.hypot((1 - u - v) / theta + v - u, 2 / math.sqrt(theta) * np.sqrt(u * (1 - u)))
+                return 2 * u * v / (s + root)
             s = (1 - u - v) + theta * (u + v)
             root = np.hypot((1 - u - v) + theta * (v - u), 2 * math.sqrt(theta) * np.sqrt(u * (1 - u)))
             with errstate(divide="ignore", invalid="ignore"):
-                return np.where(s >= 0, 2 * u * v / (s / theta + root / theta), (s - root) / (2 * (theta - 1)))
+                return np.where(s >= 0, (2 * u * v / (s + root)) * theta, (s - root) / (2 * (theta - 1)))
         # C = exp(-V) = v exp(b - V) for the extreme-value families.
         log_scale = self._extreme_value_terms(u, v)[0]
         return v * np.exp(log_scale)
