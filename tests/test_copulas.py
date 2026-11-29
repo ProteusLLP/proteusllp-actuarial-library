@@ -310,9 +310,22 @@ def test_fra1_multivariate_apply():
         distributions.Normal(0, 1).generate(5000),
         distributions.Normal(0, 1).generate(5000),
     ]
-    copulas.FRA1Copula(eta=0.2, theta=0.3).apply(variables)
+    copulas.FRA1Copula(eta=0.2, theta=0.3, dimension=3).apply(variables)
     rank_correlation = scipy.stats.spearmanr(host_values(variables[0]), host_values(variables[1])).statistic
     assert rank_correlation > 0.05
+    assert all(var.coupled_variable_group is variables[0].coupled_variable_group for var in variables)
+
+
+def test_fra1_apply_rejects_dimension_mismatch_without_mutation():
+    """An FRA1 model's fixed dimension must not change when applying it to margins."""
+    variables = [distributions.Normal(0, 1).generate(16) for _ in range(3)]
+    original = [host_values(var).copy() for var in variables]
+    copula = copulas.FRA1Copula(eta=0.2, theta=0.3)
+    with pytest.raises(ValueError, match="dimension 2"):
+        copula.apply(variables)
+    assert copula.dimension == 2
+    for var, values in zip(variables, original, strict=True):
+        np.testing.assert_array_equal(host_values(var), values)
 
 
 def test_fra1_dimension_error():
@@ -482,6 +495,27 @@ def test_extremalt_copula_parameter_errors():
             np.array([[1]]),
             -1,
         )
+
+
+def test_extremalt_copula_uses_only_the_lower_triangle():
+    """A lower-triangular matrix, as documented, gives the same copula as the full matrix.
+
+    The upper triangle was once read as well, so a lower-triangular input gave
+    a margin with mean 0.6 rather than 0.5.
+    """
+    full = [[1.0, 0.8, 0.3], [0.8, 1.0, -0.2], [0.3, -0.2, 1.0]]
+    lower = np.tril(full)
+    inconsistent = np.array(full)
+    inconsistent[0, 2] = -0.9
+    samples = []
+    for matrix in (full, lower, inconsistent):
+        copula = copulas.ExtremalTCopula(matrix, 4)
+        assert allclose(copula.correlation_matrix, np.array(full))
+        config.rng = np.random.default_rng(2024)
+        samples.append(np.stack([host_values(margin) for margin in copula.generate(20000)]))
+    assert np.array_equal(samples[0], samples[1])
+    assert np.array_equal(samples[0], samples[2])
+    assert np.all(np.abs(samples[1].mean(axis=1) - 0.5) < 0.01)
 
 
 def test_extremalt_copula_methods():

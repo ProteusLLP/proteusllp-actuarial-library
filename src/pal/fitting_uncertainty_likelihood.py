@@ -12,15 +12,10 @@ import typing as t
 import numpy as np
 from scipy import stats
 
-from .fitting import (
-    _frozen_distribution,
-    _gamma_logsf,
-    _gb2_terms,
-    _log_likelihood,
-    _other_families,
-    _supported_families,
-)
-from .fitting_remaining import _continuous_families, _discrete_families
+from .fitting.families import _frozen_distribution, _other_families, _supported_families
+from .fitting.gb2 import _gb2_terms
+from .fitting.likelihood import _gamma_logsf, _log_likelihood
+from .fitting_remaining._common import _continuous_families, _discrete_families
 
 
 def _parameter_names(family: type[t.Any], parameters: dict[str, t.Any], threshold: float) -> tuple[str, ...]:

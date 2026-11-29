@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from scipy import integrate, stats
 
-from pal import _mean_excess
+from pal._mean_excess import dispatch, inverse_gamma_family
 from pal.distributions import (
     GEV,
     MBBEFD,
@@ -244,7 +244,7 @@ def test_extreme_analytical_paths_do_not_integrate(monkeypatch, model, threshold
         pytest.fail("Unexpected numerical quadrature")
 
     monkeypatch.setattr(integrate, "quad", unexpected_quadrature)
-    monkeypatch.setattr(_mean_excess, "_laguerre_rule", unexpected_quadrature)
+    monkeypatch.setattr(inverse_gamma_family, "_laguerre_rule", unexpected_quadrature)
     assert model.mean_excess(threshold) == pytest.approx(expected, rel=1e-11, abs=0)
 
 
@@ -284,7 +284,7 @@ def test_shifted_heavy_tail_closed_forms_and_fallback(monkeypatch, model, rv, ta
         expected.append(x * excess / mass)
     expected = np.asarray(expected).reshape(thresholds.shape)
     np.testing.assert_allclose(model.mean_excess(thresholds), expected, rtol=1e-8, atol=0)
-    monkeypatch.setattr(_mean_excess, "_closed_form", lambda family, pars, ds: np.full(ds.shape, np.nan))
+    monkeypatch.setattr(dispatch, "_closed_form", lambda family, pars, ds: np.full(ds.shape, np.nan))
     np.testing.assert_allclose(model.mean_excess(thresholds), expected, rtol=1e-8, atol=0)
 
 
@@ -307,7 +307,7 @@ def test_mean_excess_infinite_mean_boundaries(model):
 
 
 def test_fallback_exponential_wide_gap(monkeypatch):
-    monkeypatch.setattr(_mean_excess, "_closed_form", lambda family, pars, ds: np.full(ds.shape, np.nan))
+    monkeypatch.setattr(dispatch, "_closed_form", lambda family, pars, ds: np.full(ds.shape, np.nan))
     model = Exponential(scale=48000, loc=100)
     points = np.array([3e7, 1000, 3e7, 100, 0, np.nan, np.inf, -np.inf])
     expected = np.array([48000, 48000, 48000, 48000, 48100, np.nan, np.nan, np.nan])
@@ -315,7 +315,7 @@ def test_fallback_exponential_wide_gap(monkeypatch):
 
 
 def test_fallback_survival_probability_underflow(monkeypatch):
-    monkeypatch.setattr(_mean_excess, "_closed_form", lambda family, pars, ds: np.full(ds.shape, np.nan))
+    monkeypatch.setattr(dispatch, "_closed_form", lambda family, pars, ds: np.full(ds.shape, np.nan))
     model = InverseWeibull(shape=3, scale=1, loc=0)
     points = np.array([1e150, 1e140, 1e150, np.nan])
     np.testing.assert_allclose(model.mean_excess(points), points / 2, rtol=1e-10)

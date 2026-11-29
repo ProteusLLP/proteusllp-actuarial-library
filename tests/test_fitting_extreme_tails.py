@@ -10,7 +10,8 @@ import pytest
 from scipy import special, stats
 
 from pal.distributions import GPD, Burr, Gamma, GeneralizedBetaPrime, LogNormal, Pareto, Weibull
-from pal.fitting import _gamma_logsf, _gb2_terms, _log_likelihood
+from pal.fitting.gb2 import _gb2_terms
+from pal.fitting.likelihood import _gamma_logsf, _log_likelihood
 
 
 @pytest.mark.parametrize("shape,scale,threshold", [(1.0, 2.0, 2000.0), (2.0, 2.0, 2000.0)])

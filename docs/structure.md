@@ -127,16 +127,16 @@ Layer 1: Base Classes
 └── stochastic_scalar.py (depends on: couplings, types)
 
 Layer 2: Core Components
-├── distributions.py (depends on: stochastic_scalar, types)
+├── distributions/ (depends on: stochastic_scalar, types)
 └── frequency_severity.py (depends on: couplings, stochastic_scalar)
 
 Layer 3: Containers & Analysis
-├── variables.py (depends on: couplings, frequency_severity, stochastic_scalar, types)
+├── variables/ (depends on: couplings, frequency_severity, stochastic_scalar, types)
 └── stats.py (depends on: frequency_severity, types)
 
 Layer 4: Applications
 ├── contracts.py (depends on: frequency_severity, variables)
-└── copulas.py (depends on: variables, stochastic_scalar, types)
+└── copulas/ (depends on: variables, stochastic_scalar, types)
 ```
 
 **Dependency Rules:**
