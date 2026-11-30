@@ -106,9 +106,7 @@ def _galambos_exponent(x: npt.NDArray[np.floating], theta: float) -> npt.NDArray
     return np.clip(result, maximum, total)
 
 
-def _conditional_probability(
-    thresholds: numpy.ndarray, correlation: numpy.ndarray, dof: float | None
-) -> numpy.ndarray:
+def _conditional_probability(thresholds: numpy.ndarray, correlation: numpy.ndarray, dof: float | None) -> numpy.ndarray:
     """Evaluate a conditional Gaussian or Student's t probability on the CPU.
 
     Args:
@@ -160,9 +158,7 @@ def _conditional_probability(
             result += weight * _conditional_probability(thresholds * math.sqrt(node / shape), correlation, None)
         return result
     if dof is None:
-        result = _multivariate_normal.cdf(
-            thresholds, cov=correlation, allow_singular=True, abseps=1e-6, releps=1e-6
-        )
+        result = _multivariate_normal.cdf(thresholds, cov=correlation, allow_singular=True, abseps=1e-6, releps=1e-6)
     else:
         distribution = _multivariate_t(shape=correlation, df=dof, allow_singular=False, seed=0)
         result = distribution.cdf(thresholds, maxpts=10_000 * dimension)
