@@ -104,6 +104,56 @@ def _scipy_moment(
     return np.where((tail > order) & ~np.asarray(constant, dtype=bool), value, np.nan)
 
 
+def _mbbefd_scalar_moment(gi: float, bi: float, mu: float, kind: str) -> float:
+    """Calculate a higher MBBEFD moment for one parameter set.
+
+    Args:
+        gi: Reciprocal total-loss probability.
+        bi: Shape parameter.
+        mu: Analytical population mean.
+        kind: Requested moment code.
+    """
+    if gi == 1 or bi == 0:
+        return 0.0 if kind == "v" else np.nan
+    mass = (gi - 1) / gi
+
+    def centered_power(u: float, order: int) -> float:
+        """Evaluate a centered power on the continuous quantile.
+
+        Args:
+            u: Probability below the atom.
+            order: Central moment order.
+        """
+        if np.isclose(bi, 1, rtol=1e-10, atol=1e-10):
+            x = u / ((1 - u) * (gi - 1))
+        elif np.isclose(gi * bi, 1, rtol=1e-10, atol=1e-10):
+            x = np.log1p(-u) / np.log(bi)
+        elif bi < 1:
+            log_ratio = np.log1p(-bi) + np.log(u) - np.log(bi) - np.log1p(-u) - np.log(gi - 1)
+            x = -np.logaddexp(0, log_ratio) / np.log(bi)
+        else:
+            ratio = (1 / bi - 1) * u / ((1 - u) * (gi - 1))
+            x = -np.log1p(ratio) / np.log(bi)
+        return float((np.clip(x, 0, 1) - mu) ** order)
+
+    def central(order: int) -> float:
+        """Integrate a central moment of the mixed distribution.
+
+        Args:
+            order: Central moment order.
+        """
+        continuous = integrate.quad(centered_power, 0.0, mass, args=(order,), epsabs=1e-13)[0]
+        return float(continuous + (1 - mu) ** order / gi)
+
+    variance = central(2)
+    if kind == "v":
+        return variance
+    if variance <= 0:
+        return np.nan
+    order = 3 if kind == "s" else 4
+    return central(order) / variance ** (order / 2)
+
+
 def _mbbefd_moment(distribution: DistributionBase, kind: str) -> t.Any:
     """Integrate centered powers over the continuous quantile and total-loss atom.
 
@@ -119,47 +169,7 @@ def _mbbefd_moment(distribution: DistributionBase, kind: str) -> t.Any:
     result = np.empty(g.shape)
     for index in np.ndindex(g.shape):
         gi, bi, mu = float(g[index]), float(b[index]), float(mean[index])
-        if gi == 1 or bi == 0:
-            result[index] = 0.0 if kind == "v" else np.nan
-            continue
-        mass = (gi - 1) / gi
-
-        def centered_power(u: float, order: int) -> float:
-            """Evaluate a centered power on the continuous quantile.
-
-            Args:
-                u: Probability below the atom.
-                order: Central moment order.
-            """
-            if np.isclose(bi, 1, rtol=1e-10, atol=1e-10):
-                x = u / ((1 - u) * (gi - 1))
-            elif np.isclose(gi * bi, 1, rtol=1e-10, atol=1e-10):
-                x = np.log1p(-u) / np.log(bi)
-            elif bi < 1:
-                log_ratio = np.log1p(-bi) + np.log(u) - np.log(bi) - np.log1p(-u) - np.log(gi - 1)
-                x = -np.logaddexp(0, log_ratio) / np.log(bi)
-            else:
-                ratio = (1 / bi - 1) * u / ((1 - u) * (gi - 1))
-                x = -np.log1p(ratio) / np.log(bi)
-            return float((np.clip(x, 0, 1) - mu) ** order)
-
-        def central(order: int) -> float:
-            """Integrate a central moment of the mixed distribution.
-
-            Args:
-                order: Central moment order.
-            """
-            continuous = integrate.quad(centered_power, 0.0, mass, args=(order,), epsabs=1e-13)[0]
-            return float(continuous + (1 - mu) ** order / gi)
-
-        variance = central(2)
-        if kind == "v":
-            result[index] = variance
-        elif variance <= 0:
-            result[index] = np.nan
-        else:
-            order = 3 if kind == "s" else 4
-            result[index] = central(order) / variance ** (order / 2)
+        result[index] = _mbbefd_scalar_moment(gi, bi, mu, kind)
     return result
 
 
@@ -224,6 +234,8 @@ def _hypergeometric_moment(p: dict[str, t.Any], kind: str) -> t.Any:
     population = good + bad
     if min(good, bad, draws) < 0 or population <= 0 or draws > population:
         return np.nan
+    if min(good, bad, draws, population - draws) == 0:
+        return draws * good / population if kind == "m" else (0.0 if kind == "v" else np.nan)
     if population <= 3:
         support = np.arange(max(0, draws - bad), min(draws, good) + 1)
         weights = stats.hypergeom.pmf(support, population, good, draws)
@@ -237,11 +249,7 @@ def _hypergeometric_moment(p: dict[str, t.Any], kind: str) -> t.Any:
             return np.nan
         order = 3 if kind == "s" else 4
         return np.sum(weights * (support - mean)**order) / variance**(order / 2)
-    constant = min(good, bad, draws, population - draws) == 0
-    return _scipy_moment(
-        stats.hypergeom(population, good, draws),
-        kind, constant=constant, constant_mean=draws * good / population,
-    )
+    return _scipy_moment(stats.hypergeom(population, good, draws), kind)
 
 
 def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
@@ -299,7 +307,8 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
                 return special.betaln(shape + r, 1 - r) + np.log(shape)
             return special.betaln(1 + r, shape - r) + np.log(shape)
 
-        return _positive_moment(log_burr, kind, p["scale"], p["loc"], tail)
+        value = _positive_moment(log_burr, kind, p["scale"], p["loc"], tail)
+        return np.where((power > 0) & (shape > 0) & (p["scale"] > 0), value, np.nan)
     if isinstance(distribution, GeneralizedBetaPrime):
         a, b, lower, upper = (p[key] for key in ("a", "b", "p", "q"))
         return _positive_moment(
@@ -308,7 +317,8 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
         )
     if isinstance(distribution, LogGamma):
         alpha, beta = p["alpha"], p["beta"]
-        return _positive_moment(lambda r: -alpha * np.log1p(-r * beta), kind, tail=1 / beta)
+        value = _positive_moment(lambda r: -alpha * np.log1p(-r * beta), kind, tail=1 / beta)
+        return np.where((alpha > 0) & (beta > 0), value, np.nan)
     if isinstance(distribution, (Weibull, InverseWeibull, InverseExponential)):
         inverse = not isinstance(distribution, Weibull)
         shape = p.get("shape", 1.0)
