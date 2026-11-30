@@ -199,9 +199,25 @@ nodes for all :math:`n` at once. It agrees with the grid computation of the mome
 :math:`\nu`, where the grid would need more than a million points. No numerical integration
 of the copula is used for any degrees of freedom.
 
-When the Gamma shape :math:`\nu/2` is below the smallest normal double, the
-zero-degree limit above is used for Spearman's rho and its inversion. The
-correction at finite :math:`\nu` is below double precision in that range.
+For :math:`\nu \le 10^{-15}` the analytical zero-degree limit is used directly
+for Spearman's rho, its derivative, the positive moments and its inversion.
+The forward approximation has a uniform absolute error bound
+
+.. math::
+
+    \left|\rho_S(\rho,\nu) - \frac{2}{\pi}\arcsin\rho\right|
+        \le \frac{12G}{\pi}\nu < 3.5\nu,
+
+where :math:`G` is Catalan's constant. This follows by bounding the density
+of each log Gamma ratio by :math:`\nu/4` and bounding the difference
+between the arcsine integrand and its indicator limit by the sum of
+:math:`\arctan(e^{-|l|/2})` over the two log ratios. The integral of
+this envelope on the positive half-line is :math:`2G`. Thus the approximation
+error is below :math:`3.5 \times 10^{-15}` throughout the correlation
+range at the switch, independently of floating-point evaluation error.
+This avoids ill-conditioned Gamma ratios well before the shape becomes
+subnormal. Inversion uses :math:`\sin(\pi\rho_S/2)` within the existing
+supported parameter range.
 
 The matrix constructor and :meth:`~pal.copulas.StudentsTCopula.spearman_rho_matrix`
 evaluate and invert every pair together, so a 500 by 500 matrix of
