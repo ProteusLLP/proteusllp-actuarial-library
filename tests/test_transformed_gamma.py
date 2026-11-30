@@ -9,8 +9,10 @@ from pal.distributions import ContinuousDistributionGenerator, TransformedGamma
 from pal.stochastic_scalar import StochasticScalar
 
 
-@pytest.mark.parametrize(("alpha", "theta", "tau", "loc"), [(2.5, 3.0, 0.7, 2.0), (1.0, 3.0, 2.0, 0.0),
-                                                            (2.5, 3.0, 1.0, 0.0)])
+@pytest.mark.parametrize(
+    ("alpha", "theta", "tau", "loc"),
+    [(2.5, 3.0, 0.7, 2.0), (1.0, 3.0, 2.0, 0.0), (2.5, 3.0, 1.0, 0.0)],
+)
 def test_transformed_gamma_probability_and_moments(alpha: float, theta: float, tau: float, loc: float) -> None:
     """Check the generalized Gamma parameterization and its special cases."""
     distribution = TransformedGamma(alpha, theta, tau, loc)

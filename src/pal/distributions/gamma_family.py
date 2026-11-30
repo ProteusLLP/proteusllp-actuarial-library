@@ -15,6 +15,7 @@ from ..couplings import couple_stochastic_results, validate_stochastic_axes
 from ..fitting import OptimizerMethod, UncertaintyMethod, fit_distribution, mean_excess
 from ..fitting_remaining import fit_remaining, mean_excess_remaining
 from ..qmc import (
+    _rng_value,
     _sample_generalized_inverse_gaussian,
     _sample_inverse_gaussian,
     _sample_rng,
@@ -288,7 +289,7 @@ class TransformedGamma(DistributionBase):
         """
         alpha, theta, tau, loc = self._param_values
         samples = _sample_rng(rng, "gamma", n_sims, alpha, 1.0)
-        return StochasticScalar(loc + theta * samples ** (1 / tau))
+        return StochasticScalar(_rng_value(loc, rng) + _rng_value(theta, rng) * samples ** (1 / _rng_value(tau, rng)))
 
 
 class NonCentralChiSquared(DistributionBase):

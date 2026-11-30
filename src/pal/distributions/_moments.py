@@ -267,8 +267,15 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
     from .discrete import Binomial, Categorical, HyperGeometric, NegBinomial, Poisson
     from .extreme_value import GEV, GPD, InverseWeibull, Weibull
     from .gamma_family import (
-        Exponential, Gamma, GeneralizedInverseGaussian, InverseExponential, InverseGamma,
-        InverseGaussian, LogGamma, NonCentralChiSquared, TransformedGamma,
+        Exponential,
+        Gamma,
+        GeneralizedInverseGaussian,
+        InverseExponential,
+        InverseGamma,
+        InverseGaussian,
+        LogGamma,
+        NonCentralChiSquared,
+        TransformedGamma,
     )
     from .location_scale import Logistic, LogNormal, Normal, StudentsT
 

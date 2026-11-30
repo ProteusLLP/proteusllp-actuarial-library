@@ -18,7 +18,7 @@ from .._fitting_initial import (
 )
 from .._gig import _gig_log_probabilities
 from .families import _frozen_distribution
-from .likelihood import _transformed_gamma_loglik, _gamma_logsf, _log_likelihood
+from .likelihood import _gamma_logsf, _log_likelihood, _transformed_gamma_loglik
 from .optimization import _boundary_warnings, _minimize
 from .results import _T, FitResult, OptimizerMethod, _FitMethod
 
