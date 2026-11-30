@@ -135,6 +135,23 @@ def _conditional_probability(thresholds: numpy.ndarray, correlation: numpy.ndarr
         return result
     correlation = (correlation + correlation.T) / 2
     numpy.fill_diagonal(correlation, 1)
+    # Exact signed copies of one variate define an interval, not a numerical
+    # multivariate integration problem. In particular, SciPy's singular normal
+    # integration can be slow and inaccurate for opposing copies in 3+ dimensions.
+    signs = correlation[0]
+    if dimension > 2 and numpy.all(numpy.abs(signs) == 1) and numpy.array_equal(correlation, numpy.outer(signs, signs)):
+        upper = numpy.min(thresholds[:, signs > 0], axis=1)
+        negative = signs < 0
+        lower = (
+            -numpy.min(thresholds[:, negative], axis=1) if numpy.any(negative) else numpy.full_like(upper, -numpy.inf)
+        )
+        # Reflect upper-tail intervals before subtraction to preserve small
+        # positive probabilities when both direct CDFs would round to one.
+        reflect = lower > 0
+        lower, upper = numpy.where(reflect, -upper, lower), numpy.where(reflect, -lower, upper)
+        if dof is None:
+            return numpy.maximum(0, scipy.special.ndtr(upper) - scipy.special.ndtr(lower))
+        return numpy.maximum(0, scipy.special.stdtr(dof, upper) - scipy.special.stdtr(dof, lower))
     # SciPy's multivariate-t CDF does not implement the correct degenerate
     # law for a singular shape. For residual rank deficiencies use the exact
     # normal scale-mixture representation instead of perturbing the matrix.

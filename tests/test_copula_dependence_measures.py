@@ -6,6 +6,7 @@ dependence coefficients are the limits of the CDF, and closed forms are
 compared with their textbook formulas written out in plain NumPy.
 """
 
+import functools
 import itertools
 import math
 
@@ -827,6 +828,28 @@ def test_singular_conditional_t_probabilities():
                 0, scipy.special.stdtr(3.0, thresholds[:, 0]) - scipy.special.stdtr(3.0, -thresholds[:, 1])
             )
         assert_allclose(_conditional_probability(thresholds, matrix, 3.0), expected, atol=1e-14)
+
+
+@pytest.mark.parametrize("dof", [None, 1.0, 3.0, 20.0])
+def test_higher_dimensional_singular_conditional_t_probabilities(dof):
+    # All three coordinates are the same t variate. This exercises the
+    # higher-dimensional singular path rather than the bivariate limits.
+    thresholds = np.array([[0.0, 0.0, 0.0], [1.0, 2.0, 3.0], [-2.0, -1.0, 1.0]])
+    cdf = scipy.special.ndtr if dof is None else functools.partial(scipy.special.stdtr, dof)
+    expected = cdf(thresholds.min(axis=1))
+    assert_allclose(_conditional_probability(thresholds, np.ones((3, 3)), dof), expected, atol=1e-12)
+
+    # Signed copies give an interval probability, including empty intervals.
+    thresholds = np.array([[1.0, 2.0, 0.0], [0.0, 0.0, 0.0], [-1.0, 1.0, 2.0]])
+    signs = np.array([1.0, 1.0, -1.0])
+    expected = np.maximum(0, cdf(thresholds[:, :2].min(axis=1)) - cdf(-thresholds[:, 2]))
+    assert_allclose(_conditional_probability(thresholds, np.outer(signs, signs), dof), expected, atol=1e-12)
+    assert_allclose(
+        _conditional_probability(np.array([[12.0, 13.0, -10.0]]), np.outer(signs, signs), dof),
+        [cdf(-10.0) - cdf(-12.0)],
+        rtol=1e-12,
+        atol=0,
+    )
 
 
 def test_custom_archimedean_copula_without_a_cdf_says_so():
