@@ -3,6 +3,25 @@ Distributions
 
 The distributions module provides statistical distributions for generating stochastic variables. Each concrete distribution has its own reference page.
 
+Population moments
+------------------
+
+Numeric univariate distributions expose ``mean()``, ``variance()``,
+``sd()``, ``skewness()`` and ``kurtosis()``. Kurtosis is the
+Pearson fourth standardized moment (normal = 3), rather than excess
+kurtosis. With stochastic parameters these are scenario-wise conditional
+moments, returned as coupled stochastic scalars. Weighted distributions
+include between-component variation unless a component is selected per scenario.
+
+Nonexistent positive means and divergent variances with finite means are
+infinite; undefined means, variances without finite means and undefined
+standardized moments are NaN. A constant distribution has zero variance
+and undefined skewness and kurtosis. String/date categories and date
+uniform distributions do not have this numeric moment API. The moment
+calculation uses vectorized NumPy/SciPy on the CPU and transfers stochastic
+results back to the active backend; MBBEFD higher moments use deterministic
+quadrature, including the total-loss atom.
+
 Discrete distributions
 ----------------------
 

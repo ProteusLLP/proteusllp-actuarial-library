@@ -1,0 +1,126 @@
+"""Population moment tests for PAL numeric distributions."""
+
+import math
+
+import numpy as np
+import pytest
+from scipy import stats
+
+from pal import distributions as d
+from pal._maths import asnumpy
+from pal.stochastic_scalar import StochasticScalar
+
+
+@pytest.mark.parametrize(
+    ("distribution", "reference"),
+    [
+        (d.Normal(2, 3), stats.norm(2, 3)),
+        (d.Logistic(2, 3), stats.logistic(2, 3)),
+        (d.LogNormal(1, 0.7), stats.lognorm(0.7, scale=math.e)),
+        (d.StudentsT(8, 2, 3), stats.t(8, loc=2, scale=3)),
+        (d.Gamma(2, 3, 4), stats.gamma(2, loc=4, scale=3)),
+        (d.InverseGamma(7, 3, 4), stats.invgamma(7, loc=4, scale=3)),
+        (d.Exponential(3, 4), stats.expon(loc=4, scale=3)),
+        (d.InverseGaussian(2, 3), stats.invgauss(2 / 3, scale=3)),
+        (d.GeneralizedInverseGaussian(2, 3, 4, 5), stats.geninvgauss(2, math.sqrt(12), loc=5, scale=math.sqrt(3 / 4))),
+        (d.NonCentralChiSquared(3, 4), stats.ncx2(3, 4)),
+        (d.Beta(2, 3, 4, 5), stats.beta(2, 3, loc=5, scale=4)),
+        (d.Uniform(2, 5), stats.uniform(2, 3)),
+        (d.Burr(3, 4, 2, 1), stats.burr12(3, 4, loc=1, scale=2)),
+        (d.InverseBurr(8, 4, 2, 1), stats.burr(8, 4, loc=1, scale=2)),
+        (d.Paralogistic(5, 2, 1), stats.burr12(5, 5, loc=1, scale=2)),
+        (d.InverseParalogistic(7, 2, 1), stats.burr(7, 7, loc=1, scale=2)),
+        (d.LogLogistic(7, 2, 1), stats.fisk(7, loc=1, scale=2)),
+        (d.GeneralizedBetaPrime(1, 2, 3, 7), stats.betaprime(3, 7, scale=2)),
+        (d.Pareto(7, 2), stats.pareto(7, scale=2)),
+        (d.Weibull(2, 3, 4), stats.weibull_min(2, loc=4, scale=3)),
+        (d.InverseWeibull(7, 3, 4), stats.invweibull(7, loc=4, scale=3)),
+        (d.GPD(0.1, 3, 4), stats.genpareto(0.1, loc=4, scale=3)),
+        (d.GEV(0.1, 3, 4), stats.genextreme(-0.1, loc=4, scale=3)),
+        (d.GEV(0, 3, 4), stats.gumbel_r(loc=4, scale=3)),
+        (d.Poisson(3), stats.poisson(3)),
+        (d.Binomial(10, 0.3), stats.binom(10, 0.3)),
+        (d.Bernoulli(0.3), stats.bernoulli(0.3)),
+        (d.NegBinomial(5, 0.3), stats.nbinom(5, 0.3)),
+        (d.HyperGeometric(8, 7, 5), stats.hypergeom(15, 8, 5)),
+    ],
+)
+def test_moments_against_scipy(distribution: d.DistributionBase, reference: object) -> None:
+    """Match reference moments for all five methods."""
+    mean, variance, skew, excess = reference.stats(moments="mvsk")  # type: ignore[attr-defined]
+    assert distribution.mean() == pytest.approx(mean, rel=1e-6)
+    assert distribution.variance() == pytest.approx(variance, rel=1e-6)
+    assert distribution.sd() == pytest.approx(math.sqrt(variance), rel=1e-6)
+    assert distribution.skewness() == pytest.approx(skew, abs=1e-6)
+    assert distribution.kurtosis() == pytest.approx(excess + 3, rel=1e-6)
+
+
+def test_loggamma_and_tail_existence() -> None:
+    """Test transformed gamma and strict heavy-tail boundaries."""
+    assert d.LogGamma(2, 0.1).mean() == pytest.approx(0.9**-2)
+    assert d.LogGamma(2, 0.1).variance() == pytest.approx(0.8**-2 - 0.9**-4)
+    assert math.isinf(d.InverseExponential(1).mean())
+    assert math.isnan(d.InverseExponential(1).variance())
+    assert math.isinf(d.GPD(0.5, 1, 0).variance())
+    assert math.isnan(d.GPD(0.25, 1, 0).kurtosis())
+    assert math.isnan(d.StudentsT(1).mean())
+    assert math.isinf(d.StudentsT(2).sd())
+    assert math.isnan(d.Burr(2, 2, 1, 0).kurtosis())
+    assert math.isnan(d.GeneralizedBetaPrime(1, 1, 2, 3).skewness())
+
+
+@pytest.mark.parametrize("distribution", [d.Poisson(0), d.Binomial(5, 1), d.Uniform(2, 2), d.MBBEFD(1, 2)])
+def test_constant(distribution: d.DistributionBase) -> None:
+    """Constant distributions have zero variance and no standardized moments."""
+    assert distribution.variance() == 0
+    assert distribution.sd() == 0
+    assert math.isnan(distribution.skewness())
+    assert math.isnan(distribution.kurtosis())
+
+
+def test_mbbefd_and_small_hypergeometric() -> None:
+    """Check the mixed MBBEFD atom and small discrete populations."""
+    from scipy.integrate import quad
+
+    distribution = d.MBBEFD(5, 1)
+    mean = distribution.mean()
+    raw = [quad(lambda x: (x - mean)**k * 4 / (1 + 4 * x)**2, 0, 1)[0] + (1 - mean)**k / 5
+           for k in (2, 3, 4)]
+    assert distribution.variance() == pytest.approx(raw[0])
+    assert distribution.skewness() == pytest.approx(raw[1] / raw[0]**1.5)
+    assert distribution.kurtosis() == pytest.approx(raw[2] / raw[0]**2)
+    assert d.HyperGeometric(1, 2, 1).kurtosis() == pytest.approx(d.Bernoulli(1 / 3).kurtosis())
+
+
+def test_mixture_and_selected_models() -> None:
+    """Include between-family variance and conditional model selection."""
+    mixture = d.WeightedDistribution([d.Normal(-2, 1), d.Normal(2, 1), d.InverseExponential(1)], [1, 1, 0])
+    assert mixture.mean() == pytest.approx(0)
+    assert mixture.variance() == pytest.approx(5)
+    assert mixture.skewness() == pytest.approx(0)
+    assert mixture.kurtosis() == pytest.approx(43 / 25)
+    selected = StochasticScalar([0, 1, 0])
+    conditional = d.WeightedDistribution([d.Normal(-2, 1), d.Normal(2, 3)], [1, 1], model_indices=selected)
+    result = conditional.variance()
+    assert isinstance(result, StochasticScalar)
+    np.testing.assert_allclose(asnumpy(result.values), [1, 9, 1])
+    assert result.coupled_variable_group is selected.coupled_variable_group
+
+
+def test_stochastic_parameters_and_generator() -> None:
+    """Keep scenario-wise results coupled, including constant standardized moments."""
+    shape = StochasticScalar([2.0, 4.0, 8.0])
+    distribution = d.Gamma(shape, 2)
+    for value, expected in [
+        (distribution.mean(), [4, 8, 16]),
+        (distribution.variance(), [8, 16, 32]),
+        (distribution.sd(), np.sqrt([8, 16, 32])),
+        (distribution.skewness(), 2 / np.sqrt([2, 4, 8])),
+        (distribution.kurtosis(), [6, 4.5, 3.75]),
+    ]:
+        assert isinstance(value, StochasticScalar)
+        np.testing.assert_allclose(asnumpy(value.values), expected)
+        assert value.coupled_variable_group is shape.coupled_variable_group
+    assert d.ContinuousDistributionGenerator("gamma", [2, 3]).variance() == 18
+    with pytest.raises(TypeError, match="numeric"):
+        d.Categorical(["a", "b"]).mean()

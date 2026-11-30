@@ -83,6 +83,26 @@ class DistributionGeneratorBase:
         """
         self.this_distribution = distribution
 
+    def mean(self) -> ReturnType:
+        """Return the wrapped distribution's mean."""
+        return self.this_distribution.mean()
+
+    def variance(self) -> ReturnType:
+        """Return the wrapped distribution's variance."""
+        return self.this_distribution.variance()
+
+    def sd(self) -> ReturnType:
+        """Return the wrapped distribution's sd."""
+        return self.this_distribution.sd()
+
+    def skewness(self) -> ReturnType:
+        """Return the wrapped distribution's skewness."""
+        return self.this_distribution.skewness()
+
+    def kurtosis(self) -> ReturnType:
+        """Return the wrapped distribution's kurtosis."""
+        return self.this_distribution.kurtosis()
+
     def lev(self, limit: float | np.ndarray) -> float | np.ndarray:
         """Delegate limited expected value to the wrapped distribution.
 

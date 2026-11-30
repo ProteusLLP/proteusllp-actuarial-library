@@ -40,6 +40,34 @@ class DistributionBase:
             value for value in (argument, *self._params.values()) if isinstance(value, StochasticScalar)
         )
 
+    def mean(self) -> ReturnType:
+        """Return the population mean, conditional on any stochastic parameters."""
+        from ._moments import distribution_moment
+
+        return distribution_moment(self, "m")
+
+    def variance(self) -> ReturnType:
+        """Return the population variance, conditional on any stochastic parameters."""
+        from ._moments import distribution_moment
+
+        return distribution_moment(self, "v")
+
+    def sd(self) -> ReturnType:
+        """Return the population standard deviation."""
+        return t.cast(ReturnType, np.sqrt(self.variance()))
+
+    def skewness(self) -> ReturnType:
+        """Return the standardized third central moment, or NaN if undefined."""
+        from ._moments import distribution_moment
+
+        return distribution_moment(self, "s")
+
+    def kurtosis(self) -> ReturnType:
+        """Return Pearson kurtosis (normal = 3), or NaN if undefined."""
+        from ._moments import distribution_moment
+
+        return distribution_moment(self, "k")
+
     def lev(self, limit: float | np.ndarray) -> float | np.ndarray:
         """Return the limited expected value of the numeric loss.
 
