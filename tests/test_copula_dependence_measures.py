@@ -33,6 +33,7 @@ from pal.copulas import (
     VineCopula,
 )
 from pal.copulas._measures import PairSpec, pair_measure
+from pal.copulas.extreme_value import _conditional_probability
 from tests._assertions import assert_allclose, host_values
 
 
@@ -816,14 +817,15 @@ def test_extremal_t_perfect_positive_and_negative_dependence():
 
 
 def test_singular_conditional_t_probabilities():
-    from pal.copulas.extreme_value import _conditional_probability
-
     thresholds = np.array([[0.0, 0.0], [1.0, 2.0], [0.0, 1.0]])
     for rho in (-1.0, 1.0):
         matrix = np.array([[1.0, rho], [rho, 1.0]])
-        expected = scipy.special.stdtr(3.0, thresholds.min(axis=1)) if rho == 1 else np.maximum(
-            0, scipy.special.stdtr(3.0, thresholds[:, 0]) - scipy.special.stdtr(3.0, -thresholds[:, 1])
-        )
+        if rho == 1:
+            expected = scipy.special.stdtr(3.0, thresholds.min(axis=1))
+        else:
+            expected = np.maximum(
+                0, scipy.special.stdtr(3.0, thresholds[:, 0]) - scipy.special.stdtr(3.0, -thresholds[:, 1])
+            )
         assert_allclose(_conditional_probability(thresholds, matrix, 3.0), expected, atol=1e-14)
 
 
