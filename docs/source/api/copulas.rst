@@ -317,14 +317,18 @@ many points. The last axis of its argument has one entry per dimension:
    1 - 2 * 0.99 + copula.cdf([0.99, 0.99])
 
 The CDF is available for the Gaussian, Student's t, Clayton, Gumbel, Frank,
-Joe, MM1 and Plackett copulas in any dimension the copula supports, for the
-Galambos copula in up to 12 dimensions, and for the Hüsler-Reiss and
-extremal-t copulas in two dimensions. Values are accurate to about
-:math:`10^{-12}`, with the exception of the Gaussian and Student's t copulas in
-more than two dimensions, where SciPy integrates the multivariate distribution
-numerically (about :math:`10^{-5}`, on the CPU). It is evaluated in logarithms,
-so small joint probabilities keep their relative accuracy for strongly
-dependent copulas. A vine copula has no closed-form CDF and does not provide one.
+Joe, MM1, Plackett, Galambos, Hüsler-Reiss and extremal-t copulas in any
+dimension the copula supports. The Galambos CDF uses a one-dimensional
+spectral integral with independent unit-mean Weibull weights. Its
+computational cost grows linearly with dimension for a fixed quadrature
+order, and its batched integrands use the active CPU or GPU array backend.
+The Hüsler-Reiss and extremal-t CDFs use a sum of conditional multivariate
+normal or t probabilities, respectively, each of dimension one less than
+the copula. The multivariate integrations use SciPy on the CPU, as do
+those of the Gaussian and Student's t copulas in more than two dimensions.
+Their accuracy and cost depend on dimension and dependence, and a fixed
+absolute error cannot be guaranteed. Bivariate formulas remain available.
+A vine copula has no closed-form CDF and does not provide one.
 
 Together with the measures above, :meth:`~pal.copulas.PairCopula.cdf`,
 :meth:`~pal.copulas.PairCopula.kendall_tau` and the other measure methods of a
