@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from pal.copulas import FrankCopula, PairCopula, PlackettCopula
+from tests._assertions import assert_allclose, host_values
 
 PAIR_FAMILIES = [
     PairCopula.Gaussian(0.6),
@@ -125,7 +126,7 @@ def test_pair_copula_cdf_is_accurate_for_small_and_large_probabilities_in_every_
     u, v = (a.ravel() for a in np.meshgrid(_SMALL_PROBABILITIES, _SMALL_PROBABILITIES))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        result = np.asarray(pair.cdf(u, v))
+        result = host_values(pair.cdf(u, v))
     assert np.all(np.isfinite(result))
     # Machine precision, except for the 180-degree Gumbel and Joe copulas within 1e-6 of independence,
     # where u + v - C is the difference of two nearly equal numbers at any parameter (about 1e-9 there).
@@ -144,7 +145,7 @@ def test_rotated_pair_copula_cdf_is_finite_and_within_bounds_at_tiny_probabiliti
     u, v = (a.ravel() for a in np.meshgrid(tiny, tiny))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        result = np.asarray(pair.cdf(u, v))
+        result = host_values(pair.cdf(u, v))
     assert np.all(np.isfinite(result))
     # u + v - 1 is itself rounded, by up to an ulp of the larger margin.
     assert np.all(result >= np.maximum(u + v - 1, 0) - 2e-16)
@@ -187,15 +188,15 @@ def test_radially_symmetric_pair_copulas_rotate_by_symmetry(family):
     theta, second = base
     u, v = np.random.default_rng(7).uniform(1e-8, 1 - 1e-8, size=(2, 30))
     plain = PairCopula(family, theta, 0, second)  # type: ignore[arg-type]
-    np.testing.assert_allclose(PairCopula(family, theta, 180, second).cdf(u, v), plain.cdf(u, v), rtol=1e-14)  # type: ignore[arg-type]
+    assert_allclose(PairCopula(family, theta, 180, second).cdf(u, v), plain.cdf(u, v), rtol=1e-14)  # type: ignore[arg-type]
     if family == "frank":
-        reversed_cdf = FrankCopula(-theta, 2)._cdf(np.column_stack([u, v]))
+        reversed_cdf = FrankCopula(-theta, 2).cdf(np.column_stack([u, v]))
     elif family == "plackett":
         reversed_cdf = PairCopula(family, 1 / theta, 0).cdf(u, v)
     else:
         reversed_cdf = PairCopula(family, -theta, 0, second).cdf(u, v)  # type: ignore[arg-type]
     for rotation in (90, 270):
-        np.testing.assert_allclose(
+        assert_allclose(
             PairCopula(family, theta, rotation, second).cdf(u, v),  # type: ignore[arg-type]
             reversed_cdf,
             rtol=1e-13,
@@ -208,11 +209,11 @@ def test_plackett_cdf_with_strong_negative_dependence_respects_the_frechet_bound
     u = np.array([0.8, 0.9, 0.3, 0.6, 0.99, 0.5])
     v = np.array([0.9, 0.95, 0.5, 0.4, 0.999, 0.5])
     for cdf in (PairCopula.Plackett(delta).cdf(u, v), PlackettCopula(delta).cdf(np.column_stack([u, v]))):
-        cdf = np.asarray(cdf)
+        cdf = host_values(cdf)
         assert np.all(cdf >= np.maximum(u + v - 1, 0) - 2e-16)  # the bound itself is rounded
         assert np.all(cdf <= np.minimum(u, v))
         # The countermonotonic limit is the lower Frechet bound; the distance from it is of order sqrt(delta).
-        np.testing.assert_allclose(cdf, np.maximum(u + v - 1, 0), atol=math.sqrt(delta) + 1e-12)
+        assert_allclose(cdf, np.maximum(u + v - 1, 0), atol=math.sqrt(delta) + 1e-12)
     for a, b in zip(u, v, strict=True):
         expected = float(_plackett_reference_high_precision(delta, a, b))
         assert float(PairCopula.Plackett(delta).cdf(a, b)) == pytest.approx(expected, rel=1e-12, abs=1e-300)
@@ -227,10 +228,28 @@ def _plackett_reference_high_precision(delta: float, u: float, v: float) -> Deci
 @pytest.mark.parametrize("delta", [0.01, 0.3, 0.5, 0.7, 0.999999, 1.0, 1.000001, 3.0, 500.0])
 def test_plackett_cdf_matches_the_high_precision_formula_across_the_odds_ratio(delta):
     u, v = (a.ravel() for a in np.meshgrid([1e-9, 0.01, 0.3, 0.5, 0.8, 0.99], [1e-9, 0.05, 0.4, 0.5, 0.9, 0.999]))
-    result = np.asarray(PairCopula.Plackett(delta).cdf(u, v))
+    result = host_values(PairCopula.Plackett(delta).cdf(u, v))
     for value, a, b in zip(result, u, v, strict=True):
         if delta == 1.0:
             expected = a * b
         else:
             expected = float(_plackett_reference_high_precision(delta, a, b))
         assert value == pytest.approx(expected, rel=1e-11, abs=1e-300)
+
+
+@pytest.mark.parametrize("theta", [100.0, 1000.0, 10000.0])
+@pytest.mark.parametrize(("u", "v"), [(0.9, 0.9), (0.99, 0.99), (0.9999, 0.9999), (0.9, 0.9001)])
+def test_clayton_survival_keeps_accuracy_when_marginal_powers_underflow(theta, u, v):
+    expected = _rotated_reference("clayton", theta, 180, u, v)
+    actual = PairCopula.Clayton(theta, rotation=180).cdf(u, v)
+    assert actual == pytest.approx(expected, rel=2e-14)
+
+
+def test_clayton_survival_accepts_extreme_finite_parameters_without_overflow():
+    # The diagonal is 2u-1 + (1-u) * (2-(1-u)^theta)^(-1/theta).
+    theta, u = 1e308, 0.9
+    expected = 2 * u - 1 + (1 - u) * math.exp(-math.log(2) / theta)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        actual = PairCopula.Clayton(theta, rotation=180).cdf(u, u)
+    assert actual == pytest.approx(expected, rel=2e-14)

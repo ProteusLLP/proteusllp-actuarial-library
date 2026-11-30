@@ -455,14 +455,16 @@ class PairCopula:
             term = theta * (np.log(small) - np.log(large)) + np.log1p(-(large**theta))
             return small - large * np.expm1(np.logaddexp(0, term) / theta)
         if self.family == "clayton":
-            # With e = 1 - (1 - x)^theta, C180 = uv + (1 - u)(1 - v) expm1(-log(1 - e_u e_v) / theta).
-            # Every term is positive, so nothing cancels. 1 - e_u e_v = a + b - ab with
-            # a = (1 - u)^theta is the accurate form once e_u e_v is close to one.
-            power_u, power_v = np.exp(-theta * a), np.exp(-theta * b)
-            product = np.expm1(-theta * a) * np.expm1(-theta * b)
+            # C180 = uv + (1-u)(1-v)*expm1(-log(1-e_u*e_v)/theta),
+            # where e_u = 1-(1-u)^theta. For a large product, factor the
+            # larger marginal power before taking logs. This avoids forming
+            # powers that underflow and keeps the exponent bounded by a.
             with errstate(divide="ignore", over="ignore", invalid="ignore"):
-                neg_log = np.where(product <= 0.5, -np.log1p(-product), -np.log(power_u + power_v - power_u * power_v))
-                return small * large + (1 - small) * (1 - large) * np.expm1(neg_log / theta)
+                e_u, e_v = -np.expm1(-theta * a), -np.expm1(-theta * b)
+                product = e_u * e_v
+                correction = np.log1p(np.exp(-theta * (b - a)) * e_u) / theta
+                log_scale = np.where(product <= 0.5, -np.log1p(-product) / theta, a - correction)
+                return small * large + (1 - small) * (1 - large) * np.expm1(log_scale)
         ratio = np.log(a) - np.log(b)
         if self.family == "galambos":
             overlap = a * np.exp(-np.logaddexp(0, theta * ratio) / theta)
