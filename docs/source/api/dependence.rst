@@ -14,6 +14,12 @@ with one row per variable. They do not change the variables or their coupling.
 Results are NumPy values on the host, and the calculations run on the GPU when
 PAL is configured to use one.
 
+Observations must be finite. NaN and infinite observations raise ``ValueError``;
+no simulations are removed automatically. If missing data must be excluded,
+apply the same mask to every variable so the remaining observations stay paired.
+JEP thresholds may be infinite to express boundary probabilities, but may not
+be NaN.
+
 Joint exceedance probabilities
 ------------------------------
 

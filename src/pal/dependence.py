@@ -6,6 +6,9 @@ risks are extreme together, how much tail dependence a fitted model has
 produced, or how a simulated dependence structure compares with the copula
 that was intended.
 
+Observations must be finite: NaN and infinite values raise ``ValueError``.
+No observations are dropped, so the pairing of simulations is preserved.
+
 Every function accepts a :class:`~pal.ProteusVariable` of stochastic scalars,
 a list of :class:`~pal.StochasticScalar` objects or a two-dimensional array
 with one row per variable. Matrix functions evaluate every pair of variables
@@ -54,7 +57,7 @@ def _arrays(variables: VariablesLike, *, minimum: int) -> list[t.Any]:
 
     Raises:
         TypeError: If a variable is not one-dimensional.
-        ValueError: If there are too few variables or they differ in length.
+        ValueError: If observations are not finite, there are too few variables, or they differ in length.
     """
     single = isinstance(variables, StochasticScalar) or getattr(variables, "ndim", None) == 1
     items = [variables] if single else list(t.cast(t.Iterable[t.Any], variables))
@@ -65,6 +68,8 @@ def _arrays(variables: VariablesLike, *, minimum: int) -> list[t.Any]:
         values = item.values if isinstance(item, StochasticScalar) else np.asarray(item, dtype=float)
         if values.ndim != 1:
             raise TypeError("Each variable must have one value per simulation")
+        if not bool(np.all(np.isfinite(values))):
+            raise ValueError("Observations must be finite; NaN and infinite values are not supported")
         arrays.append(values)
     if len(arrays) < minimum:
         raise ValueError(f"At least {minimum} variable{'s' if minimum > 1 else ''} required, got {len(arrays)}")
@@ -132,6 +137,8 @@ def _limits(
         raise ValueError("tail must be 'upper' or 'lower'")
     if thresholds is not None:
         values = numpy.asarray(asnumpy(thresholds), dtype=float)
+        if numpy.any(numpy.isnan(values)):
+            raise ValueError("thresholds must not contain NaN")
         stacked = values.ndim == 2
         if values.ndim == 0:
             values = numpy.full(len(arrays), float(values))
@@ -281,10 +288,9 @@ def jep(
         array with one such proportion per level when several levels are given.
 
     Raises:
-        ValueError: If fewer than two variables are given, neither or both of
-            ``thresholds`` and ``tail_probability`` are given, the thresholds or
-            probabilities are invalid, or the variables differ in their number of
-            simulations.
+        ValueError: If observations are not finite, or if fewer than two variables are given, neither or both
+            of ``thresholds`` and ``tail_probability`` are given, the thresholds or probabilities are invalid,
+            or the variables differ in their number of simulations.
     """
     arrays = _arrays(variables, minimum=2)
     limits, stacked = _limits(arrays, thresholds, tail_probability, tail)
@@ -342,10 +348,9 @@ def jep_matrix(
         stacked along a leading axis when several levels are given.
 
     Raises:
-        ValueError: If fewer than two variables are given, neither or both of
-            ``thresholds`` and ``tail_probability`` are given, the thresholds or
-            probabilities are invalid, or the variables differ in their number of
-            simulations.
+        ValueError: If observations are not finite, or if fewer than two variables are given, neither or both
+            of ``thresholds`` and ``tail_probability`` are given, the thresholds or probabilities are invalid,
+            or the variables differ in their number of simulations.
     """
     arrays = _arrays(variables, minimum=2)
     limits, stacked = _limits(arrays, thresholds, tail_probability, tail)
@@ -430,8 +435,8 @@ def tail_dependence_matrix(
         given. An entry is NaN if no simulation lies in the tail of its variables.
 
     Raises:
-        ValueError: If a tail probability is not strictly between 0 and 1, or
-            the variables differ in their number of simulations.
+        ValueError: If observations are not finite, or if a tail probability is not strictly between 0 and 1,
+            or the variables differ in their number of simulations.
     """
     arrays = _arrays(variables, minimum=2)
     several = numpy.ndim(tail_probability) > 0
@@ -482,8 +487,8 @@ def tail_dependence(
         The estimate, or an array with one estimate per tail probability.
 
     Raises:
-        ValueError: If a tail probability is not strictly between 0 and 1, or
-            the variables differ in their number of simulations.
+        ValueError: If observations are not finite, or if a tail probability is not strictly between 0 and 1,
+            or the variables differ in their number of simulations.
     """
     result = tail_dependence_matrix([x, y], tail_probability, tail=tail, normalization=normalization)
     return scalar_or_array(result[..., 0, 1])
@@ -511,7 +516,7 @@ def blomqvist_beta_matrix(variables: VariablesLike) -> npt.NDArray[numpy.float64
         Symmetric matrix with ones on the diagonal.
 
     Raises:
-        ValueError: If there are fewer than two variables or they differ in
+        ValueError: If observations are not finite, or if there are fewer than two variables or they differ in
             their number of simulations.
     """
     arrays = _arrays(variables, minimum=2)
@@ -537,7 +542,7 @@ def blomqvist_beta(x: StochasticScalar | npt.ArrayLike, y: StochasticScalar | np
         Blomqvist's beta, in the range -1 to 1.
 
     Raises:
-        ValueError: If the variables differ in their number of simulations.
+        ValueError: If observations are not finite, or if the variables differ in their number of simulations.
     """
     return float(blomqvist_beta_matrix([x, y])[0, 1])
 
@@ -568,7 +573,8 @@ def empirical_copula(variables: VariablesLike, points: npt.ArrayLike) -> t.Any:
         without its last axis.
 
     Raises:
-        ValueError: If a point has the wrong number of coordinates.
+        ValueError: If observations are not finite, or points are outside the unit hypercube or have the wrong
+            number of coordinates.
     """
     arrays = _arrays(variables, minimum=1)
     n = arrays[0].shape[0]
