@@ -133,11 +133,11 @@ class Copula(ABC):
         stochastic variables follow by passing their marginal probabilities,
         for example ``copula.cdf([F1.cdf(x1), F2.cdf(x2)])``.
 
-        Values are accurate to about :math:`10^{-12}`, except that the Gaussian
-        and Student's t copulas with more than two dimensions use SciPy's
-        numerical integration of the multivariate distribution. That is
-        accurate to about :math:`10^{-5}`, runs on the CPU and takes a few
-        milliseconds per point.
+        Most closed-form CDFs are accurate to about :math:`10^{-12}`.
+        The Galambos CDF uses one-dimensional quadrature. For more than two
+        dimensions, Gaussian, Student's t, Hüsler-Reiss and extremal-t use
+        SciPy's multivariate integration on the CPU. Its accuracy and cost
+        depend on dimension, parameters and the evaluation point.
 
         Args:
             u: Points in the unit hypercube. The last axis has one entry per
