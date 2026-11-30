@@ -18,8 +18,8 @@ def test_copula_cdfs_agree_with_host_references() -> None:
     gumbel = asnumpy(GumbelCopula(1.8, 2).cdf(points))
     np.testing.assert_allclose(gumbel, np.exp(-(np.sum((-np.log(points)) ** 1.8, axis=1) ** (1 / 1.8))), rtol=1e-10)
     correlation = [[1.0, -0.5], [-0.5, 1.0]]
-    expected = scipy.stats.multivariate_normal(cov=correlation, abseps=1e-12, releps=1e-12).cdf(
-        scipy.stats.norm.ppf(points)
+    expected = scipy.stats.multivariate_normal.cdf(
+        scipy.stats.norm.ppf(points), cov=correlation, abseps=1e-12, releps=1e-12
     )
     np.testing.assert_allclose(asnumpy(GaussianCopula(correlation).cdf(points)), expected, atol=1e-6)
     t_expected = scipy.stats.multivariate_t(shape=correlation, df=4.0).cdf(
@@ -37,6 +37,7 @@ def test_copula_dependence_measures_do_not_depend_on_the_backend() -> None:
 def test_empirical_measures_match_a_host_calculation() -> None:
     data = np.random.default_rng(1).standard_normal((4, 20_000))
     data[1] += 0.6 * data[0]
+    data[0, :4000] = 0.0  # tied zero losses
     variables = [StochasticScalar(row) for row in data]
     thresholds = np.quantile(data, 0.95, axis=1)
     exceed = data > thresholds[:, None]
@@ -58,7 +59,8 @@ def test_empirical_measures_match_a_host_calculation() -> None:
     np.testing.assert_allclose(dependence.blomqvist_beta_matrix(variables), expected)
     tail = dependence.tail_dependence_matrix(variables, 0.05)
     assert tail.shape == (4, 4) and tail[0, 1] > tail[0, 2]
-    points = np.array([[0.3, 0.4, 0.5, 0.6], [0.9, 0.9, 0.9, 0.9]])
-    pseudo = np.argsort(np.argsort(data, axis=1), axis=1) / (data.shape[1] + 1) + 1 / (data.shape[1] + 1)
-    brute = [np.mean(np.all(pseudo.T <= p, axis=1)) for p in points]
+    points = np.array([[0.30001, 0.40002, 0.50003, 0.60004], [0.90002, 0.90003, 0.90004, 0.90005]])
+    lower = (scipy.stats.rankdata(data, method="min", axis=1) - 1) / data.shape[1]
+    upper = scipy.stats.rankdata(data, method="max", axis=1) / data.shape[1]
+    brute = [np.mean(np.prod(np.clip((p[:, None] - lower) / (upper - lower), 0, 1), axis=0)) for p in points]
     np.testing.assert_allclose(dependence.empirical_copula(variables, points), brute, atol=1e-12)
