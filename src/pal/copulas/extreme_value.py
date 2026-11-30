@@ -81,7 +81,7 @@ def _galambos_exponent(x: npt.NDArray[np.floating], theta: float) -> npt.NDArray
         return total
     if dimension == 2:
         minimum = np.min(x, axis=1)
-        with np.errstate(over="ignore"):
+        with numpy.errstate(over="ignore"):
             log_ratio = np.log1p((maximum - minimum) / minimum)
             overlap = minimum * np.exp(-np.log1p(np.exp(-theta * log_ratio)) / theta)
         return total - overlap
@@ -96,7 +96,7 @@ def _galambos_exponent(x: npt.NDArray[np.floating], theta: float) -> npt.NDArray
         values = x[start:stop]
         m = maximum[start:stop, None]
         anchor = np.argmax(values, axis=1)
-        with np.errstate(over="ignore"):
+        with numpy.errstate(over="ignore"):
             delta = np.minimum(theta * np.log1p((m - values) / values), 700)
             rates = np.exp(-nodes * np.expm1(delta[:, None, :]))
         rates[np.arange(stop - start), :, anchor] = 0
@@ -118,7 +118,8 @@ def _conditional_probability(thresholds: numpy.ndarray, correlation: numpy.ndarr
     if dimension == 0:
         return numpy.ones(thresholds.shape[0])
     if dimension == 1:
-        return scipy.special.ndtr(thresholds[:, 0]) if dof is None else scipy.special.stdtr(dof, thresholds[:, 0])
+        result = scipy.special.ndtr(thresholds[:, 0]) if dof is None else scipy.special.stdtr(dof, thresholds[:, 0])
+        return numpy.asarray(result, dtype=float).reshape(-1)
     # Infinite upper bounds impose no constraint. Some SciPy versions do
     # not reliably integrate multivariate t probabilities at infinite bounds.
     if not numpy.all(numpy.isfinite(thresholds)):
