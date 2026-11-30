@@ -7,7 +7,6 @@ import typing as t
 from dataclasses import dataclass
 
 from numpy import errstate
-from numpy.polynomial.legendre import leggauss
 
 from .._maths import scalar_or_array, special
 from .._maths import xp as np
@@ -37,9 +36,6 @@ _LOGIT_LOWER = math.log(np.finfo(float).tiny)
 
 
 _LOGIT_UPPER = -math.log(np.finfo(float).eps / 2)
-_SURVIVAL_NODES, _SURVIVAL_WEIGHTS = leggauss(32)
-_SURVIVAL_NODES = (_SURVIVAL_NODES + 1) / 2
-_SURVIVAL_WEIGHTS = _SURVIVAL_WEIGHTS / 2
 
 
 _PairFamily = t.Literal[
@@ -59,6 +55,20 @@ _PairFamily = t.Literal[
 
 
 _PairRotation = t.Literal[0, 90, 180, 270]
+
+
+def _one_minus_sum(u: t.Any, v: t.Any) -> t.Any:
+    """Evaluate 1 - u - v without losing a small result when one margin is close to one.
+
+    Subtracting the larger margin from one first is exact once that margin is at
+    least a half, so only the final subtraction rounds. Written as ``1 - u - v``
+    the first step rounds away the small margin's contribution.
+
+    Args:
+        u: First margin.
+        v: Second margin.
+    """
+    return (1 - np.maximum(u, v)) - np.minimum(u, v)
 
 
 @dataclass(frozen=True)
@@ -397,7 +407,9 @@ class PairCopula:
                 values = self._survival_cdf(x, y)
             else:
                 values = self._single_reflection_cdf(x, y) if self.rotation == 90 else self._single_reflection_cdf(y, x)
-            result[interior] = np.clip(values, np.maximum(x + y - 1, 0), np.minimum(x, y))
+            # The lower Frechet bound is written without rounding x + y - 1, whose error of
+            # about 1e-16 would otherwise move small probabilities near the corner (1, 0).
+            result[interior] = np.clip(values, np.maximum(-_one_minus_sum(x, y), 0), np.minimum(x, y))
         return scalar_or_array(result.reshape(shape))
 
     def _single_reflection_cdf(self, u: t.Any, v: t.Any) -> t.Any:
@@ -443,18 +455,14 @@ class PairCopula:
             term = theta * (np.log(small) - np.log(large)) + np.log1p(-(large**theta))
             return small - large * np.expm1(np.logaddexp(0, term) / theta)
         if self.family == "clayton":
-            term = _log_expm1(theta * a) - theta * b
-            result = small + (1 - large) * np.expm1(-np.logaddexp(0, term) / theta)
-            # Only near cancellation is quadrature needed. Integrate the
-            # conditional survival probability over the shorter interval.
-            repair = result < 1e-6 * small
-            if np.any(repair):
-                from_nodes = np.asarray(_SURVIVAL_NODES)
-                s = small[repair, None] * from_nodes
-                term = _log_expm1(theta * b[repair, None]) + theta * np.log1p(-s)
-                integrand = -np.expm1(-(1 + 1 / theta) * np.logaddexp(0, term))
-                result[repair] = small[repair] * (integrand @ np.asarray(_SURVIVAL_WEIGHTS))
-            return result
+            # With e = 1 - (1 - x)^theta, C180 = uv + (1 - u)(1 - v) expm1(-log(1 - e_u e_v) / theta).
+            # Every term is positive, so nothing cancels. 1 - e_u e_v = a + b - ab with
+            # a = (1 - u)^theta is the accurate form once e_u e_v is close to one.
+            power_u, power_v = np.exp(-theta * a), np.exp(-theta * b)
+            product = np.expm1(-theta * a) * np.expm1(-theta * b)
+            with errstate(divide="ignore", over="ignore", invalid="ignore"):
+                neg_log = np.where(product <= 0.5, -np.log1p(-product), -np.log(power_u + power_v - power_u * power_v))
+                return small * large + (1 - small) * (1 - large) * np.expm1(neg_log / theta)
         ratio = np.log(a) - np.log(b)
         if self.family == "galambos":
             overlap = a * np.exp(-np.logaddexp(0, theta * ratio) / theta)
@@ -496,8 +504,9 @@ class PairCopula:
             # discriminant written as a sum of squares avoids cancellation.
             if theta >= 1:
                 return self._plackett_cdf_large(u, v, inverse_parameter=1 / theta)
-            s = (1 - u - v) + theta * (u + v)
-            root = np.hypot((1 - u - v) + theta * (v - u), 2 * math.sqrt(theta) * np.sqrt(u * (1 - u)))
+            slack = _one_minus_sum(u, v)
+            s = slack + theta * (u + v)
+            root = np.hypot(slack + theta * (v - u), 2 * math.sqrt(theta) * np.sqrt(u * (1 - u)))
             with errstate(divide="ignore", invalid="ignore"):
                 return np.where(s >= 0, (2 * u * v / (s + root)) * theta, (s - root) / (2 * (theta - 1)))
         # C = exp(-V) = v exp(b - V) for the extreme-value families.
@@ -516,7 +525,7 @@ class PairCopula:
             v: Second margin in the open unit interval.
             inverse_parameter: Reciprocal odds ratio, between zero and one.
         """
-        offset = (1 - u - v) * inverse_parameter
+        offset = _one_minus_sum(u, v) * inverse_parameter
         s = offset + u + v
         root = np.hypot(offset + v - u, 2 * math.sqrt(inverse_parameter) * np.sqrt(u * (1 - u)))
         return 2 * u * v / (s + root)

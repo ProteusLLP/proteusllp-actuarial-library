@@ -644,9 +644,11 @@ class JoeCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             points: Array with one row per point and one column per dimension.
         """
-        # phi(u) = -log(1 - (1 - u)^theta).
-        phi = -_log1mexp(self.theta * np.log1p(-points))
-        return self.generator_inv(phi.sum(axis=1))
+        # With e_i = 1 - (1 - u_i)^theta the copula is 1 - (1 - prod e_i)^(1/theta). Both
+        # 1 - (1 - u)^theta and the final 1 - x are taken without cancellation, which
+        # keeps the probability when the points are small.
+        log_product = _log1mexp(self.theta * np.log1p(-points)).sum(axis=1)
+        return -np.expm1(_log1mexp(log_product) / self.theta)
 
     def generator_inv(self, t: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Inverse generator function for Joe copula.
