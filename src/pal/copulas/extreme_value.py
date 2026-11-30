@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-import itertools
+import functools
 import math
 import typing as t
 
+import numpy
 import numpy.typing as npt
+import scipy.special
 import scipy.stats
 
 from .. import ProteusVariable, StochasticScalar
@@ -19,12 +21,214 @@ from ..qmc import (
 )
 from ..types import RandomGenerator
 from ._measures import PairSpec, pair_parameter_matrix
-from ._numerics import _logsumexp
 from .base import Copula, _SingleParameterCopula
 from .pair import PairCopula
 
-# The Galambos CDF sums over every subset of the variables.
-_GALAMBOS_MAX_CDF_DIMENSION = 12
+# SciPy's distribution stubs have incomplete signatures for their CDF options.
+_multivariate_normal: t.Any = scipy.stats.multivariate_normal
+_multivariate_t: t.Any = scipy.stats.multivariate_t
+_GALAMBOS_BATCH_ELEMENTS = 1_000_000
+
+
+@functools.lru_cache(maxsize=32)
+def _galambos_quadrature(power: float) -> tuple[numpy.ndarray, numpy.ndarray]:
+    """Return deterministic tanh-sinh quadrature for a Gamma(power + 1, 1) expectation.
+
+    Args:
+        power: Reciprocal of the Galambos parameter.
+    """
+    step = 0.025
+    grid = numpy.arange(-160, 161) * step
+    logit = math.pi * numpy.sinh(grid)
+    probability = scipy.special.expit(-numpy.abs(logit))
+    weights = step * math.pi * numpy.cosh(grid) * probability * (1 - probability)
+    nodes = numpy.where(
+        grid < 0,
+        scipy.special.gammaincinv(power + 1, probability),
+        scipy.special.gammainccinv(power + 1, probability),
+    )
+    return nodes, weights * (-numpy.expm1(-nodes) / nodes)
+
+
+def _galambos_exponent(x: npt.NDArray[np.floating], theta: float) -> npt.NDArray[np.floating]:
+    r"""Evaluate E[max_i(x_i W_i)] with independent unit-mean Weibull W_i.
+
+    Set p = 1/theta, m = max(x_i), and remove one maximizing index from
+    the union probability. After substituting t = m s^p in the survival
+    integral and absorbing s into the Gamma density, the result is
+
+    .. math::
+
+        \ell(x)=m\{1+p E[(1-e^{-S}) H(S)/S]\},\quad
+        H(s)=e^s[1-\prod_{j\ne i}(1-e^{-s(m/x_j)^\theta})],
+
+    where S is Gamma(p+1, 1). The scaled union H is evaluated by a sum of
+    nonnegative disjoint events, avoiding cancellation and underflow.
+    Quadrature is linear in dimension at a fixed number of nodes.
+
+    Args:
+        x: Negative log margins, one row per point.
+        theta: Positive Galambos parameter.
+    """
+    maximum = np.max(x, axis=1)
+    total = np.sum(x, axis=1)
+    dimension = x.shape[1]
+    if dimension == 1 or math.isinf(theta):
+        return maximum
+    power = 1 / theta
+    # Bonferroni: sum(x)-ell <= (d-1) 2^(-p) sum(x)/2.
+    if power >= math.log2(max(1, dimension - 1)) + 49:
+        return total
+    if dimension == 2:
+        minimum = np.min(x, axis=1)
+        with np.errstate(over="ignore"):
+            log_ratio = np.log1p((maximum - minimum) / minimum)
+            overlap = minimum * np.exp(-np.log1p(np.exp(-theta * log_ratio)) / theta)
+        return total - overlap
+    host_nodes, host_weights = _galambos_quadrature(power)
+    nodes = np.asarray(host_nodes)[None, :, None]
+    weights = np.asarray(host_weights)
+    survival = np.exp(-nodes)
+    result = np.empty_like(maximum)
+    batch = max(1, _GALAMBOS_BATCH_ELEMENTS // (dimension * host_nodes.size))
+    for start in range(0, x.shape[0], batch):
+        stop = min(start + batch, x.shape[0])
+        values = x[start:stop]
+        m = maximum[start:stop, None]
+        anchor = np.argmax(values, axis=1)
+        with np.errstate(over="ignore"):
+            delta = np.minimum(theta * np.log1p((m - values) / values), 700)
+            rates = np.exp(-nodes * np.expm1(delta[:, None, :]))
+        rates[np.arange(stop - start), :, anchor] = 0
+        prefix = np.cumprod(1 - survival * rates, axis=2)
+        union = rates[:, :, 0] + np.sum(rates[:, :, 1:] * prefix[:, :, :-1], axis=2)
+        result[start:stop] = m[:, 0] * (1 + power * np.sum(union * weights, axis=1))
+    return np.clip(result, maximum, total)
+
+
+def _conditional_probability(
+    thresholds: numpy.ndarray, correlation: numpy.ndarray, dof: float | None
+) -> numpy.ndarray:
+    """Evaluate a conditional Gaussian or Student's t probability on the CPU.
+
+    Args:
+        thresholds: Standardized upper bounds, one row per point.
+        correlation: Conditional correlation matrix.
+        dof: Student's t degrees of freedom, or None for Gaussian.
+    """
+    dimension = correlation.shape[0]
+    if dimension == 0:
+        return numpy.ones(thresholds.shape[0])
+    if dimension == 1:
+        return scipy.special.ndtr(thresholds[:, 0]) if dof is None else scipy.special.stdtr(dof, thresholds[:, 0])
+    correlation = (correlation + correlation.T) / 2
+    numpy.fill_diagonal(correlation, 1)
+    # SciPy's multivariate-t CDF does not implement the correct degenerate
+    # law for a singular shape. Use a small positive-definite regularization
+    # for residual rank deficiencies after exact duplicate margins are removed.
+    if dof is not None and numpy.linalg.eigvalsh(correlation)[0] < 1e-10:
+        correlation = (1 - 1e-10) * correlation + 1e-10 * numpy.eye(dimension)
+    if dof is None:
+        result = _multivariate_normal.cdf(
+            thresholds, cov=correlation, allow_singular=True, abseps=1e-6, releps=1e-6
+        )
+    else:
+        distribution = _multivariate_t(shape=correlation, df=dof, allow_singular=False, seed=0)
+        result = distribution.cdf(thresholds, maxpts=10_000 * dimension)
+    return numpy.asarray(result, dtype=float).reshape(-1)
+
+
+def _husler_reiss_exponent(x: numpy.ndarray, matrix: numpy.ndarray) -> numpy.ndarray:
+    """Compute the Hüsler-Reiss exponent using conditional normal probabilities.
+
+    Args:
+        x: Positive negative-log margins.
+        matrix: Adjusted Hüsler-Reiss lambda matrix.
+    """
+    result = numpy.zeros(x.shape[0])
+    log_x = numpy.log(x)
+    for i in range(x.shape[1]):
+        indices = numpy.flatnonzero(numpy.arange(x.shape[1]) != i)
+        lam = matrix[i, indices]
+        conditional = (lam[:, None] ** 2 + lam[None, :] ** 2 - matrix[numpy.ix_(indices, indices)] ** 2) / (
+            2 * lam[:, None] * lam[None, :]
+        )
+        thresholds = lam + (log_x[:, i, None] - log_x[:, indices]) / (2 * lam)
+        result += x[:, i] * _conditional_probability(thresholds, conditional, None)
+    return result
+
+
+def _extremal_t_exponent(x: numpy.ndarray, matrix: numpy.ndarray, nu: float) -> numpy.ndarray:
+    """Compute the extremal-t exponent using conditional Student's t probabilities.
+
+    Args:
+        x: Positive negative-log margins.
+        matrix: Correlation matrix of the extremal-t copula.
+        nu: Degrees of freedom of the extremal-t copula.
+    """
+    # Identical Gaussian components have identical spectral weights. Keep
+    # one component with the largest x from each perfectly correlated group.
+    keep = []
+    groups = []
+    remaining = set(range(x.shape[1]))
+    while remaining:
+        i = min(remaining)
+        group = [j for j in sorted(remaining) if matrix[i, j] == 1]
+        keep.append(i)
+        groups.append(group)
+        remaining.difference_update(group)
+    if len(keep) != x.shape[1]:
+        x = numpy.column_stack([numpy.max(x[:, group], axis=1) for group in groups])
+        matrix = matrix[numpy.ix_(keep, keep)]
+    result = numpy.zeros(x.shape[0])
+    log_x = numpy.log(x)
+    for i in range(x.shape[1]):
+        # An exactly negatively correlated component is nonpositive whenever
+        # the anchor is positive, so it imposes no constraint on that anchor.
+        indices = numpy.flatnonzero((numpy.arange(x.shape[1]) != i) & (matrix[i] > -1))
+        rho = matrix[i, indices]
+        scale = numpy.sqrt((1 - rho) * (1 + rho))
+        conditional = (matrix[numpy.ix_(indices, indices)] - rho[:, None] * rho[None, :]) / (
+            scale[:, None] * scale[None, :]
+        )
+        with numpy.errstate(over="ignore"):
+            ratio = numpy.exp((log_x[:, i, None] - log_x[:, indices]) / nu)
+        thresholds = math.sqrt(nu + 1) * (ratio - rho) / scale
+        result += x[:, i] * _conditional_probability(thresholds, conditional, nu + 1)
+    return result
+
+
+def _matrix_extreme_value_cdf(
+    points: npt.NDArray[np.floating], matrix: npt.NDArray[np.floating], nu: float | None
+) -> npt.NDArray[np.floating]:
+    """Evaluate a matrix-parameterized extreme-value copula on the CPU.
+
+    Args:
+        points: Array with one row per point and one column per dimension.
+        matrix: Lambda matrix (Hüsler-Reiss) or correlation matrix (extremal-t).
+        nu: Degrees of freedom for extremal-t, or None for Hüsler-Reiss.
+    """
+    u = asnumpy(points)
+    parameter = asnumpy(matrix)
+    # The base CDF clips unit coordinates to the largest interior double.
+    # Remove these negligible exponent contributions before integration.
+    active = u < 1 - numpy.finfo(float).eps / 2
+    result = numpy.ones(u.shape[0])
+    for mask in numpy.unique(active, axis=0):
+        rows = numpy.flatnonzero(numpy.all(active == mask, axis=1))
+        indices = numpy.flatnonzero(mask)
+        if not indices.size:
+            continue
+        x = -numpy.log(u[numpy.ix_(rows, indices)])
+        submatrix = parameter[numpy.ix_(indices, indices)]
+        if indices.size == 1:
+            exponent = x[:, 0]
+        elif nu is None:
+            exponent = _husler_reiss_exponent(x, submatrix)
+        else:
+            exponent = _extremal_t_exponent(x, submatrix, nu)
+        result[rows] = numpy.exp(-numpy.clip(exponent, numpy.max(x, axis=1), numpy.sum(x, axis=1)))
+    return np.asarray(result)
 
 
 class GalambosCopula(_SingleParameterCopula):
@@ -112,28 +316,12 @@ class GalambosCopula(_SingleParameterCopula):
         return PairSpec("galambos", float(self.theta))
 
     def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
-        r"""Evaluate the copula from its sum over subsets of the variables.
-
-        .. math::
-
-            \ln C(u) = \sum_{S \neq \emptyset} (-1)^{|S|}
-                \Bigl(\sum_{i \in S} (-\ln u_i)^{-\theta}\Bigr)^{-1/\theta}
+        """Evaluate the copula using the one-dimensional spectral integral.
 
         Args:
             points: Array with one row per point and one column per dimension.
         """
-        dimension = points.shape[1]
-        if dimension > _GALAMBOS_MAX_CDF_DIMENSION:
-            raise NotImplementedError(
-                f"The Galambos CDF is available for at most {_GALAMBOS_MAX_CDF_DIMENSION} dimensions"
-            )
-        log_a = np.log(-np.log(points))
-        log_c = np.zeros(points.shape[0])
-        for size in range(1, dimension + 1):
-            sign = -1.0 if size % 2 else 1.0
-            for subset in itertools.combinations(range(dimension), size):
-                log_c += sign * np.exp(-_logsumexp(-self.theta * log_a[:, list(subset)], axis=1) / self.theta)
-        return np.exp(log_c)
+        return np.exp(-_galambos_exponent(-np.log(points), self.theta))
 
     def _generate_unnormalised(self, n_sims: int, rng: RandomGenerator) -> npt.NDArray[np.floating]:
         """Vectorised simulation from the d-dimensional Galambos copula.
@@ -487,13 +675,13 @@ class HuslerReissCopula(Copula):
         return PairSpec("husler_reiss", float(self.adjusted_lambda_matrix[i, j]))
 
     def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
-        """Evaluate the bivariate copula.
+        """Evaluate the copula, using conditional normal CDFs in higher dimensions.
 
         Args:
             points: Array with one row per point and one column per dimension.
         """
         if points.shape[1] != 2:
-            raise NotImplementedError("The Hüsler-Reiss CDF is available for two dimensions only")
+            return _matrix_extreme_value_cdf(points, self.adjusted_lambda_matrix, None)
         # lambda = 0 is comonotonicity, approached by a very small value.
         pair = PairCopula("husler_reiss", max(float(self.adjusted_lambda_matrix[0, 1]), 1e-9))
         return pair._cdf_unrotated(points[:, 0], points[:, 1])
@@ -726,13 +914,13 @@ class ExtremalTCopula(Copula):
         return PairSpec("extremal_t", float(self.correlation_matrix[i, j]), float(self.nu))
 
     def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
-        """Evaluate the bivariate copula.
+        """Evaluate the copula, using conditional t CDFs in higher dimensions.
 
         Args:
             points: Array with one row per point and one column per dimension.
         """
         if points.shape[1] != 2:
-            raise NotImplementedError("The extremal-t CDF is available for two dimensions only")
+            return _matrix_extreme_value_cdf(points, self.correlation_matrix, self.nu)
         rho = min(max(float(self.correlation_matrix[0, 1]), -1 + 1e-12), 1 - 1e-12)
         return PairCopula("extremal_t", rho, parameter2=self.nu)._cdf_unrotated(points[:, 0], points[:, 1])
 
