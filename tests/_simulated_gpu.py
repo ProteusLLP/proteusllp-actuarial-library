@@ -19,7 +19,7 @@ from numpy.lib.mixins import NDArrayOperatorsMixin
 from scipy import special
 
 # Metadata operations do not move device data.
-_METADATA = {"shape", "ndim", "size", "issubdtype", "can_cast", "result_type"}
+_METADATA = {"shape", "ndim", "size", "issubdtype", "can_cast", "result_type", "finfo", "iinfo"}
 _FUNCTIONS = set(
     """
     abs absolute add all allclose any arange argmax argmin argsort array_equal
