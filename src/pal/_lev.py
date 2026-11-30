@@ -10,6 +10,7 @@ from scipy import special, stats
 
 from . import distributions as dist
 from ._gig import _gig_log_moments
+from ._incomplete_gamma import _log_scaled_upper_gamma
 from ._lev_integrals import _adaptive_intervals, _positive_survival_integrals
 from ._mean_excess.elementary import _gev_small_tail
 from ._mean_excess.integration import _gamma_logsf_coordinate, _positive_log_survival_array
@@ -520,7 +521,7 @@ def _inverse_generalized_gamma_lev(
     alpha: float,
     scale: float,
     power: float,
-    boundary_logsf: t.Callable[[np.ndarray], np.ndarray],
+    logsf: t.Callable[[np.ndarray], np.ndarray],
 ) -> np.ndarray:
     """Evaluate capped inverse-generalized-gamma moments.
 
@@ -529,24 +530,31 @@ def _inverse_generalized_gamma_lev(
         alpha: Positive shape of the underlying unit-scale gamma variable.
         scale: Positive loss scale.
         power: Positive power of the inverse transformation.
-        boundary_logsf: Log-survival kernel at the infinite-mean boundary,
-            accepting the log of the underlying gamma coordinate.
+        logsf: Log-survival kernel accepting the log of the underlying Gamma coordinate.
 
     Returns:
         Capped expectations, with NaN marking cases requiring survival integration.
     """
     k = 1 / power
-    log_z = power * (np.log(scale) - np.log(x))
-    z = np.exp(log_z)
-    if alpha > k:
-        logmean = np.log(scale) + special.gammaln(alpha - k) - special.gammaln(alpha)
-        value = np.exp(logmean + _gamma_logsf_coordinate(alpha - k, log_z))
-        return value + np.exp(np.log(x) + _log_gamma_lower_probability(alpha, log_z))
-    if alpha == k:
-        e1 = np.where(log_z < -36, -np.euler_gamma - log_z, special.exp1(z))
-        log_sf = boundary_logsf(log_z)
-        return np.exp(np.log(scale) - special.gammaln(alpha) + np.log(e1)) + np.exp(np.log(x) + log_sf)
-    return np.full_like(x, np.nan)
+    s = alpha - k
+    result = np.zeros_like(x)
+    positive = x > 0
+    if not np.any(positive):
+        return result
+    log_x = np.log(x[positive])
+    log_z = power * (np.log(scale) - log_x)
+    log_gamma_alpha = special.gammaln(alpha)
+    if s > 0:
+        log_mean = np.log(scale) + special.gammaln(s) - log_gamma_alpha
+        partial = np.exp(log_mean + _gamma_logsf_coordinate(s, log_z))
+    else:
+        # The truncated first moment is finite even when the full mean is not.
+        # Combine the scale with z**s analytically: scale*z**s = x*z**alpha.
+        log_partial = log_x + alpha * log_z - log_gamma_alpha + _log_scaled_upper_gamma(s, log_z)
+        partial = np.exp(log_partial)
+    capped = np.exp(log_x + logsf(log_z))
+    result[positive] = partial + capped
+    return result
 
 
 def _inverse_gamma_lev(x: np.ndarray, alpha: float, theta: float) -> np.ndarray:

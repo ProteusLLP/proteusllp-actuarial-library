@@ -23,6 +23,7 @@ from pal.distributions import (
     InverseGamma,
     InverseGaussian,
     InverseParalogistic,
+    InverseTransformedGamma,
     InverseWeibull,
     LogGamma,
     Logistic,
@@ -271,3 +272,66 @@ def test_count_lev_degenerate_zero(model):
     """A zero count has zero capped loss for every nonnegative limit."""
     limits = np.array([[3.0, -1.0], [0.0, 0.5]])
     np.testing.assert_array_equal(model.lev(limits), np.minimum(limits, 0))
+
+
+@pytest.mark.parametrize(
+    ("alpha", "theta", "tau", "limit", "expected"),
+    [
+        (0.3, 4.0, 2.0, 100.0, 32.599336654395917),
+        (0.5 - 1e-12, 4.0, 2.0, 100.0, 17.740533410685520),
+        (0.5, 4.0, 2.0, 100.0, 17.740533410637728),
+        (0.5 + 1e-12, 4.0, 2.0, 100.0, 17.740533410589936),
+        (0.5 - 1e-12, 2.0, 2 / 3, 1e20, 45943384341750.88),
+        (0.5, 2.0, 2 / 3, 1e20, 45943384340405.89),
+        (0.5 + 1e-12, 2.0, 2 / 3, 1e20, 45943384339060.91),
+        (0.2, 1e-100, 1.0, 1e100, 1.3614055263229135e60),
+        (0.3, 1e-100, 0.1, 1e100, 1.1487036170590738e94),
+        (0.1, 1e-250, 0.5, 1e250, 1.1064600064334467e225),
+        (0.1, 3.0, 0.02, 1e20, 9.299497069853368e19),
+        (0.4, 3.0, 0.1, 1e-4, 9.906902370830771e-5),
+    ],
+)
+def test_inverse_transformed_gamma_lev_negative_shape(
+    alpha: float, theta: float, tau: float, limit: float, expected: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check high-precision references without allowing quadrature fallback."""
+    import pal._lev as lev_module
+
+    def no_fallback(*args: object) -> np.ndarray:
+        """Reject any call to the numerical integration fallback.
+
+        Args:
+            *args: Arguments to the fallback.
+        """
+        raise AssertionError("Analytical inverse Gamma LEV unexpectedly required integration")
+
+    monkeypatch.setattr(lev_module, "_positive_fallback", no_fallback)
+    distribution = InverseTransformedGamma(alpha, theta, tau)
+    np.testing.assert_allclose(distribution.lev(np.array([limit, 0, limit])), [expected, 0, expected], rtol=2e-10)
+
+
+@pytest.mark.parametrize(
+    ("model", "reference"),
+    [
+        (InverseGamma(0.7, 2), stats.invgamma(0.7, scale=2)),
+        (InverseWeibull(0.3, 2), stats.invweibull(0.3, scale=2)),
+        (InverseExponential(2), stats.invweibull(1, scale=2)),
+        (InverseTransformedGamma(0.7, 2, 0.4), stats.gengamma(0.7, -0.4, scale=2)),
+    ],
+)
+def test_shared_inverse_gamma_lev(model, reference, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ensure every inverse Gamma family shares the analytical implementation."""
+    import pal._lev as lev_module
+
+    def no_fallback(*args: object) -> np.ndarray:
+        """Reject numerical integration in the implementation.
+
+        Args:
+            *args: Arguments to the fallback.
+        """
+        raise AssertionError("Unexpected LEV integration fallback")
+
+    monkeypatch.setattr(lev_module, "_positive_fallback", no_fallback)
+    limits = np.geomspace(1e-3, 1e3, 25)
+    expected = np.array([integrate.quad(reference.sf, 0, d, epsabs=1e-10)[0] for d in limits])
+    np.testing.assert_allclose(model.lev(limits), expected, rtol=2e-9, atol=1e-12)
