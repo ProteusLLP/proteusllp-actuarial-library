@@ -31,9 +31,9 @@ def test_simulator_rejects_unimplemented_operations() -> None:
     """No unrestricted NumPy/SciPy passthrough is available."""
     device = xp.asarray([1.0, 2.0])
     with pytest.raises(AttributeError):
-        getattr(xp, "polyfit")
+        xp.polyfit
     with pytest.raises(AttributeError):
-        getattr(special, "hyp2f2")
+        special.hyp2f2
     with pytest.raises(TypeError):
         np.polyfit(device, device, 1)
 
