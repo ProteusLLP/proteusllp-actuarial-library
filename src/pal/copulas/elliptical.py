@@ -17,7 +17,7 @@ from ..qmc import (
     _draw_scenarios,
 )
 from ..types import RandomGenerator
-from ._measures import PairSpec, pair_parameter_matrix
+from ._measures import Measure, PairSpec, pair_parameter_matrix, student_t_spearman_rho_matrix
 from ._numerics import _bivariate_normal_cdf, _bivariate_t_cdf, _student_t_cdf, _student_t_ppf
 from .base import Copula
 
@@ -283,9 +283,13 @@ class StudentsTCopula(EllipticalCopula):
     Its Kendall's tau is :math:`\tau = \tfrac{2}{\pi}\arcsin\rho` for every
     degrees of freedom, so :meth:`from_kendall_tau_matrix` is the usual way to
     choose the correlations from data (Demarta and McNeil, 2005). Spearman's
-    rho depends on the degrees of freedom and is evaluated by numerical
-    integration. Use :meth:`from_tail_dependence_matrix` to choose the
-    correlations from tail dependence coefficients.
+    rho depends on the degrees of freedom. It is evaluated from a series in
+    the correlation, :math:`\rho_S = (6/\pi) E[\arcsin(\rho T)]`, whose
+    coefficients are moments of a random variable :math:`T` that depends only on
+    :math:`\nu`, and for correlations near one from an exact expansion in
+    :math:`1 - \rho^2`. :meth:`from_spearman_rho_matrix` inverts it. Use
+    :meth:`from_tail_dependence_matrix` to choose the correlations from tail
+    dependence coefficients.
 
     Attributes:
         dof: Degrees of freedom of the Student's t copula.
@@ -354,6 +358,41 @@ class StudentsTCopula(EllipticalCopula):
         return cls(matrix, dof, repair=repair, weights=weights, pattern=pattern)
 
     @classmethod
+    def from_spearman_rho_matrix(
+        cls,
+        rho_matrix: npt.ArrayLike,
+        dof: float,
+        *,
+        repair: RepairMode = "higham",
+        weights: npt.ArrayLike | None = None,
+        pattern: t.Sequence[tuple[int, int]] | None = None,
+    ) -> StudentsTCopula:
+        r"""Create a Student's t copula from a matrix of Spearman's :math:`\rho_S`.
+
+        Unlike the Gaussian copula, whose correlation is :math:`2\sin(\pi\rho_S/6)`,
+        the Student's t copula's Spearman's rho depends on the degrees of freedom.
+        Each correlation is found by inverting the series for
+        :meth:`spearman_rho`. Rank correlations estimated pair by pair do not
+        always give a positive semidefinite correlation matrix, so the usual
+        repair options apply.
+
+        Args:
+            rho_matrix: Symmetric matrix of Spearman's rho values. Its diagonal is ignored.
+            dof: Degrees of freedom of the Student's t distribution.
+            repair: Whether and how to repair an invalid correlation matrix.
+            weights: Optional weights controlling correlation matrix repair.
+            pattern: Optional structural constraints on correlation matrix repair.
+
+        Returns:
+            The Student's t copula whose pairs have those rank correlations.
+
+        Raises:
+            ValueError: If a rank correlation cannot be attained.
+        """
+        matrix = pair_parameter_matrix("spearman_rho", rho_matrix, "students_t", dof, diagonal=1.0)
+        return cls(matrix, dof, repair=repair, weights=weights, pattern=pattern)
+
+    @classmethod
     def from_tail_dependence_matrix(
         cls,
         tail_dependence_matrix: npt.ArrayLike,
@@ -391,6 +430,19 @@ class StudentsTCopula(EllipticalCopula):
             j: Index of the second variable.
         """
         return PairSpec("students_t", float(self.correlation_matrix[i, j]), float(self.dof))
+
+    def _pair_measure_matrix(self, measure: Measure) -> npt.NDArray[t.Any]:
+        """Evaluate a dependence measure for every pair of variables.
+
+        Spearman's rho of every pair is summed together from the series, which
+        is far faster than evaluating one pair at a time for a large matrix.
+
+        Args:
+            measure: The measure to evaluate.
+        """
+        if measure == "spearman_rho":
+            return student_t_spearman_rho_matrix(self.correlation_matrix, float(self.dof))
+        return super()._pair_measure_matrix(measure)
 
     def _cdf(self, points: t.Any) -> t.Any:
         """Evaluate the multivariate Student's t distribution at the t scores.

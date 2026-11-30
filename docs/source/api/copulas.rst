@@ -106,9 +106,9 @@ The methods are :meth:`~pal.copulas.Copula.kendall_tau`,
 :meth:`~pal.copulas.Copula.upper_tail_dependence_matrix`. Kendall's tau,
 Blomqvist's beta and the tail coefficients have closed forms or one-dimensional
 integrals. Spearman's rho has a closed form for the Gaussian, Frank and
-Plackett copulas and is otherwise evaluated by numerical integration, which is
-accurate to better than :math:`10^{-9}` unless the rank correlation is above
-0.99.
+Plackett copulas, a series for the Student's t copula, and is otherwise
+evaluated by numerical integration, which is accurate to better than
+:math:`10^{-9}` unless the rank correlation is above 0.99.
 
 The pairs of a Gaussian or Student's t copula use the entries of its correlation
 matrix, those of a Hüsler-Reiss or extremal-t copula use the entries of its
@@ -119,10 +119,95 @@ methods do not need a dimension. The matrix methods do.
 Kendall's tau and Blomqvist's beta of the Gaussian and Student's t copulas are
 :math:`\tfrac{2}{\pi}\arcsin\rho` for every degrees of freedom, and the lower
 and upper tail dependence of the Student's t copula are equal. Spearman's rho
-of the Gaussian copula is :math:`\tfrac{6}{\pi}\arcsin\tfrac{\rho}{2}`; for the
-Student's t copula it depends on the degrees of freedom and is evaluated
-numerically. All extreme-value copulas have :math:`\lambda_L = 0`, and
-Blomqvist's beta is :math:`2^{\lambda_U} - 1`.
+of the Gaussian copula is :math:`\tfrac{6}{\pi}\arcsin\tfrac{\rho}{2}`. For the
+Student's t copula it depends on the degrees of freedom :math:`\nu`:
+
+.. math::
+
+    \rho_S = \frac{6}{\pi}\, E[\arcsin(\rho T)]
+        = \frac{6}{\pi} \sum_{n=0}^{\infty}
+          \frac{\binom{2n}{n}}{4^n (2n + 1)}\, E[T^{2n+1}]\, \rho^{2n+1},
+
+where :math:`T^2 = A_1 A_2` and :math:`A_i = G_i / (G_i + G_0)` for independent
+Gamma(:math:`\nu/2`) variables :math:`G_0, G_1, G_2`. The coefficients depend only
+on :math:`\nu`, so they are computed once and then every correlation costs a
+dot product. As :math:`\nu \to \infty`, :math:`T \to \tfrac12` and the series is the
+Gaussian formula.
+
+The series converges like :math:`\rho^{2n}`, which is slow for correlations near one.
+There an exact expansion in :math:`w = 1 - \rho^2` is used instead. It rests on a
+simpler description of :math:`T`: with :math:`a = \nu/2` and independent
+:math:`B \sim \mathrm{Beta}(a, a)` and :math:`S \sim \mathrm{Beta}(2a, a)`,
+
+.. math::
+
+    T^2 = \frac{B (1 - S)}{1 - S B}, \qquad
+    \frac{1}{T^2} - 1 = Q = \frac{V}{C}, \quad V = \frac{1 - B}{B}, \quad C = 1 - S,
+
+so :math:`Q` is a ratio of two independent variables. Because
+:math:`d\rho_S/d\rho = \tfrac{6}{\pi} E[(Q + w)^{-1/2}]`, averaging over :math:`V` gives a
+Gauss hypergeometric function, and averaging that over :math:`C` term by term gives
+
+.. math::
+
+    \frac{d\rho_S}{d\rho} = \frac{6}{\pi}\Big[ A \sum_k a_k \mu_k\, w^k
+        + B'\, w^{a - 1/2} \sum_k b_k \nu_k\, w^k \Big],
+
+with Gamma-function ratios :math:`A, B'`, Pochhammer ratios :math:`a_k, b_k` and moments
+:math:`\mu_k, \nu_k` of a Beta distribution. Integrating from :math:`\rho` to 1, where
+:math:`\rho_S = 1`, gives :math:`1 - \rho_S` as two power series in :math:`w`, one in integer
+powers and one starting at :math:`w^{a + 1/2}`. The series converge geometrically in
+:math:`w`, so a correlation of 0.99 needs about ten terms, and the result is exact for
+every correlation however close to one. The non-integer power also shows that for
+:math:`\nu > 1` the shortfall :math:`1 - \rho_S` is proportional to :math:`1 - \rho` near one,
+with a correction of order :math:`(1 - \rho)^{(\nu + 1)/2}`.
+
+The expansion is used for :math:`|\rho| > 0.8` and :math:`\nu \le 100`, and the power series
+for smaller correlations and for more degrees of freedom, where its terms decay fast. At an
+odd number of degrees of freedom the two parts of the expansion each diverge and combine
+into a logarithm, so within 0.02 of an odd integer the value is interpolated in
+:math:`\nu` from eight nearby accurate evaluations. The two methods agree to better than
+:math:`10^{-12}`, and both agree with the numerical integration of the copula wherever that
+integration is accurate.
+
+For few degrees of freedom the shared Gamma variable :math:`G_0` is, in logarithmic
+scale, almost always far from the other two, so :math:`T` is one if :math:`G_0` is the
+smallest of the three, with probability :math:`\tfrac13`, and zero otherwise. Spearman's rho
+therefore tends to Kendall's tau, :math:`\rho_S \to \tfrac{2}{\pi}\arcsin\rho`, as :math:`\nu \to 0`.
+The first correction comes from configurations where :math:`G_0` is comparable with one other
+variable, and is
+
+.. math::
+
+    \rho_S = \frac{2}{\pi}\arcsin\rho + \frac{\nu}{\pi} J(\rho) + O(\nu^2), \qquad
+    J(\rho) = \int_0^1 \frac{\arcsin(\rho\sqrt{a}) - \arcsin(\rho)\, 1_{a > 1/2}}{a (1 - a)}\, da,
+
+which is zero at :math:`\rho = 1`, as it must be. Further terms are not needed, because for
+:math:`\nu < 0.2` the moments :math:`E[T^{2n+1}]` are computed exactly rather than by a
+truncated series in :math:`\nu`. With :math:`Q = V/C` as above,
+
+.. math::
+
+    E[Q^s] = \frac{\Gamma(a + s)\,\Gamma(a - s)^2\,\Gamma(3a)}{\Gamma(a)^3\,\Gamma(3a - s)},
+
+and writing :math:`(1 + Q)^{-q}`, with :math:`q = n + \tfrac12`, as a Mellin-Barnes integral gives the
+moment as an integral along a vertical line. Moving the line past the pole at :math:`s = -a`
+leaves that pole's residue, in closed form and tending to :math:`\tfrac13`, plus an integral of order
+:math:`a^2` that decays like :math:`e^{-2\pi |t|}` and is evaluated by the trapezoid rule with a few hundred
+nodes for all :math:`n` at once. It agrees with the grid computation of the moments to
+:math:`10^{-14}`, and a few thousand moments take about a tenth of a second at any
+:math:`\nu`, where the grid would need more than a million points. No numerical integration
+of the copula is used for any degrees of freedom.
+
+The matrix constructor and :meth:`~pal.copulas.StudentsTCopula.spearman_rho_matrix`
+evaluate and invert every pair together, so a 500 by 500 matrix of
+124,750 pairs converts in about a second, however strongly its variables are
+dependent. Repairing a matrix that is not positive semidefinite then dominates the
+time. A Spearman's rho within :math:`10^{-11}` of one is perfect rank correlation for all
+practical purposes, and is converted to a correlation of exactly one, the limit of the
+correlation. For :math:`\nu` below one, a value closer to one than the correlation can
+reach, yet not that close, is reported as not attainable. All extreme-value copulas have :math:`\lambda_L = 0`, and Blomqvist's beta is
+:math:`2^{\lambda_U} - 1`.
 
 Choosing parameters from dependence measures
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -171,21 +256,26 @@ constructors take a symmetric matrix and convert each entry:
    gaussian = GaussianCopula.from_kendall_tau_matrix(tau)
    student = StudentsTCopula.from_kendall_tau_matrix(tau, dof=5)
 
+   # Spearman's rho of a Student's t copula depends on dof, so it is inverted numerically
+   rho = np.array([[1.0, 0.5, 0.3], [0.5, 1.0, 0.4], [0.3, 0.4, 1.0]])
+   student = StudentsTCopula.from_spearman_rho_matrix(rho, dof=5)
+
 Converting rank correlations estimated pair by pair does not always give a
 positive semidefinite correlation matrix, so these constructors accept the
 ``repair``, ``weights`` and ``pattern`` options of the copulas themselves
 (see :doc:`correlation`). The constructors are
 :meth:`~pal.copulas.GaussianCopula.from_kendall_tau_matrix` and
 :meth:`~pal.copulas.GaussianCopula.from_spearman_rho_matrix` for the Gaussian
-copula, :meth:`~pal.copulas.StudentsTCopula.from_kendall_tau_matrix` and
+copula, :meth:`~pal.copulas.StudentsTCopula.from_kendall_tau_matrix`,
+:meth:`~pal.copulas.StudentsTCopula.from_spearman_rho_matrix` and
 :meth:`~pal.copulas.StudentsTCopula.from_tail_dependence_matrix` for the
 Student's t copula, which also needs its degrees of freedom, and
 :meth:`~pal.copulas.HuslerReissCopula.from_kendall_tau_matrix` and
 :meth:`~pal.copulas.ExtremalTCopula.from_kendall_tau_matrix` for the
 extreme-value copulas, in addition to their existing
 ``from_tail_dependence_matrix``. Demarta and McNeil (2005) recommend Kendall's
-tau for the Student's t copula, because Spearman's rho of that copula depends
-on the degrees of freedom.
+tau for the Student's t copula, which does not depend on the degrees of freedom;
+Spearman's rho of that copula does, so its inversion needs them.
 
 The CDF
 ~~~~~~~

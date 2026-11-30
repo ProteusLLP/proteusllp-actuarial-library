@@ -20,14 +20,16 @@ from __future__ import annotations
 import functools
 import math
 import typing as t
+from collections import OrderedDict
+from dataclasses import dataclass
 
 import numpy
+import scipy.fft
 import scipy.integrate
 import scipy.optimize
 import scipy.special
 
 from .._maths import asnumpy
-from ._numerics import _bivariate_t_cdf
 
 Measure = t.Literal[
     "kendall_tau",
@@ -361,30 +363,701 @@ def _spearman_from_grid(cdf: t.Callable[[t.Any, t.Any], t.Any]) -> float:
     return float(12 * numpy.einsum("i,j,ij->", weights, weights, numpy.asarray(cdf(u, v))) - 3)
 
 
+# Student's t Spearman's rho. Two exact expansions cover the correlations:
+#   * a power series in the correlation, whose coefficients are moments computed by the FFT,
+#     is used for |rho| up to _T_EXPANSION_START and for many degrees of freedom;
+#   * an expansion in w = 1 - rho^2, whose coefficients are closed-form Gamma-function
+#     ratios, is used for larger correlations when the degrees of freedom are not too large.
+# The series is cut where the bound on its remaining terms reaches the tolerance.
+_T_SERIES_TOLERANCE = 1e-15
+_T_SERIES_MAX_TERMS = 32768
+_T_SERIES_MIN_TERMS = 64
+# The expansion in w converges geometrically, in powers of w <= 1 - _T_EXPANSION_START^2.
+_T_EXPANSION_START = 0.8
+# Its Gamma-function ratios lose precision as the degrees of freedom grow, and the series
+# needs few terms there, so beyond this many degrees of freedom only the series is used.
+_T_EXPANSION_MAX_DOF = 100.0
+_T_EXPANSION_MIN_TERMS = 60
+_T_EXPANSION_TERMS_PER_SHAPE = 2.5
+# Near an odd number of degrees of freedom the expansion's two parts cancel, leaving a
+# logarithm, and lose precision as 1 / distance^2. Within this distance of an odd integer
+# the value is interpolated from evaluations at multiples of the step away from it.
+_T_ODD_REGION = 0.02
+_T_ODD_STEP = 0.01
+_T_ODD_NODES = (-4, -3, -2, -1, 1, 2, 3, 4)
+# A rank correlation this close to one is perfect dependence for all practical purposes,
+# and is converted to correlation one, which is also the limit of the correlation.
+_T_PERFECT_RANK_GAP = 1e-11
+# A batch of moments is computed together, in arrays of at most this many elements.
+_T_BATCH_ELEMENTS = 4_000_000
+# At most this many degrees of freedom keep their moment tables.
+_T_TABLES_KEPT = 16
+# The moment grid is cut where the Gamma weight has fallen to exp(-_T_GRID_CUT) of its peak.
+_T_GRID_CUT = 50.0
+# Below this many degrees of freedom the moments come from their Mellin-Barnes integral, since the
+# grid grows like 1 / dof, to millions of points, while the integral stays cheap and exact.
+_T_SMALL_DOF = 0.2
+# The integral runs along the line Re s = -offset, with this step and as far as the cut.
+_T_MELLIN_OFFSET = 0.3
+_T_MELLIN_STEP = 0.03
+_T_MELLIN_CUT = 12.0
+# Beyond this many degrees of freedom the copula is Gaussian to within 1e-11 in Spearman's rho.
+_T_GAUSSIAN_LIMIT = 1e12
+
+
+def _check_degrees_of_freedom(dof: float) -> None:
+    """Reject degrees of freedom for which the Student's t copula does not exist.
+
+    Args:
+        dof: Degrees of freedom.
+
+    Raises:
+        ValueError: If the degrees of freedom are not positive, or are NaN. Infinity is
+            allowed and is the Gaussian copula.
+    """
+    if not dof > 0:
+        raise ValueError(f"degrees of freedom must be positive, got {dof}")
+
+
+def _expm1_minus_argument(delta: numpy.ndarray[t.Any, t.Any]) -> numpy.ndarray[t.Any, t.Any]:
+    """Evaluate exp(d) - 1 - d without cancellation for small d.
+
+    Args:
+        delta: Arguments.
+    """
+    small = numpy.abs(delta) < 0.25
+    near = numpy.asarray(numpy.where(small, delta, 0.0), dtype=float)
+    series = numpy.zeros_like(near)
+    term = near.copy()
+    for order in range(2, 24):
+        term = term * near / order
+        series = series + term
+    with numpy.errstate(over="ignore"):
+        return numpy.asarray(numpy.where(small, series, numpy.expm1(delta) - delta), dtype=float)
+
+
+def _gamma_log_peak(shape: float) -> float:
+    """Return log of the peak density of the log of a Gamma(shape) variable, shape ln(shape) - shape - lnGamma(shape).
+
+    For large shapes the difference of two numbers of order shape * ln(shape) is
+    evaluated from the Stirling series, which has no cancellation.
+
+    Args:
+        shape: Gamma shape parameter.
+    """
+    if shape < 10:
+        return shape * math.log(shape) - shape - float(scipy.special.gammaln(shape))
+    binet = 1 / (12 * shape) - 1 / (360 * shape**3) + 1 / (1260 * shape**5) - 1 / (1680 * shape**7)
+    return 0.5 * math.log(shape / (2 * math.pi)) - binet
+
+
+def _gamma_log_density(delta: float, shape: float) -> float:
+    """Return the log density, relative to its peak, of the log of a Gamma(shape) variable at an offset from the peak.
+
+    Args:
+        delta: Offset from the peak.
+        shape: Gamma shape parameter.
+    """
+    return -shape * float(_expm1_minus_argument(numpy.array(delta)))
+
+
+def _gamma_edge_gap(reach: float, direction: float, shape: float) -> float:
+    """Return how far the relative log density at a distance from the peak is above the grid cut.
+
+    Args:
+        reach: Distance from the peak.
+        direction: -1 for the lower side of the peak and 1 for the upper.
+        shape: Gamma shape parameter.
+    """
+    return _gamma_log_density(direction * reach, shape) + _T_GRID_CUT
+
+
+def _student_t_grid(dof: float) -> tuple[numpy.ndarray[t.Any, t.Any], float]:
+    """Return offsets from the peak of a uniform log-scale grid, and the spacing, for Gamma(dof/2) integrals.
+
+    The grid covers the range on which the density of the logarithm of a
+    Gamma(dof/2) variable exceeds exp(-50) of its maximum. The spacing keeps the
+    trapezoid rule, which converges geometrically for these analytic integrands,
+    far below double precision. Offsets from the peak are returned, since the
+    density relative to its peak is -shape * (exp(d) - 1 - d) for offset d.
+
+    Args:
+        dof: Degrees of freedom.
+    """
+    shape = dof / 2
+    edges = []
+    for direction in (-1.0, 1.0):
+        reach = 1 / math.sqrt(shape)
+        while _gamma_edge_gap(reach, direction, shape) > 0:
+            reach *= 2
+        root = t.cast(float, scipy.optimize.brentq(_gamma_edge_gap, 0.0, reach, args=(direction, shape), xtol=1e-14))
+        edges.append(direction * root)
+    step = min(0.12, 0.35 / math.sqrt(shape))
+    return edges[0] + step * numpy.arange(int(math.ceil((edges[1] - edges[0]) / step)) + 1), step
+
+
+@dataclass
+class _MomentTable:
+    """The grid, weights and moments computed so far for one degrees of freedom.
+
+    Attributes:
+        size: Number of points in the logarithmic grid.
+        length: Length of the FFTs, large enough for a full convolution.
+        lags: Softplus of the signed grid offsets, which is minus the logarithm of the kernel at order one.
+        weights: Trapezoid weights of the Gamma density on the grid.
+        weights_spectrum: FFT of the weights, padded to ``length``.
+        moments: The moments computed so far, which grows as more are needed.
+    """
+
+    size: int
+    length: int
+    lags: numpy.ndarray[t.Any, t.Any]
+    weights: numpy.ndarray[t.Any, t.Any]
+    weights_spectrum: numpy.ndarray[t.Any, t.Any]
+    moments: numpy.ndarray[t.Any, t.Any]
+
+
+_MOMENT_TABLES: OrderedDict[float, _MomentTable] = OrderedDict()
+
+
+def _clear_student_t_moments() -> None:
+    """Forget every moment table that has been computed."""
+    _MOMENT_TABLES.clear()
+
+
+def _new_moment_table(dof: float) -> _MomentTable:
+    """Set up the grid and weights for the moments of one degrees of freedom, with no moments yet.
+
+    Args:
+        dof: Degrees of freedom.
+    """
+    deltas, step = _student_t_grid(dof)
+    size = deltas.shape[0]
+    shape = dof / 2
+    weights = step * numpy.exp(_gamma_log_peak(shape) - shape * _expm1_minus_argument(deltas))
+    lags = numpy.logaddexp(0.0, (numpy.arange(2 * size - 1) - (size - 1)) * step)
+    length = t.cast(int, scipy.fft.next_fast_len(3 * size - 2))
+    spectrum = t.cast(numpy.ndarray[t.Any, t.Any], scipy.fft.rfft(weights, length))
+    return _MomentTable(size, length, lags, weights, spectrum, numpy.empty(0))
+
+
+def _extend_moment_table(table: _MomentTable, count: int) -> None:
+    """Compute moments of the table up to the requested number, in batches.
+
+    Args:
+        table: The table to extend.
+        count: Number of moments the table must hold.
+    """
+    start = table.moments.shape[0]
+    if count <= start:
+        return
+    moments = numpy.empty(count)
+    moments[:start] = table.moments
+    batch = max(1, _T_BATCH_ELEMENTS // table.length)
+    for first in range(start, count, batch):
+        orders = numpy.arange(first, min(first + batch, count)) + 0.5
+        kernels = numpy.exp(-orders[:, None] * table.lags[None, :])
+        spectra = t.cast(numpy.ndarray[t.Any, t.Any], scipy.fft.rfft(kernels, table.length, axis=1))
+        psi = t.cast(
+            numpy.ndarray[t.Any, t.Any],
+            scipy.fft.irfft(spectra * table.weights_spectrum[None, :], table.length, axis=1),
+        )[:, table.size - 1 : 2 * table.size - 1]
+        moments[first : first + orders.shape[0]] = (psi * psi) @ table.weights
+    table.moments = moments
+
+
+def _student_t_moments(dof: float, count: int) -> numpy.ndarray[t.Any, t.Any]:
+    r"""Return the moments :math:`E[T^{2n+1}]` for :math:`n < \text{count}`, which define the series.
+
+    With :math:`G_0, G_1, G_2` independent Gamma(:math:`\nu/2`) variables,
+    :math:`A_i = G_i / (G_i + G_0)` and :math:`T = \sqrt{A_1 A_2}`, the moments
+    are :math:`E[(A_1 A_2)^p] = E[\psi_p(G_0)^2]` with
+    :math:`\psi_p(g) = E[(G/(G + g))^p]`. Both integrals are computed on one
+    uniform grid in the logarithm. Because :math:`\psi_p(e^s)` is a sum over
+    :math:`x_i` of a function of :math:`s - x_i`, it is a convolution, evaluated
+    by the FFT, so each moment costs :math:`O(N \log N)` for a grid of :math:`N` points.
+    The moments are kept for each degrees of freedom and extended when more are
+    needed, so a larger count costs only the moments not yet computed.
+
+    For fewer than 0.2 degrees of freedom the grid would need millions of points, so
+    the moments are instead evaluated from their exact Mellin-Barnes integral, see
+    :func:`_small_dof_moments`.
+
+    Args:
+        dof: Degrees of freedom.
+        count: Number of moments, for n = 0, ..., count - 1.
+    """
+    _check_degrees_of_freedom(dof)
+    if dof < _T_SMALL_DOF:
+        return _small_dof_moments(dof, count)
+    if dof in _MOMENT_TABLES:
+        _MOMENT_TABLES.move_to_end(dof)
+    else:
+        _MOMENT_TABLES[dof] = _new_moment_table(dof)
+        while len(_MOMENT_TABLES) > _T_TABLES_KEPT:
+            _MOMENT_TABLES.popitem(last=False)
+    table = _MOMENT_TABLES[dof]
+    _extend_moment_table(table, count)
+    return table.moments[:count]
+
+
+@functools.lru_cache(maxsize=_T_TABLES_KEPT)
+def _small_dof_moments(dof: float, count: int) -> numpy.ndarray[t.Any, t.Any]:
+    r"""Return the moments :math:`E[T^{2n+1}]` for few degrees of freedom, from a Mellin-Barnes integral.
+
+    With :math:`a = \nu/2`, :math:`T^{-2} = 1 + Q` where :math:`Q = V / C` for independent
+    :math:`V \sim \text{BetaPrime}(a, a)` and :math:`C \sim \text{Beta}(a, 2a)`, so that
+
+    .. math::
+
+        E[Q^s] = \frac{\Gamma(a + s)\,\Gamma(a - s)^2\,\Gamma(3a)}{\Gamma(a)^3\,\Gamma(3a - s)}, \quad |s| < a.
+
+    Writing :math:`(1 + Q)^{-q}` as a Mellin-Barnes integral with
+    :math:`q = n + 1/2` gives :math:`E[T^{2n+1}]` as an integral along a vertical line
+    between :math:`-a` and 0. Moving the line to :math:`\text{Re}\, s = -c`, to the left of the pole
+    at :math:`s = -a`, adds that pole's residue, which is in closed form:
+
+    .. math::
+
+        E[T^{2n+1}] = \frac{\Gamma(q - a)}{\Gamma(q)}
+            \frac{\Gamma(2a)^2\,\Gamma(3a)}{\Gamma(a)^2\,\Gamma(4a)}
+            + \frac{1}{2\pi} \int_{-\infty}^{\infty}
+            \frac{\Gamma(c - it)\,\Gamma(q - c + it)}{\Gamma(q)}\, E[Q^{-c + it}]\, dt.
+
+    The residue tends to 1/3 as the degrees of freedom tend to zero, the probability
+    that :math:`T` is one, and the remaining integral is of order :math:`a^2`. Its integrand
+    is analytic and decays like :math:`e^{-2\pi |t|}`, so the trapezoid rule converges
+    geometrically. The integral is evaluated for all the moments together.
+
+    Args:
+        dof: Degrees of freedom, below the small-dof limit.
+        count: Number of moments, for n = 0, ..., count - 1.
+    """
+    shape = dof / 2
+    gammaln = scipy.special.gammaln
+    loggamma = scipy.special.loggamma
+    offset = _T_MELLIN_OFFSET
+    nodes = numpy.arange(int(_T_MELLIN_CUT / _T_MELLIN_STEP) + 1) * _T_MELLIN_STEP
+    weights = numpy.full(nodes.shape, 2.0)
+    weights[0] = 1.0
+    s = -offset + 1j * nodes[:, None]
+    # E[Q^s] without its factor that depends on n, as a logarithm.
+    log_kernel = (
+        loggamma(-s)
+        + loggamma(shape + s)
+        + 2 * loggamma(shape - s)
+        - loggamma(3 * shape - s)
+        + loggamma(3 * shape)
+        - 3 * loggamma(shape)
+    )
+    moments = numpy.empty(count)
+    batch = max(1, _T_BATCH_ELEMENTS // nodes.shape[0])
+    for start in range(0, count, batch):
+        stop = min(count, start + batch)
+        q = numpy.arange(start, stop) + 0.5
+        log_integrand = log_kernel + loggamma(q - offset + 1j * nodes[:, None]) - gammaln(q)
+        integral = _T_MELLIN_STEP / (2 * math.pi) * (weights[:, None] * numpy.exp(log_integrand).real).sum(axis=0)
+        log_residue = (
+            gammaln(q - shape)
+            - gammaln(q)
+            + 2 * gammaln(2 * shape)
+            + gammaln(3 * shape)
+            - 2 * gammaln(shape)
+            - gammaln(4 * shape)
+        )
+        moments[start:stop] = numpy.exp(log_residue) + integral
+    moments.setflags(write=False)
+    return moments
+
+
+@functools.lru_cache(maxsize=16)
+def _arcsin_coefficients(count: int) -> numpy.ndarray[t.Any, t.Any]:
+    r"""Return the Maclaurin coefficients :math:`\binom{2n}{n} / (4^n (2n+1))` of the arcsine.
+
+    Args:
+        count: Number of coefficients.
+    """
+    n = numpy.arange(count)
+    log_coefficient = (
+        scipy.special.gammaln(2 * n + 1) - n * math.log(4) - 2 * scipy.special.gammaln(n + 1) - numpy.log(2 * n + 1)
+    )
+    return numpy.exp(log_coefficient)
+
+
+def _log_gamma_and_sign(x: float) -> tuple[float, float]:
+    """Return log|Gamma(x)| and the sign of Gamma(x).
+
+    Args:
+        x: Argument, not a non-positive integer.
+    """
+    return float(scipy.special.gammaln(x)), float(scipy.special.gammasgn(x))
+
+
+@dataclass(frozen=True)
+class _ExpansionTable:
+    """Coefficients of the expansion of Spearman's rho of the t copula in w = 1 - rho^2.
+
+    The value is 1 - rho_S = w * sum(regular[n] w^n) + w^(exponent + 1) * sum(singular[n] w^n), and
+    the derivative of rho_S with respect to rho is sum(regular_slope[n] w^n) + w^exponent *
+    sum(singular_slope[n] w^n).
+
+    Attributes:
+        exponent: The exponent shape - 1/2 of the non-integer power of w.
+        regular: Coefficients of the integer powers of w in 1 - rho_S, starting at w.
+        singular: Coefficients of the powers of w in 1 - rho_S that start at w^(exponent + 1).
+        regular_slope: Coefficients of the integer powers of w in the derivative.
+        singular_slope: Coefficients of the powers of w in the derivative that start at w^exponent.
+    """
+
+    exponent: float
+    regular: numpy.ndarray[t.Any, t.Any]
+    singular: numpy.ndarray[t.Any, t.Any]
+    regular_slope: numpy.ndarray[t.Any, t.Any]
+    singular_slope: numpy.ndarray[t.Any, t.Any]
+
+
+@functools.lru_cache(maxsize=64)
+def _expansion_table(shape: float) -> _ExpansionTable:
+    r"""Return the coefficients of the large-correlation expansion for Gamma shape ``shape`` = dof / 2.
+
+    Two independent Beta variables, :math:`B \sim \text{Beta}(a, a)` and
+    :math:`S \sim \text{Beta}(2a, a)`, give :math:`T^2 = B(1 - S) / (1 - SB)`, so that
+    :math:`Q = 1/T^2 - 1 = V / C` with :math:`V = (1 - B)/B` and :math:`C = 1 - S` independent. Since
+    :math:`d\rho_S/d\rho = (6/\pi) E[(Q + w)^{-1/2}]` with :math:`w = 1 - \rho^2`,
+    averaging :math:`E_V[(V + x)^{-1/2}]`, a Gauss hypergeometric function of
+    :math:`1 - x`, over :math:`x = wC` with the connection formula at :math:`x = 0` gives
+
+    .. math::
+
+        \frac{d\rho_S}{d\rho} = \frac{6}{\pi}\Big[ A \sum_k a_k \mu_k w^k
+            + B\, w^{a - 1/2} \sum_k b_k \nu_k w^k \Big]
+
+    with Gamma-function ratios for :math:`A, B`, Pochhammer ratios for :math:`a_k, b_k`, and Beta
+    moments :math:`\mu_k = E[C^{k + 1/2}]` and :math:`\nu_k = E[C^{k + a}]` of :math:`C \sim
+    \text{Beta}(a, 2a)`. Integrating in :math:`\rho` from :math:`\rho` to 1, where
+    :math:`\rho_S = 1`, and expanding :math:`\int_\rho^1 (1 - s^2)^p ds` in :math:`w`
+    gives the series for :math:`1 - \rho_S`.
+
+    The series individually diverge as the shape approaches a half-integer, where
+    they combine into a logarithm. See :func:`_student_t_expansion`.
+
+    Args:
+        shape: Gamma shape parameter, degrees of freedom over two.
+    """
+    count = max(_T_EXPANSION_MIN_TERMS, int(_T_EXPANSION_TERMS_PER_SHAPE * shape) + _T_EXPANSION_MIN_TERMS)
+    exponent = shape - 0.5
+    log_a, sign_a = _log_gamma_and_sign(shape - 0.5)
+    log_a += float(scipy.special.gammaln(shape + 0.5)) - 2 * float(scipy.special.gammaln(shape))
+    cosine = math.cos(math.pi * shape)
+    # Gamma(1/2 - a) = pi / (cos(pi a) Gamma(a + 1/2)).
+    log_b = (
+        float(scipy.special.gammaln(2 * shape))
+        + math.log(math.pi / abs(cosine))
+        - float(scipy.special.gammaln(shape + 0.5))
+        - float(scipy.special.gammaln(shape))
+        - 0.5 * math.log(math.pi)
+    )
+    sign_b = math.copysign(1.0, cosine) * float(scipy.special.gammasgn(shape + 0.5))
+    log_mu = (
+        float(scipy.special.gammaln(shape + 0.5))
+        + float(scipy.special.gammaln(3 * shape))
+        - float(scipy.special.gammaln(shape))
+        - float(scipy.special.gammaln(3 * shape + 0.5))
+    )
+    log_nu = (
+        float(scipy.special.gammaln(2 * shape))
+        + float(scipy.special.gammaln(3 * shape))
+        - float(scipy.special.gammaln(shape))
+        - float(scipy.special.gammaln(4 * shape))
+    )
+    regular_ratio, singular_ratio = numpy.ones(count), numpy.ones(count)
+    a_k = mu_k = b_k = nu_k = 1.0
+    for k in range(count - 1):
+        a_k *= (0.5 + k) * (shape + 0.5 + k) / ((1.5 - shape + k) * (k + 1))
+        mu_k *= (shape + k + 0.5) / (3 * shape + k + 0.5)
+        b_k *= (2 * shape + k) * (shape + k) / ((shape + 0.5 + k) * (k + 1))
+        nu_k *= (2 * shape + k) / (4 * shape + k)
+        regular_ratio[k + 1], singular_ratio[k + 1] = a_k * mu_k, b_k * nu_k
+    scale = 6 / math.pi
+    regular_slope = scale * sign_a * math.exp(log_a + log_mu) * regular_ratio
+    singular_slope = scale * sign_b * math.exp(log_b + log_nu) * singular_ratio
+    # Integrating (1 - s^2)^p from rho to 1 gives (1/2) sum_j (1/2)_j / j! w^(p + 1 + j) / (p + 1 + j).
+    half_binomial = numpy.ones(count)
+    for j in range(count - 1):
+        half_binomial[j + 1] = half_binomial[j] * (0.5 + j) / (j + 1)
+    regular, singular = numpy.empty(count), numpy.empty(count)
+    for n in range(count):
+        convolved_regular = numpy.dot(regular_slope[: n + 1], half_binomial[n::-1])
+        convolved_singular = numpy.dot(singular_slope[: n + 1], half_binomial[n::-1])
+        regular[n] = 0.5 * convolved_regular / (n + 1)
+        singular[n] = 0.5 * convolved_singular / (exponent + n + 1)
+    return _ExpansionTable(exponent, regular, singular, regular_slope, singular_slope)
+
+
+def _horner(coefficients: numpy.ndarray[t.Any, t.Any], x: numpy.ndarray[t.Any, t.Any]) -> numpy.ndarray[t.Any, t.Any]:
+    """Evaluate a polynomial in x with the lowest-order coefficient first, by Horner's rule.
+
+    Args:
+        coefficients: Polynomial coefficients.
+        x: Points at which to evaluate it.
+    """
+    result = numpy.zeros_like(x)
+    for coefficient in coefficients[::-1]:
+        result = result * x + coefficient
+    return result
+
+
+def _expansion_values(
+    shape: float, w: numpy.ndarray[t.Any, t.Any]
+) -> tuple[numpy.ndarray[t.Any, t.Any], numpy.ndarray[t.Any, t.Any]]:
+    """Evaluate 1 - rho_S and its derivative in rho from the expansion in w, away from odd degrees of freedom.
+
+    Args:
+        shape: Gamma shape parameter, degrees of freedom over two.
+        w: Values of 1 - rho^2.
+    """
+    table = _expansion_table(shape)
+    one_minus = w * _horner(table.regular, w) + w ** (table.exponent + 1) * _horner(table.singular, w)
+    slope = _horner(table.regular_slope, w) + w**table.exponent * _horner(table.singular_slope, w)
+    return one_minus, slope
+
+
+def _lagrange_weights(x: float, nodes: t.Sequence[float]) -> numpy.ndarray[t.Any, t.Any]:
+    """Return the weights that interpolate a function from its values at the nodes to the point x.
+
+    Args:
+        x: Point to interpolate to.
+        nodes: Distinct interpolation nodes.
+    """
+    weights = numpy.ones(len(nodes))
+    for i, node in enumerate(nodes):
+        for j, other in enumerate(nodes):
+            if i != j:
+                weights[i] *= (x - other) / (node - other)
+    return weights
+
+
+def _student_t_expansion(
+    dof: float, w: numpy.ndarray[t.Any, t.Any]
+) -> tuple[numpy.ndarray[t.Any, t.Any], numpy.ndarray[t.Any, t.Any]]:
+    """Evaluate 1 - rho_S and the derivative of rho_S for the t copula from the expansion in w = 1 - rho^2.
+
+    At and near an odd number of degrees of freedom the expansion's regular and singular parts
+    each have a pole that cancels between them, which loses precision as the square of the
+    reciprocal of the distance and is a logarithm exactly at the odd integer. Within a small
+    distance the result is interpolated in the degrees of freedom, which it is smooth in,
+    from the accurate values at eight nearby points.
+
+    Args:
+        dof: Degrees of freedom, at most the expansion's limit.
+        w: Values of 1 - rho^2.
+    """
+    odd = max(1.0, 2 * round((dof - 1) / 2) + 1)
+    if abs(dof - odd) >= _T_ODD_REGION:
+        return _expansion_values(dof / 2, w)
+    nodes = [odd + _T_ODD_STEP * j for j in _T_ODD_NODES if odd + _T_ODD_STEP * j > 0]
+    weights = _lagrange_weights(dof, nodes)
+    one_minus, slope = numpy.zeros_like(w), numpy.zeros_like(w)
+    for weight, node in zip(weights, nodes, strict=True):
+        node_one_minus, node_slope = _expansion_values(node / 2, w)
+        one_minus += weight * node_one_minus
+        slope += weight * node_slope
+    return one_minus, slope
+
+
+def _student_t_series_terms(magnitude: numpy.ndarray[t.Any, t.Any], dof: float) -> numpy.ndarray[t.Any, t.Any]:
+    """Return how many series terms each correlation needs, as a power of two.
+
+    The coefficients of the series decrease, so the terms after the n-th are below
+    c_n rho^(2n+1) / (1 - rho^2). Each correlation gets the smallest number of
+    terms for which this bound is below the tolerance. Slowly decaying
+    coefficients, which occur for few degrees of freedom, therefore need many terms
+    at large correlations, and fast decaying ones need few.
+
+    Args:
+        magnitude: Absolute correlations.
+        dof: Degrees of freedom.
+    """
+    squared = magnitude * magnitude
+    tiers = numpy.zeros(magnitude.shape, dtype=int)
+    pending = numpy.ones(magnitude.shape, dtype=bool)
+    tier = _T_SERIES_MIN_TERMS
+    while pending.any():
+        moments = _student_t_moments(dof, tier)
+        last = 6 / math.pi * _arcsin_coefficients(tier)[-1] * moments[-1]
+        with numpy.errstate(over="ignore", invalid="ignore"):
+            bound = last * magnitude * squared**tier / (1 - squared)
+        done = pending & ((bound <= _T_SERIES_TOLERANCE) | (tier >= _T_SERIES_MAX_TERMS))
+        tiers[done] = tier
+        pending &= ~done
+        tier *= 2
+    return tiers
+
+
+def _student_t_series_arrays(
+    magnitude: numpy.ndarray[t.Any, t.Any], dof: float, *, slope: bool
+) -> tuple[numpy.ndarray[t.Any, t.Any], numpy.ndarray[t.Any, t.Any]]:
+    """Evaluate Spearman's rho of the t copula and optionally its slope from the power series.
+
+    The correlations are grouped by the number of series terms they need, so
+    that a few large correlations do not make every other one use thousands
+    of terms, and each group is summed by Horner's rule.
+
+    Args:
+        magnitude: Absolute correlations, below one.
+        dof: Degrees of freedom.
+        slope: Whether to also compute the derivative with respect to the correlation.
+
+    Returns:
+        The values and slopes (zeros if not asked for).
+    """
+    tiers = _student_t_series_terms(magnitude, dof)
+    squared = magnitude * magnitude
+    value = numpy.zeros_like(magnitude)
+    derivative = numpy.zeros_like(magnitude)
+    for tier in numpy.unique(tiers):
+        members = tiers == tier
+        moments = _student_t_moments(dof, int(tier))
+        coefficients = 6 / math.pi * _arcsin_coefficients(int(tier)) * moments
+        x = squared[members]
+        value[members] = magnitude[members] * _horner(coefficients, x)
+        if slope:
+            derivative[members] = _horner(coefficients * (2 * numpy.arange(int(tier)) + 1), x)
+    return value, derivative
+
+
+def _student_t_values(
+    magnitude: numpy.ndarray[t.Any, t.Any], dof: float, *, slope: bool
+) -> tuple[numpy.ndarray[t.Any, t.Any], numpy.ndarray[t.Any, t.Any]]:
+    """Evaluate Spearman's rho of the t copula and optionally its slope at absolute correlations below one.
+
+    Correlations above the expansion's start use the expansion in 1 - rho^2 when the degrees
+    of freedom are not too large. Everything else uses the power series.
+
+    Args:
+        magnitude: Absolute correlations in [0, 1).
+        dof: Degrees of freedom, finite and at most the Gaussian limit.
+        slope: Whether to also compute the derivative with respect to the correlation.
+
+    Returns:
+        The values and slopes, which are zeros if not asked for.
+    """
+    value = numpy.zeros_like(magnitude)
+    derivative = numpy.zeros_like(magnitude)
+    expand = (magnitude > _T_EXPANSION_START) & (dof <= _T_EXPANSION_MAX_DOF)
+    if expand.any():
+        w = (1 - magnitude[expand]) * (1 + magnitude[expand])
+        one_minus, expanded_slope = _student_t_expansion(dof, w)
+        value[expand] = 1 - one_minus
+        derivative[expand] = expanded_slope
+    rest = ~expand
+    if rest.any():
+        value[rest], derivative[rest] = _student_t_series_arrays(magnitude[rest], dof, slope=slope)
+    return value, derivative
+
+
+def _student_t_rho_array(rho: numpy.ndarray[t.Any, t.Any], dof: float) -> numpy.ndarray[t.Any, t.Any]:
+    r"""Spearman's rho of the bivariate Student's t copula for an array of correlations.
+
+    Write the copula's uniform margins as :math:`F_\nu(X)` for a Student's t
+    vector :math:`(X, Y)`, which is a Gaussian vector :math:`(Z_1, Z_2)` of
+    correlation :math:`\rho` divided by the square root of a shared Gamma
+    variable :math:`W`. Writing each :math:`F_\nu` as the probability that an
+    independent t variable is smaller makes :math:`E[F_\nu(X) F_\nu(Y)]` the
+    probability that two Gaussian linear combinations are both negative, which
+    is :math:`1/4 + \arcsin(r) / (2\pi)` given the Gamma variables, with
+    :math:`r = \rho T`. Therefore
+
+    .. math::
+
+        \rho_S = \frac{6}{\pi} E[\arcsin(\rho T)]
+                = \frac{6}{\pi} \sum_{n=0}^\infty
+                  \frac{\binom{2n}{n}}{4^n (2n+1)} E[T^{2n+1}] \rho^{2n+1},
+
+    where :math:`T^2 = A_1 A_2` and :math:`A_i = G_i / (G_i + G_0)` for
+    independent Gamma(:math:`\nu/2`) variables. As :math:`\nu \to \infty`,
+    :math:`T \to 1/2` and this is the Gaussian :math:`(6/\pi)\arcsin(\rho/2)`.
+    The moments depend only on :math:`\nu`; see :func:`_student_t_moments`.
+    The series converges like :math:`\rho^{2n}`, so for correlations near one, where
+    it would need many thousands of terms, the exact expansion in :math:`1 - \rho^2`
+    of :func:`_expansion_table` is used instead, which needs a few dozen.
+
+    Args:
+        rho: Correlations in [-1, 1].
+        dof: Degrees of freedom.
+    """
+    _check_degrees_of_freedom(dof)
+    rho = numpy.asarray(rho, dtype=float)
+    flat = numpy.abs(rho.ravel())
+    result = numpy.empty_like(flat)
+    exact = flat >= 1
+    result[exact] = 1.0
+    if dof > _T_GAUSSIAN_LIMIT:
+        result[~exact] = 6 / math.pi * numpy.arcsin(flat[~exact] / 2)
+    else:
+        interior = ~exact
+        if interior.any():
+            result[interior] = _student_t_values(flat[interior], dof, slope=False)[0]
+    return (numpy.where(rho.ravel() < 0, -1.0, 1.0) * result).reshape(rho.shape)
+
+
 def _student_t_rho(rho: float, dof: float) -> float:
-    """Spearman's rho of the bivariate Student's t copula by quadrature.
+    """Spearman's rho of the bivariate Student's t copula for one correlation.
 
     Args:
-        rho: Correlation parameter.
+        rho: Correlation parameter in [-1, 1].
         dof: Degrees of freedom.
     """
-    return _spearman_from_grid(lambda u, v: asnumpy(_bivariate_t_cdf_from_uniform(u, v, rho, dof)))
+    return float(_student_t_rho_array(numpy.array([rho]), dof)[0])
 
 
-def _bivariate_t_cdf_from_uniform(u: t.Any, v: t.Any, rho: float, dof: float) -> t.Any:
-    """Evaluate the bivariate Student's t copula at uniform arguments.
+def _student_t_correlation_array(magnitude: numpy.ndarray[t.Any, t.Any], dof: float) -> numpy.ndarray[t.Any, t.Any]:
+    """Invert Spearman's rho of the t copula for an array of values, by safeguarded Newton iteration.
+
+    Spearman's rho is increasing in the correlation, so each entry keeps a
+    bracket that its root lies in. A Newton step that leaves the bracket is
+    replaced by bisection. The Gaussian inverse is the starting point, which
+    is close for large degrees of freedom and a lower bound in general.
 
     Args:
-        u: First margin.
-        v: Second margin.
-        rho: Correlation parameter.
+        magnitude: Required Spearman's rho, in [0, 1).
         dof: Degrees of freedom.
+
+    Returns:
+        The correlations.
+
+    Raises:
+        ValueError: If a value is above that of the largest correlation supported.
     """
-    # Quadrature nodes next to one round to exactly one, where the quantile is infinite.
-    upper = 1 - numpy.finfo(float).eps / 2
-    x = scipy.special.stdtrit(dof, numpy.minimum(u, upper))
-    y = scipy.special.stdtrit(dof, numpy.minimum(v, upper))
-    return _bivariate_t_cdf(x, y, rho, dof)
+    upper_limit = _CORRELATION_BRACKET[1]
+    top = _student_t_values(numpy.array([upper_limit]), dof, slope=False)
+    if magnitude.size and magnitude.max() > top[0][0]:
+        raise ValueError(
+            f"spearman rho of {magnitude.max():g} cannot be attained by this family "
+            "within its supported parameter range"
+        )
+    rho = numpy.minimum(2 * numpy.sin(math.pi * magnitude / 6), upper_limit)
+    lower = numpy.zeros_like(magnitude)
+    upper = numpy.full_like(magnitude, upper_limit)
+    active = magnitude > 0
+    rho[~active] = 0.0
+    for _ in range(100):
+        indices = numpy.flatnonzero(active)
+        if indices.size == 0:
+            break
+        value, slope = _student_t_values(rho[indices], dof, slope=True)
+        error = value - magnitude[indices]
+        current = rho[indices]
+        below = error < 0
+        lower_now = numpy.where(below, current, lower[indices])
+        upper_now = numpy.where(below, upper[indices], current)
+        proposal = current - error / slope
+        outside = ~numpy.isfinite(proposal) | (proposal <= lower_now) | (proposal >= upper_now)
+        proposal = numpy.where(outside, 0.5 * (lower_now + upper_now), proposal)
+        converged = numpy.abs(proposal - current) <= 1e-15 * numpy.maximum(1.0, proposal)
+        lower[indices], upper[indices], rho[indices] = lower_now, upper_now, proposal
+        active[indices[converged]] = False
+    return rho
 
 
 # ---------------------------------------------------------------------------
@@ -686,6 +1359,29 @@ def _check_range(value: float, measure: Measure) -> None:
         raise ValueError(f"{measure.replace('_', ' ')} must lie in {'[0, 1]' if tail else '[-1, 1]'}, got {value}")
 
 
+def student_t_spearman_rho_matrix(correlation_matrix: t.Any, dof: float) -> numpy.ndarray[t.Any, t.Any]:
+    """Spearman's rho of every pair of a Student's t copula with a given correlation matrix.
+
+    Args:
+        correlation_matrix: Square correlation matrix.
+        dof: Degrees of freedom.
+
+    Returns:
+        Symmetric matrix of Spearman's rho values with ones on the diagonal.
+
+    Raises:
+        ValueError: If the matrix is not square, or the degrees of freedom are not positive.
+    """
+    correlations = asnumpy(correlation_matrix, float)
+    if correlations.ndim != 2 or correlations.shape[0] != correlations.shape[1]:
+        raise ValueError("correlation matrix must be square")
+    size = correlations.shape[0]
+    result = numpy.eye(size)
+    rows, columns = numpy.tril_indices(size, -1)
+    result[rows, columns] = result[columns, rows] = _student_t_rho_array(correlations[rows, columns], dof)
+    return result
+
+
 def pair_parameter(
     measure: Measure,
     value: float,
@@ -767,9 +1463,53 @@ def pair_parameter(
         if measure == "blomqvist_beta":
             return _correlation_from_tail_dependence(math.log2(1 + value), _require_second(parameter2, family))
         return _solve(measure_of, value, _CORRELATION_BRACKET, name)
+    if family == "students_t" and measure == "spearman_rho":
+        return _student_t_correlation_from_rho(value, _require_second(parameter2, family))
     if family == "students_t":
         return _solve(measure_of, value, _CORRELATION_BRACKET, name)
     raise NotImplementedError(f"The {family} family cannot be parameterised by {name}")
+
+
+def _student_t_correlations_from_rho(values: numpy.ndarray[t.Any, t.Any], dof: float) -> numpy.ndarray[t.Any, t.Any]:
+    """Invert Spearman's rho of the Student's t copula for the correlation parameter of many pairs.
+
+    Spearman's rho is odd and increasing in the correlation. All the values are
+    solved together by safeguarded Newton iteration.
+
+    Args:
+        values: Required Spearman's rho values, in [-1, 1].
+        dof: Degrees of freedom.
+
+    Values within 1e-11 of plus or minus one give correlation plus or minus one.
+
+    Raises:
+        ValueError: If a value is closer to one than any supported correlation reaches, yet not
+            within 1e-11 of it. That only happens for degrees of freedom below about one.
+    """
+    _check_degrees_of_freedom(dof)
+    values = numpy.asarray(values, dtype=float)
+    flat = values.ravel()
+    magnitude = numpy.abs(flat)
+    sign = numpy.where(flat < 0, -1.0, 1.0)
+    # Perfect rank correlation is the limit of correlation one, as for Kendall's tau. Values
+    # within double precision of it cannot be told apart from it, so they are treated alike.
+    result = sign.copy()
+    unsolved = magnitude < 1 - _T_PERFECT_RANK_GAP
+    if dof > _T_GAUSSIAN_LIMIT:
+        result[unsolved] = sign[unsolved] * 2 * numpy.sin(math.pi * magnitude[unsolved] / 6)
+        return result.reshape(values.shape)
+    result[unsolved] = sign[unsolved] * _student_t_correlation_array(magnitude[unsolved], dof)
+    return result.reshape(values.shape)
+
+
+def _student_t_correlation_from_rho(value: float, dof: float) -> float:
+    """Invert Spearman's rho of the Student's t copula for its correlation parameter.
+
+    Args:
+        value: Required Spearman's rho, in [-1, 1].
+        dof: Degrees of freedom.
+    """
+    return float(_student_t_correlations_from_rho(numpy.array([value]), dof)[0])
 
 
 def _unattainable(name: str, value: float) -> t.NoReturn:
@@ -854,7 +1594,16 @@ def pair_parameter_matrix(
         raise ValueError("matrix must be symmetric")
     size = values.shape[0]
     result = numpy.full((size, size), diagonal)
-    for i in range(size):
-        for j in range(i):
-            result[i, j] = result[j, i] = pair_parameter(measure, float(values[i, j]), family, parameter2)
+    rows, columns = numpy.tril_indices(size, -1)
+    if family == "students_t" and measure == "spearman_rho":
+        # Every pair has the same degrees of freedom, so all the pairs are solved together.
+        below = values[rows, columns]
+        for value in below[~((below >= -1) & (below <= 1))]:
+            _check_range(float(value), measure)
+        result[rows, columns] = result[columns, rows] = _student_t_correlations_from_rho(
+            below, _require_second(parameter2, family)
+        )
+        return result
+    for i, j in zip(rows, columns, strict=True):
+        result[i, j] = result[j, i] = pair_parameter(measure, float(values[i, j]), family, parameter2)
     return result
