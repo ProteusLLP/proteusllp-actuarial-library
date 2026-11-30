@@ -55,8 +55,8 @@ def _positive_log_survival_array(
         power = p["power"] if family is dist.InverseBurr else p["shape"]
         log_u = power * (np.log(p["scale"]) - log_x)
         return _log_survival_from_log_hazard(np.log(p["shape"]) + _log_softplus(log_u, np), np)
-    if family is dist.InverseGamma:
-        log_z = np.log(p["theta"]) - log_x
+    if family in (dist.InverseGamma, dist.InverseTransformedGamma):
+        log_z = p.get("tau", 1.0) * (np.log(p["theta"]) - log_x)
         return _log_gamma_lower_probability(p["alpha"], log_z)
     if family in (dist.InverseWeibull, dist.InverseExponential):
         log_z = p.get("shape", 1.0) * (np.log(p["scale"]) - log_x)

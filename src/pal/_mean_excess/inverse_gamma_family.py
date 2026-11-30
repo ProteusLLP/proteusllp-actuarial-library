@@ -66,6 +66,21 @@ def _inverse_gamma_excess(ds: np.ndarray, alpha: float, theta: float, loc: float
     return _inverse_generalized_gamma_excess(ds - loc, alpha, theta, 1.0)
 
 
+def _inverse_transformed_gamma_excess(
+    ds: np.ndarray, alpha: float, theta: float, tau: float, loc: float
+) -> np.ndarray:
+    """Use the shared inverse-generalized-Gamma conditional moment ratio.
+
+    Args:
+        ds: Attachment levels.
+        alpha: Underlying Gamma shape.
+        theta: Positive scale.
+        tau: Positive inverse transformation power.
+        loc: Location shift.
+    """
+    return _inverse_generalized_gamma_excess(ds - loc, alpha, theta, tau)
+
+
 def _inverse_weibull_excess(ds: np.ndarray, shape: float, scale: float, loc: float) -> np.ndarray:
     """Use inverse generalized gamma with gamma shape one.
 

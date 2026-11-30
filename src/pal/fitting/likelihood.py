@@ -7,6 +7,8 @@ import typing as t
 import numpy as np
 from scipy import special, stats
 
+from .._severity_probability import _log_gamma_lower_probability
+
 if t.TYPE_CHECKING:
     from ..distributions import DistributionBase
 
@@ -188,8 +190,10 @@ def _transformed_gamma_loglik(
     censored: np.ndarray,
     weights: np.ndarray,
     threshold: float,
+    *,
+    inverse: bool = False,
 ) -> float:
-    """Evaluate the transformed Gamma conditional log-likelihood.
+    """Evaluate the transformed or inverse transformed Gamma conditional log-likelihood.
 
     Args:
         params: Natural distribution parameters, with location fixed at zero.
@@ -197,21 +201,34 @@ def _transformed_gamma_loglik(
         censored: Right-censoring flags.
         weights: Nonnegative observation weights.
         threshold: Left-truncation threshold.
+        inverse: Whether the underlying Gamma variable is raised to a negative power.
     """
     alpha, theta, tau = (params[name] for name in ("alpha", "theta", "tau"))
     if not all(np.isfinite(v) and v > 0 for v in (alpha, theta, tau)):
         return -np.inf
     with np.errstate(all="ignore"):
         log_x = np.log(x)
-        log_z = tau * (log_x - np.log(theta))
+        power = -tau if inverse else tau
+        log_z = power * (log_x - np.log(theta))
         z = np.exp(log_z)
         terms = np.empty_like(x)
         observed = ~censored
         terms[observed] = (
             np.log(tau) - log_x[observed] + alpha * log_z[observed] - z[observed] - special.gammaln(alpha)
         )
-        if np.any(censored):
-            terms[censored] = _gamma_logsf(alpha, z[censored])
-        base = float(_gamma_logsf(alpha, np.exp(tau * (np.log(threshold) - np.log(theta))))) if threshold > 0 else 0.0
+        if inverse:
+            if np.any(censored):
+                terms[censored] = _log_gamma_lower_probability(alpha, log_z[censored])
+            base = (
+                float(_log_gamma_lower_probability(alpha, np.array([power * (np.log(threshold) - np.log(theta))]))[0])
+                if threshold > 0 else 0.0
+            )
+        else:
+            if np.any(censored):
+                terms[censored] = _gamma_logsf(alpha, z[censored])
+            base = (
+                float(_gamma_logsf(alpha, np.exp(power * (np.log(threshold) - np.log(theta)))))
+                if threshold > 0 else 0.0
+            )
         value = float(np.dot(weights, terms - base))
     return value if np.isfinite(value) else -np.inf

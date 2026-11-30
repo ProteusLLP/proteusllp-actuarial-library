@@ -562,6 +562,20 @@ def _inverse_gamma_lev(x: np.ndarray, alpha: float, theta: float) -> np.ndarray:
     )
 
 
+def _inverse_transformed_gamma_lev(x: np.ndarray, alpha: float, theta: float, tau: float) -> np.ndarray:
+    """Evaluate capped inverse transformed Gamma losses, including infinite means.
+
+    Args:
+        x: Nonnegative location-adjusted limits.
+        alpha: Underlying Gamma shape.
+        theta: Positive scale.
+        tau: Positive inverse transformation power.
+    """
+    return _inverse_generalized_gamma_lev(
+        x, alpha, theta, tau, lambda log_z: _log_gamma_lower_probability(alpha, log_z)
+    )
+
+
 def _inverse_weibull_lev(x: np.ndarray, shape: float, scale: float) -> np.ndarray:
     """Evaluate the inverse Weibull capped expectation.
 
@@ -639,6 +653,7 @@ _SEVERITY_LEV_FORMULAS: dict[type[DistributionBase], t.Callable[..., np.ndarray]
     dist.InverseBurr: _inverse_burr_lev,
     dist.InverseParalogistic: _inverse_paralogistic_lev,
     dist.InverseGamma: _inverse_gamma_lev,
+    dist.InverseTransformedGamma: _inverse_transformed_gamma_lev,
     dist.InverseWeibull: _inverse_weibull_lev,
     dist.InverseExponential: _inverse_exponential_lev,
     dist.LogGamma: _loggamma_lev,

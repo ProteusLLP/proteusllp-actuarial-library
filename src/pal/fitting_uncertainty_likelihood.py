@@ -157,8 +157,8 @@ def _loglik(
             terms = np.where(c, survival, density) - truncation
             value = float(np.dot(w, terms))
             return value if np.isfinite(value) else -np.inf
-        if family is d.TransformedGamma:
-            return _transformed_gamma_loglik(params, x, c, w, threshold)
+        if family in (d.TransformedGamma, d.InverseTransformedGamma):
+            return _transformed_gamma_loglik(params, x, c, w, threshold, inverse=family is d.InverseTransformedGamma)
         if family is d.LogGamma:
             alpha, beta = params["alpha"], params["beta"]
             lx = np.log(x)

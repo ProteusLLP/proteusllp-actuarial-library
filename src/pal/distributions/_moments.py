@@ -273,6 +273,7 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
         InverseExponential,
         InverseGamma,
         InverseGaussian,
+        InverseTransformedGamma,
         LogGamma,
         NonCentralChiSquared,
         TransformedGamma,
@@ -355,6 +356,12 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
     if isinstance(distribution, StudentsT):
         return _scipy_moment(
             stats.t(p["nu"], loc=p["mu"], scale=p["sigma"]), kind, tail=p["nu"], symmetric=True,
+        )
+    if isinstance(distribution, InverseTransformedGamma):
+        alpha, theta, tau = p["alpha"], p["theta"], p["tau"]
+        return _positive_moment(
+            lambda r: special.gammaln(alpha - r / tau) - special.gammaln(alpha),
+            kind, theta, p["loc"], tail=alpha * tau,
         )
     if isinstance(distribution, TransformedGamma):
         alpha, theta, tau = p["alpha"], p["theta"], p["tau"]
