@@ -730,13 +730,89 @@ def test_cdf_at_zero_and_independence():
     assert GumbelCopula(1.0, 2).cdf([0.5, 0.4]) == pytest.approx(0.2)
 
 
-def test_dimension_limits_of_the_cdf():
-    with pytest.raises(NotImplementedError, match="two dimensions"):
-        HuslerReissCopula(np.array([[0, 0.9, 0.9], [0.9, 0, 0.9], [0.9, 0.9, 0]])).cdf([0.5, 0.5, 0.5])
-    with pytest.raises(NotImplementedError, match="two dimensions"):
-        ExtremalTCopula(np.eye(3), 2.0).cdf([0.5, 0.5, 0.5])
-    with pytest.raises(NotImplementedError, match="at most"):
-        GalambosCopula(1.0, 13).cdf(np.full(13, 0.5))
+@pytest.mark.parametrize("theta", [0.02, 0.1, 0.5, 1.0, 3.0, 10.0, 100.0])
+def test_galambos_spectral_integral_matches_subset_formula(theta):
+    points = np.random.default_rng(42).uniform(0.05, 0.98, size=(9, 5))
+    # Stable subset formula is an independent reference, including large theta.
+    x = -np.log(points)
+    exponent = np.zeros(points.shape[0])
+    for size in range(1, 6):
+        for subset in itertools.combinations(range(5), size):
+            exponent += (-1) ** (size + 1) * np.exp(
+                -scipy.special.logsumexp(-theta * np.log(x[:, subset]), axis=1) / theta
+            )
+    assert_allclose(GalambosCopula(theta, 5).cdf(points), np.exp(-exponent), rtol=2e-11, atol=1e-14)
+
+
+@pytest.mark.parametrize("dimension", [13, 50, 100, 500])
+def test_galambos_exponential_spectral_maximum_has_harmonic_mean(dimension):
+    # At theta=1, the spectral weights are independent standard exponentials.
+    # The expected maximum of d exponentials is the dth harmonic number.
+    points = np.full(dimension, 0.75)
+    expected = 0.75 ** sum(1 / k for k in range(1, dimension + 1))
+    assert GalambosCopula(1.0, dimension).cdf(points) == pytest.approx(expected, rel=2e-11)
+
+
+@pytest.mark.parametrize("theta", [1e-10, 1e10])
+def test_galambos_high_dimensional_dependence_limits(theta):
+    points = np.linspace(0.7, 0.99, 40)
+    expected = np.prod(points) if theta < 1 else np.min(points)
+    assert GalambosCopula(theta, len(points)).cdf(points) == pytest.approx(expected, abs=2e-9)
+
+
+@pytest.mark.parametrize("family", ["husler_reiss", "extremal_t"])
+def test_trivariate_extreme_value_cdf_matches_conditional_quadrature(family):
+    x = -np.log(np.array([0.5, 0.7, 0.85]))
+    matrix = np.array([[1.0, 0.4, 0.2], [0.4, 1.0, 0.5], [0.2, 0.5, 1.0]])
+    lam = np.sqrt(1 - matrix)
+    nu = 3.0
+    exponent = 0.0
+    for i in range(3):
+        j, k = [index for index in range(3) if index != i]
+        if family == "husler_reiss":
+            a = lam[i, j] + math.log(x[i] / x[j]) / (2 * lam[i, j])
+            b = lam[i, k] + math.log(x[i] / x[k]) / (2 * lam[i, k])
+            r = (lam[i, j] ** 2 + lam[i, k] ** 2 - lam[j, k] ** 2) / (2 * lam[i, j] * lam[i, k])
+
+            def integrand(z):
+                return scipy.stats.norm.pdf(z) * scipy.stats.norm.cdf((b - r * z) / math.sqrt(1 - r**2))
+
+        else:
+            a = math.sqrt((nu + 1) / (1 - matrix[i, j] ** 2)) * ((x[i] / x[j]) ** (1 / nu) - matrix[i, j])
+            b = math.sqrt((nu + 1) / (1 - matrix[i, k] ** 2)) * ((x[i] / x[k]) ** (1 / nu) - matrix[i, k])
+            r = (matrix[j, k] - matrix[i, j] * matrix[i, k]) / math.sqrt(
+                (1 - matrix[i, j] ** 2) * (1 - matrix[i, k] ** 2)
+            )
+
+            def integrand(z):
+                scale = math.sqrt((nu + 1 + z**2) * (1 - r**2) / (nu + 2))
+                return scipy.stats.t.pdf(z, nu + 1) * scipy.stats.t.cdf((b - r * z) / scale, nu + 2)
+
+        exponent += x[i] * scipy.integrate.quad(integrand, -np.inf, a, epsabs=1e-11)[0]
+    copula = HuslerReissCopula(lam) if family == "husler_reiss" else ExtremalTCopula(matrix, nu)
+    assert copula.cdf(np.exp(-x)) == pytest.approx(math.exp(-exponent), abs=2e-5)
+
+
+@pytest.mark.parametrize("family", ["husler_reiss", "extremal_t"])
+def test_multivariate_extreme_value_margins_and_max_stability(family):
+    rho = np.full((4, 4), 0.4)
+    np.fill_diagonal(rho, 1)
+    copula = HuslerReissCopula(np.sqrt(1 - rho)) if family == "husler_reiss" else ExtremalTCopula(rho, 3)
+    pair = PairCopula.HuslerReiss(math.sqrt(0.6)) if family == "husler_reiss" else PairCopula.ExtremalT(0.4, 3)
+    assert_allclose(
+        copula.cdf([[0.6, 0.7, 1, 1], [1, 0.7, 1, 1], [1, 1, 1, 1], [0, 0.7, 1, 1]]),
+        [pair.cdf(0.6, 0.7), 0.7, 1, 0],
+        atol=2e-10,
+    )
+    u = np.array([0.7, 0.6, 0.8, 0.9])
+    assert copula.cdf(u**2) == pytest.approx(copula.cdf(u) ** 2, abs=5e-5)
+
+
+def test_extremal_t_perfect_positive_and_negative_dependence():
+    matrix = np.array([[1, 1, -1], [1, 1, -1], [-1, -1, 1]], dtype=float)
+    copula = ExtremalTCopula(matrix, 3)
+    assert copula.cdf([0.6, 0.7, 0.8]) == pytest.approx(0.6 * 0.8, abs=1e-14)
+    assert ExtremalTCopula(np.ones((3, 3)), 3).cdf([0.6, 0.7, 0.8]) == pytest.approx(0.6, abs=1e-14)
 
 
 def test_custom_archimedean_copula_without_a_cdf_says_so():
