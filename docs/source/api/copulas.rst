@@ -199,6 +199,10 @@ nodes for all :math:`n` at once. It agrees with the grid computation of the mome
 :math:`\nu`, where the grid would need more than a million points. No numerical integration
 of the copula is used for any degrees of freedom.
 
+When the Gamma shape :math:`\nu/2` is below the smallest normal double, the
+zero-degree limit above is used for Spearman's rho and its inversion. The
+correction at finite :math:`\nu` is below double precision in that range.
+
 The matrix constructor and :meth:`~pal.copulas.StudentsTCopula.spearman_rho_matrix`
 evaluate and invert every pair together, so a 500 by 500 matrix of
 124,750 pairs converts in about a second, however strongly its variables are

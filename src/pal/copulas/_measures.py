@@ -634,6 +634,12 @@ def _small_dof_moments(dof: float, count: int) -> numpy.ndarray[t.Any, t.Any]:
         count: Number of moments, for n = 0, ..., count - 1.
     """
     shape = dof / 2
+    if shape < numpy.finfo(float).tiny:
+        # T tends to an indicator with probability 1/3. Every positive
+        # moment has this limit, with corrections below floating precision.
+        moments = numpy.full(count, 1 / 3)
+        moments.setflags(write=False)
+        return moments
     gammaln = scipy.special.gammaln
     loggamma = scipy.special.loggamma
     offset = _T_MELLIN_OFFSET
@@ -942,6 +948,12 @@ def _student_t_values(
     Returns:
         The values and slopes, which are zeros if not asked for.
     """
+    if dof / 2 < numpy.finfo(float).tiny:
+        # Subnormal Gamma shapes make the log-Gamma ratios undefined. The
+        # finite-dof correction is below double precision throughout [0,1).
+        value = 2 / math.pi * numpy.arcsin(magnitude)
+        derivative = 2 / math.pi / numpy.sqrt((1 - magnitude) * (1 + magnitude)) if slope else numpy.zeros_like(value)
+        return value, derivative
     value = numpy.zeros_like(magnitude)
     derivative = numpy.zeros_like(magnitude)
     expand = (magnitude > _T_EXPANSION_START) & (dof <= _T_EXPANSION_MAX_DOF)
