@@ -397,6 +397,9 @@ _T_GRID_CUT = 50.0
 # Below this many degrees of freedom the moments come from their Mellin-Barnes integral, since the
 # grid grows like 1 / dof, to millions of points, while the integral stays cheap and exact.
 _T_SMALL_DOF = 0.2
+# The zero-degree forward error is at most (12 * Catalan / pi) * dof < 3.5 * dof.
+# For interior double-precision correlations the slope's relative error is < 60 * dof.
+_T_ZERO_DOF_LIMIT = 1e-15
 # The integral runs along the line Re s = -offset, with this step and as far as the cut.
 _T_MELLIN_OFFSET = 0.3
 _T_MELLIN_STEP = 0.03
@@ -634,9 +637,9 @@ def _small_dof_moments(dof: float, count: int) -> numpy.ndarray[t.Any, t.Any]:
         count: Number of moments, for n = 0, ..., count - 1.
     """
     shape = dof / 2
-    if shape < numpy.finfo(float).tiny:
-        # T tends to an indicator with probability 1/3. Every positive
-        # moment has this limit, with corrections below floating precision.
+    if dof <= _T_ZERO_DOF_LIMIT:
+        # T tends to an indicator with probability 1/3. The finite-dof
+        # moment correction is O(dof * (1 + log(count))) for positive orders.
         moments = numpy.full(count, 1 / 3)
         moments.setflags(write=False)
         return moments
@@ -948,9 +951,9 @@ def _student_t_values(
     Returns:
         The values and slopes, which are zeros if not asked for.
     """
-    if dof / 2 < numpy.finfo(float).tiny:
-        # Subnormal Gamma shapes make the log-Gamma ratios undefined. The
-        # finite-dof correction is below double precision throughout [0,1).
+    if dof <= _T_ZERO_DOF_LIMIT:
+        # The uniform forward error is < 3.5 * dof. Avoid cancellation in
+        # log-Gamma ratios when the analytical limit is already this accurate.
         value = 2 / math.pi * numpy.arcsin(magnitude)
         derivative = 2 / math.pi / numpy.sqrt((1 - magnitude) * (1 + magnitude)) if slope else numpy.zeros_like(value)
         return value, derivative
@@ -1048,6 +1051,8 @@ def _student_t_correlation_array(magnitude: numpy.ndarray[t.Any, t.Any], dof: fl
             f"spearman rho of {magnitude.max():g} cannot be attained by this family "
             "within its supported parameter range"
         )
+    if dof <= _T_ZERO_DOF_LIMIT:
+        return numpy.minimum(numpy.sin(math.pi * magnitude / 2), upper_limit)
     rho = numpy.minimum(2 * numpy.sin(math.pi * magnitude / 6), upper_limit)
     lower = numpy.zeros_like(magnitude)
     upper = numpy.full_like(magnitude, upper_limit)
