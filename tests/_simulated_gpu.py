@@ -35,22 +35,80 @@ _FUNCTIONS = set(
     """.split()
 )
 _METHODS = {
-    "astype", "copy", "flatten", "ravel", "reshape", "transpose", "swapaxes",
-    "sum", "mean", "min", "max", "std", "var", "all", "any", "argmin", "argmax",
-    "argsort", "sort", "cumsum", "nonzero", "clip", "repeat", "take",
+    "astype",
+    "copy",
+    "flatten",
+    "ravel",
+    "reshape",
+    "transpose",
+    "swapaxes",
+    "sum",
+    "mean",
+    "min",
+    "max",
+    "std",
+    "var",
+    "all",
+    "any",
+    "argmin",
+    "argmax",
+    "argsort",
+    "sort",
+    "cumsum",
+    "nonzero",
+    "clip",
+    "repeat",
+    "take",
 }
 _SPECIAL = {
-    "ndtr", "ndtri", "erf", "erfc", "erfinv", "erfcinv", "gammainc",
-    "gammaincc", "gammaincinv", "gammainccinv", "gammaln", "gamma",
-    "betainc", "betaincinv", "betaln", "digamma", "log_ndtr", "expit",
-    "logit", "xlogy", "xlog1py", "stdtr", "stdtrit",
+    "ndtr",
+    "ndtri",
+    "erf",
+    "erfc",
+    "erfinv",
+    "erfcinv",
+    "gammainc",
+    "gammaincc",
+    "gammaincinv",
+    "gammainccinv",
+    "gammaln",
+    "gamma",
+    "betainc",
+    "betaincinv",
+    "betaln",
+    "digamma",
+    "log_ndtr",
+    "expit",
+    "logit",
+    "xlogy",
+    "xlog1py",
+    "stdtr",
+    "stdtrit",
 }
 _RNG = {
-    "uniform", "normal", "standard_normal", "gamma", "beta", "exponential",
-    "poisson", "binomial", "negative_binomial", "standard_t", "chisquare",
-    "randint", "random_sample", "random", "permutation", "lognormal",
-    "multivariate_normal", "choice", "noncentral_chisquare", "hypergeometric",
-    "multinomial", "dirichlet", "logseries",
+    "uniform",
+    "normal",
+    "standard_normal",
+    "gamma",
+    "beta",
+    "exponential",
+    "poisson",
+    "binomial",
+    "negative_binomial",
+    "standard_t",
+    "chisquare",
+    "randint",
+    "random_sample",
+    "random",
+    "permutation",
+    "lognormal",
+    "multivariate_normal",
+    "choice",
+    "noncentral_chisquare",
+    "hypergeometric",
+    "multinomial",
+    "dirichlet",
+    "logseries",
 }
 _TRANSFERS: list[int] = []
 
@@ -95,6 +153,7 @@ class DeviceArray(NDArrayOperatorsMixin):
     __array_priority__ = 100
 
     def __init__(self, value: t.Any) -> None:
+        """Store numeric values without exposing an array protocol."""
         self._data = np.asarray(value)
         if self._data.dtype.kind not in "biufc":
             raise TypeError("Simulated GPU supports numeric and boolean dtypes only")
@@ -104,8 +163,10 @@ class DeviceArray(NDArrayOperatorsMixin):
 
     def __array_ufunc__(self, ufunc: np.ufunc, method: str, *args: t.Any, **kwargs: t.Any) -> t.Any:
         # Let PAL wrappers handle their own dispatch, rather than unwrapping them.
-        if any(hasattr(arg, "__array_ufunc__") and not isinstance(arg, (DeviceArray, np.ndarray, np.generic))
-               for arg in args):
+        if any(
+            hasattr(arg, "__array_ufunc__") and not isinstance(arg, (DeviceArray, np.ndarray, np.generic))
+            for arg in args
+        ):
             return NotImplemented
         if ufunc.__name__ not in _FUNCTIONS or getattr(np, ufunc.__name__, None) is not ufunc:
             return NotImplemented
@@ -172,6 +233,7 @@ class RandomState:
     __module__ = "cupy.random"
 
     def __init__(self, seed: int) -> None:
+        """Seed the CPU random generator used by this test double."""
         self._rng = np.random.RandomState(seed)
 
     def __getattr__(self, name: str) -> t.Any:
@@ -205,10 +267,30 @@ def install() -> types.ModuleType:
     cupy.asnumpy = _asnumpy
     cupy.array = lambda value, **kwargs: DeviceArray(np.array(_unwrap(value, allow_host=True), **kwargs))
     for name in (
-        "number", "integer", "floating", "bool_", "dtype", "int8", "int16", "int32",
-        "int64", "uint8", "uint16", "uint32", "uint64", "float16", "float32",
-        "float64", "complex64", "complex128", "inf", "nan", "pi", "newaxis",
-        "ufunc", "generic",
+        "number",
+        "integer",
+        "floating",
+        "bool_",
+        "dtype",
+        "int8",
+        "int16",
+        "int32",
+        "int64",
+        "uint8",
+        "uint16",
+        "uint32",
+        "uint64",
+        "float16",
+        "float32",
+        "float64",
+        "complex64",
+        "complex128",
+        "inf",
+        "nan",
+        "pi",
+        "newaxis",
+        "ufunc",
+        "generic",
     ):
         setattr(cupy, name, getattr(np, name))
     for name in _METADATA:
@@ -229,23 +311,23 @@ def install() -> types.ModuleType:
     cupyx.scipy.special = types.ModuleType("cupyx.scipy.special")
     for name in _SPECIAL:
         setattr(cupyx.scipy.special, name, functools.partial(_call, getattr(special, name)))
-    sys.modules.update({
-        "cupy": cupy,
-        "cupy.random": random,
-        "cupy.linalg": cupy.linalg,
-        "cupyx": cupyx,
-        "cupyx.scipy": cupyx.scipy,
-        "cupyx.scipy.special": cupyx.scipy.special,
-    })
+    sys.modules.update(
+        {
+            "cupy": cupy,
+            "cupy.random": random,
+            "cupy.linalg": cupy.linalg,
+            "cupyx": cupyx,
+            "cupyx.scipy": cupyx.scipy,
+            "cupyx.scipy.special": cupyx.scipy.special,
+        }
+    )
     return cupy
 
 
 def main() -> int:
     """Run selected backend regression tests in an isolated interpreter."""
     install()
-    return pytest.main([
-        "-q", "tests/simulated_gpu_checks.py", "tests/test_backend_dispatch.py",
-    ])
+    return pytest.main(["-q", "tests/simulated_gpu_checks.py", "tests/test_backend_dispatch.py"])
 
 
 if __name__ == "__main__":
