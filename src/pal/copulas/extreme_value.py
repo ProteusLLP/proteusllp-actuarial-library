@@ -137,10 +137,28 @@ def _conditional_probability(
     correlation = (correlation + correlation.T) / 2
     numpy.fill_diagonal(correlation, 1)
     # SciPy's multivariate-t CDF does not implement the correct degenerate
-    # law for a singular shape. Use a small positive-definite regularization
-    # for residual rank deficiencies after exact duplicate margins are removed.
-    if dof is not None and numpy.linalg.eigvalsh(correlation)[0] < 1e-10:
-        correlation = (1 - 1e-10) * correlation + 1e-10 * numpy.eye(dimension)
+    # law for a singular shape. For residual rank deficiencies use the exact
+    # normal scale-mixture representation instead of perturbing the matrix.
+    if dof is not None and numpy.linalg.eigvalsh(correlation)[0] < 1e-9:
+        if dimension == 2 and abs(correlation[0, 1]) >= 1 - 1e-14:
+            first, second = thresholds.T
+            if correlation[0, 1] > 0:
+                return scipy.special.stdtr(dof, numpy.minimum(first, second))
+            return numpy.maximum(0, scipy.special.stdtr(dof, first) - scipy.special.stdtr(dof, -second))
+        grid = numpy.arange(-80, 81) * 0.05
+        logit = math.pi * numpy.sinh(grid)
+        probability = scipy.special.expit(-numpy.abs(logit))
+        weights = 0.05 * math.pi * numpy.cosh(grid) * probability * (1 - probability)
+        shape = dof / 2
+        nodes = numpy.where(
+            grid < 0,
+            scipy.special.gammaincinv(shape, probability),
+            scipy.special.gammainccinv(shape, probability),
+        )
+        result = numpy.zeros(thresholds.shape[0])
+        for node, weight in zip(nodes, weights, strict=True):
+            result += weight * _conditional_probability(thresholds * math.sqrt(node / shape), correlation, None)
+        return result
     if dof is None:
         result = _multivariate_normal.cdf(
             thresholds, cov=correlation, allow_singular=True, abseps=1e-6, releps=1e-6
