@@ -774,7 +774,7 @@ def test_trivariate_extreme_value_cdf_matches_conditional_quadrature(family):
             b = lam[i, k] + math.log(x[i] / x[k]) / (2 * lam[i, k])
             r = (lam[i, j] ** 2 + lam[i, k] ** 2 - lam[j, k] ** 2) / (2 * lam[i, j] * lam[i, k])
 
-            def integrand(z):
+            def integrand(z, b=b, r=r):
                 return scipy.stats.norm.pdf(z) * scipy.stats.norm.cdf((b - r * z) / math.sqrt(1 - r**2))
 
         else:
@@ -784,7 +784,7 @@ def test_trivariate_extreme_value_cdf_matches_conditional_quadrature(family):
                 (1 - matrix[i, j] ** 2) * (1 - matrix[i, k] ** 2)
             )
 
-            def integrand(z):
+            def integrand(z, b=b, r=r):
                 scale = math.sqrt((nu + 1 + z**2) * (1 - r**2) / (nu + 2))
                 return scipy.stats.t.pdf(z, nu + 1) * scipy.stats.t.cdf((b - r * z) / scale, nu + 2)
 
@@ -813,6 +813,18 @@ def test_extremal_t_perfect_positive_and_negative_dependence():
     copula = ExtremalTCopula(matrix, 3)
     assert copula.cdf([0.6, 0.7, 0.8]) == pytest.approx(0.6 * 0.8, abs=1e-14)
     assert ExtremalTCopula(np.ones((3, 3)), 3).cdf([0.6, 0.7, 0.8]) == pytest.approx(0.6, abs=1e-14)
+
+
+def test_singular_conditional_t_probabilities():
+    from pal.copulas.extreme_value import _conditional_probability
+
+    thresholds = np.array([[0.0, 0.0], [1.0, 2.0], [0.0, 1.0]])
+    for rho in (-1.0, 1.0):
+        matrix = np.array([[1.0, rho], [rho, 1.0]])
+        expected = scipy.special.stdtr(3.0, thresholds.min(axis=1)) if rho == 1 else np.maximum(
+            0, scipy.special.stdtr(3.0, thresholds[:, 0]) - scipy.special.stdtr(3.0, -thresholds[:, 1])
+        )
+        assert_allclose(_conditional_probability(thresholds, matrix, 3.0), expected, atol=1e-14)
 
 
 def test_custom_archimedean_copula_without_a_cdf_says_so():
