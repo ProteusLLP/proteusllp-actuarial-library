@@ -34,6 +34,7 @@ def _other_families() -> tuple[type[DistributionBase], ...]:
 
     return (
         _distributions.Weibull,
+        _distributions.TransformedGamma,
         _distributions.Burr,
         _distributions.LogLogistic,
         _distributions.InverseGaussian,
@@ -69,6 +70,8 @@ def _frozen_distribution(family: type[DistributionBase], params: dict[str, float
         return stats.lognorm(s=p["sigma"], scale=np.exp(p["mu"]))
     if family is _distributions.Gamma:
         return stats.gamma(a=p["alpha"], scale=p["theta"], loc=p.get("loc", 0.0))
+    if family is _distributions.TransformedGamma:
+        return stats.gengamma(a=p["alpha"], c=p["tau"], scale=p["theta"], loc=p["loc"])
     if family is _distributions.Weibull:
         return stats.weibull_min(c=p["shape"], scale=p["scale"], loc=p["loc"])
     if family is _distributions.Burr:

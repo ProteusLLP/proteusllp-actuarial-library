@@ -446,6 +446,26 @@ def _gamma_lev(x: np.ndarray, alpha: float, theta: float) -> np.ndarray:
     return value + np.exp(np.log(x) + log_sf)
 
 
+def _transformed_gamma_lev(x: np.ndarray, alpha: float, theta: float, tau: float) -> np.ndarray:
+    """Evaluate the capped expectation using the shifted incomplete Gamma moment.
+
+    Args:
+        x: Nonnegative location-adjusted policy limits.
+        alpha: Underlying Gamma shape.
+        theta: Positive scale.
+        tau: Positive transformation power.
+    """
+    if tau == 1:
+        return _gamma_lev(x, alpha, theta)
+    r = 1 / tau
+    log_x = np.log(x)
+    log_z = tau * (log_x - np.log(theta))
+    log_mean = np.log(theta) + special.gammaln(alpha + r) - special.gammaln(alpha)
+    partial = np.exp(log_mean + _log_gamma_lower_probability(alpha + r, log_z))
+    capped = np.exp(log_x + _gamma_logsf_coordinate(alpha, log_z))
+    return np.where(x == 0, 0.0, partial + capped)
+
+
 def _lognormal_lev(x: np.ndarray, mu: float, sigma: float) -> np.ndarray:
     """Evaluate the lognormal capped expectation without an overflowing mean.
 
@@ -608,6 +628,7 @@ _SEVERITY_LEV_FORMULAS: dict[type[DistributionBase], t.Callable[..., np.ndarray]
     dist.GPD: _gpd_lev,
     dist.Exponential: _exponential_lev,
     dist.Gamma: _gamma_lev,
+    dist.TransformedGamma: _transformed_gamma_lev,
     dist.LogNormal: _lognormal_lev,
     dist.Weibull: _weibull_lev,
     dist.GeneralizedInverseGaussian: _gig_lev,

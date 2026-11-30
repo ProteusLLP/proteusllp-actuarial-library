@@ -54,6 +54,7 @@ Continuous distributions
    pal.distributions.Logistic
    pal.distributions.LogNormal
    pal.distributions.Gamma
+   pal.distributions.TransformedGamma
    pal.distributions.NonCentralChiSquared
    pal.distributions.InverseGamma
    pal.distributions.Pareto

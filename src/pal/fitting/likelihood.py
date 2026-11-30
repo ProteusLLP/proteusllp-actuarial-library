@@ -180,3 +180,38 @@ def _log_likelihood(
     terms = np.where(c, log_sf, log_pdf) - log_sf_threshold
     ll = float(np.sum(w * terms))
     return ll if np.isfinite(ll) else -np.inf
+
+
+def _transformed_gamma_loglik(
+    params: dict[str, float],
+    x: np.ndarray,
+    censored: np.ndarray,
+    weights: np.ndarray,
+    threshold: float,
+) -> float:
+    """Evaluate the transformed Gamma conditional log-likelihood.
+
+    Args:
+        params: Natural distribution parameters, with location fixed at zero.
+        x: Recorded losses or censoring limits.
+        censored: Right-censoring flags.
+        weights: Nonnegative observation weights.
+        threshold: Left-truncation threshold.
+    """
+    alpha, theta, tau = (params[name] for name in ("alpha", "theta", "tau"))
+    if not all(np.isfinite(v) and v > 0 for v in (alpha, theta, tau)):
+        return -np.inf
+    with np.errstate(all="ignore"):
+        log_x = np.log(x)
+        log_z = tau * (log_x - np.log(theta))
+        z = np.exp(log_z)
+        terms = np.empty_like(x)
+        observed = ~censored
+        terms[observed] = (
+            np.log(tau) - log_x[observed] + alpha * log_z[observed] - z[observed] - special.gammaln(alpha)
+        )
+        if np.any(censored):
+            terms[censored] = _gamma_logsf(alpha, z[censored])
+        base = float(_gamma_logsf(alpha, np.exp(tau * (np.log(threshold) - np.log(theta))))) if threshold > 0 else 0.0
+        value = float(np.dot(weights, terms - base))
+    return value if np.isfinite(value) else -np.inf

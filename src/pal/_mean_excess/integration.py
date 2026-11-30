@@ -70,6 +70,8 @@ def _positive_log_survival_array(
         return special.log_ndtr((p["mu"] - log_x) / p["sigma"])
     if family is dist.Gamma:
         return _gamma_logsf_coordinate(p["alpha"], log_x - np.log(p["theta"]))
+    if family is dist.TransformedGamma:
+        return _gamma_logsf_coordinate(p["alpha"], p["tau"] * (log_x - np.log(p["theta"])))
     if family is dist.Weibull:
         return -np.exp(p["shape"] * (log_x - np.log(p["scale"])))
     if family is dist.Exponential:

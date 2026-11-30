@@ -21,7 +21,7 @@ from .beta_family import (
     _paralogistic_excess,
 )
 from .elementary import _exponential_excess, _gev_excess, _gpd_excess, _pareto_excess, _weibull_excess
-from .gamma import _gamma_excess, _loggamma_excess
+from .gamma import _gamma_excess, _loggamma_excess, _transformed_gamma_excess
 from .integration import _integrate_unresolved
 from .inverse_gamma_family import _gig_excess, _inverse_gamma_excess, _inverse_gaussian_excess, _inverse_weibull_excess
 from .lognormal import _lognormal_excess
@@ -40,6 +40,7 @@ def _closed_form(family: type[DistributionBase], pars: dict[str, float], ds: np.
         dist.GPD: _gpd_excess,
         dist.Exponential: _exponential_excess,
         dist.Gamma: _gamma_excess,
+        dist.TransformedGamma: _transformed_gamma_excess,
         dist.LogNormal: _lognormal_excess,
         dist.Weibull: _weibull_excess,
         dist.Burr: _burr_excess,

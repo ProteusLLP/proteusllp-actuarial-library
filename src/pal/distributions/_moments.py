@@ -268,7 +268,7 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
     from .extreme_value import GEV, GPD, InverseWeibull, Weibull
     from .gamma_family import (
         Exponential, Gamma, GeneralizedInverseGaussian, InverseExponential, InverseGamma,
-        InverseGaussian, LogGamma, NonCentralChiSquared,
+        InverseGaussian, LogGamma, NonCentralChiSquared, TransformedGamma,
     )
     from .location_scale import Logistic, LogNormal, Normal, StudentsT
 
@@ -348,6 +348,11 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
     if isinstance(distribution, StudentsT):
         return _scipy_moment(
             stats.t(p["nu"], loc=p["mu"], scale=p["sigma"]), kind, tail=p["nu"], symmetric=True,
+        )
+    if isinstance(distribution, TransformedGamma):
+        alpha, theta, tau = p["alpha"], p["theta"], p["tau"]
+        return _positive_moment(
+            lambda r: special.gammaln(alpha + r / tau) - special.gammaln(alpha), kind, theta, p["loc"]
         )
     if isinstance(distribution, Gamma):
         return _scipy_moment(stats.gamma(p["alpha"], loc=p["loc"], scale=p["theta"]), kind)
