@@ -24,7 +24,7 @@ from pal.copulas._measures import (
     pair_measure,
     pair_parameter,
 )
-from tests._assertions import host_values
+from tests._assertions import assert_allclose, host_values
 from tests._student_t_reference import student_t_rho_quadrature
 
 
@@ -104,7 +104,7 @@ def test_series_is_odd_increasing_and_has_the_right_limits(dof):
     correlations = np.linspace(-0.98, 0.98, 25)
     values = np.array([_student_t_rho(float(r), dof) for r in correlations])
     assert np.all(np.diff(values) > 0)
-    np.testing.assert_allclose(values, -values[::-1], atol=1e-14)
+    assert_allclose(values, -values[::-1], atol=1e-14)
     assert _student_t_rho(0.0, dof) == 0.0
     assert _student_t_rho(1.0, dof) == 1.0
     assert _student_t_rho(-1.0, dof) == -1.0
@@ -154,13 +154,13 @@ def test_from_spearman_rho_matrix_recovers_the_rank_correlations():
     rank = np.array([[1.0, 0.5, 0.3, -0.2], [0.5, 1.0, 0.4, 0.1], [0.3, 0.4, 1.0, 0.2], [-0.2, 0.1, 0.2, 1.0]])
     copula = StudentsTCopula.from_spearman_rho_matrix(rank, 4.0, repair="none")
     assert copula.dof == 4.0
-    np.testing.assert_allclose(copula.spearman_rho_matrix(), rank, atol=1e-10)
+    assert_allclose(copula.spearman_rho_matrix(), rank, atol=1e-10)
     # It differs from the Gaussian conversion, which ignores the degrees of freedom.
     gaussian = GaussianCopula.from_spearman_rho_matrix(rank, repair="none")
     assert np.all(np.abs(copula.correlation_matrix - gaussian.correlation_matrix)[np.triu_indices(4, 1)] > 1e-3)
     # The correlation matrix of a t copula with many degrees of freedom is the Gaussian one.
     near_gaussian = StudentsTCopula.from_spearman_rho_matrix(rank, 1e9, repair="none")
-    np.testing.assert_allclose(near_gaussian.correlation_matrix, gaussian.correlation_matrix, atol=1e-7)
+    assert_allclose(near_gaussian.correlation_matrix, gaussian.correlation_matrix, atol=1e-7)
 
 
 def test_from_spearman_rho_matrix_repairs_matrices_that_are_not_valid_and_validates_arguments():
@@ -181,9 +181,7 @@ def test_copula_methods_use_the_series():
     assert copula.spearman_rho() == pytest.approx(0.4690, abs=1e-3)
     # Kendall's tau is unaffected and exact for every dof, so tau and rho_S now agree with simulation.
     assert copula.kendall_tau() == pytest.approx(2 / math.pi * math.asin(rho), abs=1e-15)
-    np.testing.assert_allclose(
-        copula.spearman_rho_matrix(), [[1.0, copula.spearman_rho()], [copula.spearman_rho(), 1.0]]
-    )
+    assert_allclose(copula.spearman_rho_matrix(), [[1.0, copula.spearman_rho()], [copula.spearman_rho(), 1.0]])
 
 
 # ---------------------------------------------------------------------------
@@ -197,7 +195,7 @@ def test_array_evaluation_matches_the_scalar_series(dof):
     result = measures._student_t_rho_array(rho, dof)
     assert result.shape == rho.shape
     expected = [[_student_t_rho(float(r), dof) for r in row] for row in rho]
-    np.testing.assert_allclose(result, expected, atol=1e-14)
+    assert_allclose(result, expected, atol=1e-14)
     np.testing.assert_array_equal(np.sign(result), np.sign(rho))
 
 
@@ -218,7 +216,7 @@ def test_array_inversion_matches_one_at_a_time_inversion(dof):
 def test_array_inversion_of_heavy_tails_and_moderate_values():
     values = np.array([0.3, -0.9, 0.0, 0.6])
     result = measures._student_t_correlations_from_rho(values, 0.8)
-    np.testing.assert_allclose([_student_t_rho(float(r), 0.8) for r in result], values, atol=1e-12)
+    assert_allclose([_student_t_rho(float(r), 0.8) for r in result], values, atol=1e-12)
 
 
 def test_matrix_conversion_matches_converting_each_pair():
@@ -286,5 +284,5 @@ def test_a_matrix_of_five_hundred_variables_is_converted_in_seconds():
     converted = measures.pair_parameter_matrix("spearman_rho", rank, "students_t", 4.0, diagonal=1.0)
     elapsed = time.perf_counter() - start
     back = measures.student_t_spearman_rho_matrix(converted, 4.0)
-    np.testing.assert_allclose(back, rank, atol=1e-12)
+    assert_allclose(back, rank, atol=1e-12)
     assert elapsed < 10.0

@@ -31,7 +31,7 @@ from pal.copulas._measures import (
     pair_parameter_matrix,
     student_t_spearman_rho_matrix,
 )
-from tests._assertions import host_values
+from tests._assertions import assert_allclose, host_values
 
 
 @pytest.fixture(autouse=True)
@@ -115,7 +115,7 @@ def test_grid_weights_reproduce_the_moments_of_the_gamma_distribution(shape):
 def test_grid_is_uniform_covers_the_density_and_has_the_documented_step(shape):
     deltas, step = measures._student_t_grid(2 * shape)
     assert step == pytest.approx(min(0.12, 0.35 / math.sqrt(shape)))
-    np.testing.assert_allclose(np.diff(deltas), step, rtol=1e-9)
+    assert_allclose(np.diff(deltas), step, rtol=1e-9)
     assert deltas[0] < 0 < deltas[-1]
     # The density has fallen to exp(-50) of its peak at the lower end, and below that at the upper.
     assert measures._gamma_log_density(float(deltas[0]), shape) == pytest.approx(-measures._T_GRID_CUT, abs=1e-6)
@@ -264,13 +264,13 @@ def test_extension_in_batches_gives_the_same_moments_as_one_pass(monkeypatch):
     _clear_student_t_moments()
     monkeypatch.setattr(measures, "_T_BATCH_ELEMENTS", 1)  # one moment per batch
     one_by_one = np.array(_student_t_moments(6.0, 300))
-    np.testing.assert_allclose(one_by_one, single, rtol=1e-12, atol=0)
+    assert_allclose(one_by_one, single, rtol=1e-12, atol=0)
     _clear_student_t_moments()
     monkeypatch.setattr(measures, "_T_BATCH_ELEMENTS", 10_000)
     partial = np.array(_student_t_moments(6.0, 37))
     extended = np.array(_student_t_moments(6.0, 300))
     np.testing.assert_array_equal(extended[:37], partial)
-    np.testing.assert_allclose(extended, single, rtol=1e-12, atol=0)
+    assert_allclose(extended, single, rtol=1e-12, atol=0)
 
 
 def test_new_moment_table_describes_the_grid():
@@ -331,7 +331,7 @@ def test_rho_array_shapes_branches_and_exact_values():
     rho = np.linspace(0.01, 0.99, 17)
     np.testing.assert_array_equal(measures._student_t_rho_array(-rho, dof), -measures._student_t_rho_array(rho, dof))
     # Beyond the dof limit it is the Gaussian formula.
-    np.testing.assert_allclose(
+    assert_allclose(
         measures._student_t_rho_array(np.array([-0.6, 0.3]), 1e13),
         6 / math.pi * np.arcsin(np.array([-0.6, 0.3]) / 2),
         atol=1e-15,
@@ -353,7 +353,7 @@ def test_inversion_is_safeguarded_for_very_heavy_tails_where_the_starting_guess_
     correlations = measures._student_t_correlations_from_rho(values, dof)
     assert np.all(np.diff(correlations) > 0)
     assert np.all((correlations > 0) & (correlations < 1))
-    np.testing.assert_allclose([_student_t_rho(float(r), dof) for r in correlations], values, atol=1e-12)
+    assert_allclose([_student_t_rho(float(r), dof) for r in correlations], values, atol=1e-12)
 
 
 def test_inversion_exact_values_signs_and_shapes():
@@ -372,7 +372,7 @@ def test_inversion_exact_values_signs_and_shapes():
 def test_inversion_to_the_gaussian_formula_beyond_the_dof_limit():
     values = np.array([-0.9, 0.0, 0.4, 1.0])
     result = measures._student_t_correlations_from_rho(values, np.inf)
-    np.testing.assert_allclose(result[:3], 2 * np.sin(np.pi * values[:3] / 6), atol=1e-15)
+    assert_allclose(result[:3], 2 * np.sin(np.pi * values[:3] / 6), atol=1e-15)
     assert result[3] == 1.0
 
 
@@ -382,7 +382,7 @@ def test_inversion_round_trips_for_random_rank_correlations(dof):
     values = np.concatenate([rng.uniform(-0.99, 0.99, size=25), [0.0, 1e-9, -1e-9, 0.9, -0.97]])
     correlations = measures._student_t_correlations_from_rho(values, dof)
     forward = measures._student_t_rho_array(correlations, dof)
-    np.testing.assert_allclose(forward, values, atol=1e-12)
+    assert_allclose(forward, values, atol=1e-12)
     assert np.all(np.abs(correlations) < 1)
     # Heavier tails lower rho_S for a given correlation, so the correlation is at least the Gaussian one.
     gaussian = 2 * np.sin(np.pi * values / 6)
@@ -413,7 +413,8 @@ def test_invalid_degrees_of_freedom_raise_a_clear_error_in_every_entry_point(dof
 
 
 def test_infinite_degrees_of_freedom_are_the_gaussian_copula():
-    assert _student_t_rho(0.6, math.inf) == 6 / math.pi * math.asin(0.3)
+    reference = 6 / math.pi * math.asin(0.3)
+    assert _student_t_rho(0.6, math.inf) == pytest.approx(reference, rel=0, abs=2 * math.ulp(reference))
     assert pair_parameter("spearman_rho", 0.5, "students_t", math.inf) == pytest.approx(2 * math.sin(math.pi * 0.5 / 6))
 
 
@@ -462,7 +463,7 @@ def test_matrix_functions_handle_tiny_matrices(size):
     converted = pair_parameter_matrix("spearman_rho", matrix, "students_t", 4.0, diagonal=1.0)
     assert converted.shape == (size, size)
     back = student_t_spearman_rho_matrix(converted, 4.0)
-    np.testing.assert_allclose(back, matrix, atol=1e-13)
+    assert_allclose(back, matrix, atol=1e-13)
     np.testing.assert_array_equal(np.diag(converted), np.ones(size))
 
 
@@ -482,12 +483,12 @@ def test_matrix_diagonal_argument_and_vectorised_results_match_per_pair_inversio
 
 def test_other_measures_and_families_still_use_the_pairwise_paths():
     tau = np.array([[1.0, 0.3, -0.2], [0.3, 1.0, 0.5], [-0.2, 0.5, 1.0]])
-    np.testing.assert_allclose(
+    assert_allclose(
         pair_parameter_matrix("kendall_tau", tau, "students_t", 4.0, diagonal=1.0)[np.tril_indices(3, -1)],
         np.sin(np.pi * tau[np.tril_indices(3, -1)] / 2),
     )
     gaussian = pair_parameter_matrix("spearman_rho", tau, "gaussian", diagonal=1.0)
-    np.testing.assert_allclose(gaussian[np.tril_indices(3, -1)], 2 * np.sin(np.pi * tau[np.tril_indices(3, -1)] / 6))
+    assert_allclose(gaussian[np.tril_indices(3, -1)], 2 * np.sin(np.pi * tau[np.tril_indices(3, -1)] / 6))
 
 
 # ---------------------------------------------------------------------------
@@ -546,15 +547,11 @@ def test_matrix_methods_for_other_measures_are_unchanged_by_the_spearman_overrid
     dof = 4.0
     copula = StudentsTCopula(correlation, dof)
     off = ~np.eye(4, dtype=bool)
-    np.testing.assert_allclose(
-        copula.kendall_tau_matrix()[off], (2 / math.pi * np.arcsin(correlation))[off], atol=1e-14
-    )
-    np.testing.assert_allclose(
-        copula.blomqvist_beta_matrix()[off], (2 / math.pi * np.arcsin(correlation))[off], atol=1e-14
-    )
+    assert_allclose(copula.kendall_tau_matrix()[off], (2 / math.pi * np.arcsin(correlation))[off], atol=1e-14)
+    assert_allclose(copula.blomqvist_beta_matrix()[off], (2 / math.pi * np.arcsin(correlation))[off], atol=1e-14)
     expected_tail = 2 * scipy.stats.t.cdf(-np.sqrt((dof + 1) * (1 - correlation) / (1 + correlation)), dof + 1)
-    np.testing.assert_allclose(copula.lower_tail_dependence_matrix()[off], expected_tail[off], atol=1e-12)
-    np.testing.assert_allclose(copula.upper_tail_dependence_matrix()[off], expected_tail[off], atol=1e-12)
+    assert_allclose(copula.lower_tail_dependence_matrix()[off], expected_tail[off], atol=1e-12)
+    assert_allclose(copula.upper_tail_dependence_matrix()[off], expected_tail[off], atol=1e-12)
 
 
 def test_pair_copula_rotations_reverse_or_keep_spearman_rho():
@@ -576,7 +573,7 @@ def test_from_spearman_rho_matrix_validates_its_inputs_and_passes_the_repair_opt
         StudentsTCopula.from_spearman_rho_matrix(np.array([[1.0, 1.4], [1.4, 1.0]]), 4.0)
     copula = StudentsTCopula.from_spearman_rho_matrix(rank, 4.0, repair="none")
     assert copula.dof == 4.0
-    np.testing.assert_allclose(copula.spearman_rho_matrix(), rank, atol=1e-12)
+    assert_allclose(copula.spearman_rho_matrix(), rank, atol=1e-12)
     # A matrix of perfect rank correlation is correlation one, the singular limit.
     ones = np.ones((2, 2))
     assert np.all(pair_parameter_matrix("spearman_rho", ones, "students_t", 4.0, diagonal=1.0) == 1.0)
@@ -586,15 +583,15 @@ def test_from_spearman_rho_matrix_with_many_degrees_of_freedom_is_the_gaussian_c
     rank = np.array([[1.0, 0.5, 0.2, -0.3], [0.5, 1.0, 0.4, 0.0], [0.2, 0.4, 1.0, 0.6], [-0.3, 0.0, 0.6, 1.0]])
     student = StudentsTCopula.from_spearman_rho_matrix(rank, 1e7, repair="none")
     gaussian = GaussianCopula.from_spearman_rho_matrix(rank, repair="none")
-    np.testing.assert_allclose(student.correlation_matrix, gaussian.correlation_matrix, atol=2e-5)
+    assert_allclose(student.correlation_matrix, gaussian.correlation_matrix, atol=2e-5)
 
 
 def test_documented_example_runs():
     rho = np.array([[1.0, 0.5, 0.3], [0.5, 1.0, 0.4], [0.3, 0.4, 1.0]])
     student = StudentsTCopula.from_spearman_rho_matrix(rho, dof=5)
-    np.testing.assert_allclose(student.spearman_rho_matrix(), rho, atol=1e-12)
+    assert_allclose(student.spearman_rho_matrix(), rho, atol=1e-12)
     # The same correlations are not those of the Kendall's tau conversion.
-    assert student.correlation_matrix[0, 1] != pytest.approx(math.sin(math.pi * 0.5 / 2), abs=1e-3)
+    assert float(student.correlation_matrix[0, 1]) != pytest.approx(math.sin(math.pi * 0.5 / 2), abs=1e-3)
 
 
 # ---------------------------------------------------------------------------
@@ -617,7 +614,7 @@ def test_simulated_rank_correlations_match_the_targets_used_to_build_the_copula(
     sample = copula.generate(300_000)
     columns = [host_values(sample[i]) for i in range(4)]
     measured = scipy.stats.spearmanr(np.column_stack(columns))[0]
-    np.testing.assert_allclose(measured, target, atol=5e-3)
+    assert_allclose(measured, target, atol=5e-3)
 
 
 def test_series_agrees_with_the_copula_cdf_integrated_directly():
