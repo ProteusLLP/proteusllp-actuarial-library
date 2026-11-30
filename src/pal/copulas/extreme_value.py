@@ -121,6 +121,19 @@ def _conditional_probability(
         return numpy.ones(thresholds.shape[0])
     if dimension == 1:
         return scipy.special.ndtr(thresholds[:, 0]) if dof is None else scipy.special.stdtr(dof, thresholds[:, 0])
+    # Infinite upper bounds impose no constraint. Some SciPy versions do
+    # not reliably integrate multivariate t probabilities at infinite bounds.
+    if not numpy.all(numpy.isfinite(thresholds)):
+        result = numpy.zeros(thresholds.shape[0])
+        valid = ~numpy.any(numpy.isneginf(thresholds), axis=1)
+        masks = numpy.isfinite(thresholds)
+        for mask in numpy.unique(masks[valid], axis=0):
+            rows = numpy.flatnonzero(valid & numpy.all(masks == mask, axis=1))
+            indices = numpy.flatnonzero(mask)
+            result[rows] = _conditional_probability(
+                thresholds[numpy.ix_(rows, indices)], correlation[numpy.ix_(indices, indices)], dof
+            )
+        return result
     correlation = (correlation + correlation.T) / 2
     numpy.fill_diagonal(correlation, 1)
     # SciPy's multivariate-t CDF does not implement the correct degenerate
@@ -173,13 +186,15 @@ def _extremal_t_exponent(x: numpy.ndarray, matrix: numpy.ndarray, nu: float) -> 
     remaining = set(range(x.shape[1]))
     while remaining:
         i = min(remaining)
-        group = [j for j in sorted(remaining) if matrix[i, j] == 1]
+        group = [j for j in sorted(remaining) if j == i or matrix[i, j] == 1]
         keep.append(i)
         groups.append(group)
         remaining.difference_update(group)
     if len(keep) != x.shape[1]:
         x = numpy.column_stack([numpy.max(x[:, group], axis=1) for group in groups])
         matrix = matrix[numpy.ix_(keep, keep)]
+    if math.isinf(nu):
+        return numpy.sum(x, axis=1)
     result = numpy.zeros(x.shape[0])
     log_x = numpy.log(x)
     for i in range(x.shape[1]):
@@ -193,7 +208,7 @@ def _extremal_t_exponent(x: numpy.ndarray, matrix: numpy.ndarray, nu: float) -> 
         )
         with numpy.errstate(over="ignore"):
             ratio = numpy.exp((log_x[:, i, None] - log_x[:, indices]) / nu)
-        thresholds = math.sqrt(nu + 1) * (ratio - rho) / scale
+            thresholds = math.sqrt(nu + 1) * (ratio - rho) / scale
         result += x[:, i] * _conditional_probability(thresholds, conditional, nu + 1)
     return result
 
@@ -921,7 +936,11 @@ class ExtremalTCopula(Copula):
         """
         if points.shape[1] != 2:
             return _matrix_extreme_value_cdf(points, self.correlation_matrix, self.nu)
-        rho = min(max(float(self.correlation_matrix[0, 1]), -1 + 1e-12), 1 - 1e-12)
+        rho = float(self.correlation_matrix[0, 1])
+        if rho == 1:
+            return np.min(points, axis=1)
+        if rho == -1 or math.isinf(self.nu):
+            return np.prod(points, axis=1)
         return PairCopula("extremal_t", rho, parameter2=self.nu)._cdf_unrotated(points[:, 0], points[:, 1])
 
     @classmethod
