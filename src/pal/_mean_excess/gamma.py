@@ -136,3 +136,40 @@ def _loggamma_excess(ds: np.ndarray, alpha: float, beta: float) -> np.ndarray:
     if np.any(tail):
         out[tail] = _loggamma_fraction_excess(alpha, beta, ds[tail], z[tail])
     return _repair_tail(ds, out, lambda d: _loggamma_tail_excess(alpha, beta, d))
+
+
+def _transformed_gamma_excess(ds: np.ndarray, alpha: float, theta: float, tau: float, loc: float = 0.0) -> np.ndarray:
+    """Evaluate the transformed Gamma conditional excess using incomplete gamma ratios.
+
+    Args:
+        ds: Attachment levels.
+        alpha: Underlying Gamma shape.
+        theta: Positive scale.
+        tau: Positive transformation power.
+        loc: Lower support endpoint.
+    """
+    if tau == 1:
+        return _gamma_excess(ds, alpha, theta, loc)
+    x = ds - loc
+    r = 1 / tau
+    log_mean = np.log(theta) + special.gammaln(alpha + r) - special.gammaln(alpha)
+    log_x = np.log(np.maximum(x, 0))
+    log_z = tau * (log_x - np.log(theta))
+    z = np.exp(log_z)
+    log_ratio = log_mean + np.log(special.gammaincc(alpha + r, z))
+    log_ratio -= np.log(special.gammaincc(alpha, z)) + log_x
+    out = np.where(log_ratio > 1e-5, _positive_log_excess(log_x, log_ratio), np.nan)
+    # For a far-tail attachment use the two upper-gamma fraction denominators.
+    # The leading z terms cancel analytically, even if their difference rounds to zero.
+    far = (z > max(500.0, 2 * (alpha + r))) & np.isfinite(z)
+    if np.any(far):
+        zz = z[far]
+        c0, _, _ = _tail_fraction_pair(zz, zz, alpha)
+        c1, _, _ = _tail_fraction_pair(zz, zz, alpha + r)
+        difference = r + c0 - c1
+        out[far] = np.exp(log_x[far] + np.log(difference) - np.log(zz + 1 - alpha - r + c1))
+    # For a coordinate beyond floating-point range, the leading asymptotic
+    # excess is x / (tau*z); evaluate that expression in log coordinates.
+    overflow = np.isposinf(z) & (x > 0)
+    out[overflow] = np.exp(log_x[overflow] - log_z[overflow] - np.log(tau))
+    return np.where(x <= 0, np.exp(log_mean) - x, out)

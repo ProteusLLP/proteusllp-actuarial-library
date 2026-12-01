@@ -15,6 +15,7 @@ from ..couplings import couple_stochastic_results, validate_stochastic_axes
 from ..fitting import OptimizerMethod, UncertaintyMethod, fit_distribution, mean_excess
 from ..fitting_remaining import fit_remaining, mean_excess_remaining
 from ..qmc import (
+    _rng_value,
     _sample_generalized_inverse_gaussian,
     _sample_inverse_gaussian,
     _sample_rng,
@@ -148,6 +149,292 @@ class Gamma(DistributionBase):
         """
         alpha, theta, loc = self._param_values
         return StochasticScalar(_sample_shifted_gamma(rng, n_sims, alpha, theta, loc))
+
+
+class TransformedGamma(DistributionBase):
+    r"""Transformed Gamma (generalized Gamma) distribution.
+
+    If :math:`G\sim\mathrm{Gamma}(\alpha,1)`, then
+    :math:`X=\mathrm{loc}+\theta G^{1/\tau}`.
+    Gamma is recovered at ``tau=1`` and Weibull at ``alpha=1``.
+
+    Args:
+        alpha: Positive shape of the underlying unit-scale Gamma.
+        theta: Positive scale of the transformed loss.
+        tau: Positive power of the standardized loss.
+        loc: Lower support endpoint.
+    """
+
+    def __init__(
+        self,
+        alpha: DistributionParameter,
+        theta: DistributionParameter,
+        tau: DistributionParameter,
+        loc: DistributionParameter = 0.0,
+    ) -> None:
+        """Initialize the transformed Gamma distribution.
+
+        Args:
+            alpha: Positive underlying Gamma shape.
+            theta: Positive scale.
+            tau: Positive transformation power.
+            loc: Location shift.
+        """
+        super().__init__(alpha=alpha, theta=theta, tau=tau, loc=loc)
+        for name in ("alpha", "theta", "tau"):
+            value = self._params[name]
+            raw = xp.asarray(value.values if isinstance(value, StochasticScalar) else value)
+            if not bool(xp.all(xp.isfinite(raw) & (raw > 0))):
+                raise ValueError(f"{name} must be positive and finite")
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+        optimizer_options: t.Mapping[str, t.Any] | None = None,
+        initial_parameters: t.Mapping[str, float] | None = None,
+        threshold: float = 0.0,
+        censored: t.Sequence[bool] | np.ndarray | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[TransformedGamma]:
+        """Fit the three positive parameters with location fixed at zero.
+
+        Args:
+            observations: Observed losses or censoring limits.
+            uncertainty_method: Optional joint parameter uncertainty approximation.
+            optimizer: Numerical optimizer.
+            optimizer_options: Options passed to the optimizer.
+            initial_parameters: Optional natural starting parameters.
+            threshold: Left-truncation threshold.
+            censored: Right-censoring flags.
+            weights: Nonnegative observation weights.
+        """
+        return fit_distribution(
+            cls,
+            observations,
+            threshold=threshold,
+            censored=censored,
+            weights=weights,
+            uncertainty_method=uncertainty_method,
+            optimizer=optimizer,
+            optimizer_options=optimizer_options,
+            initial_parameters=initial_parameters,
+        )
+
+    def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
+        """Return the conditional mean excess.
+
+        Args:
+            threshold: Attachment level or array of attachment levels.
+        """
+        return mean_excess(self, threshold)
+
+    @override
+    def cdf(self, x: DistributionParameter) -> ReturnType:
+        """Compute the cumulative probability.
+
+        Args:
+            x: Evaluation point.
+        """
+        self._validate_probability_inputs(x)
+
+        def evaluate(value: t.Any, alpha: t.Any, theta: t.Any, tau: t.Any, loc: t.Any) -> t.Any:
+            """Evaluate the transformed Gamma CDF on backend arrays.
+
+            Args:
+                value: Loss.
+                alpha: Gamma shape.
+                theta: Loss scale.
+                tau: Transformation power.
+                loc: Location shift.
+            """
+            z = xp.maximum((value - loc) / theta, 0.0)
+            return special.gammainc(alpha, z**tau)
+
+        return t.cast(ReturnType, _special_call(evaluate, x, *self._params.values()))
+
+    @override
+    def invcdf(self, u: DistributionParameter) -> ReturnType:
+        """Compute a population quantile.
+
+        Args:
+            u: Cumulative probability.
+        """
+        self._validate_probability_inputs(u)
+
+        def evaluate(prob: t.Any, alpha: t.Any, theta: t.Any, tau: t.Any, loc: t.Any) -> t.Any:
+            """Transform the underlying Gamma quantile.
+
+            Args:
+                prob: Cumulative probability.
+                alpha: Gamma shape.
+                theta: Loss scale.
+                tau: Transformation power.
+                loc: Location shift.
+            """
+            return loc + theta * special.gammaincinv(alpha, prob) ** (1 / tau)
+
+        return t.cast(ReturnType, _special_call(evaluate, u, *self._params.values()))
+
+    @override
+    def _generate(self, n_sims: int, rng: RandomGenerator) -> StochasticScalar:
+        """Sample the underlying unit-scale Gamma and transform it.
+
+        Args:
+            n_sims: Number of simulations.
+            rng: MC or randomized QMC generator.
+        """
+        alpha, theta, tau, loc = self._param_values
+        samples = _sample_rng(rng, "gamma", n_sims, alpha, 1.0)
+        return StochasticScalar(_rng_value(loc, rng) + _rng_value(theta, rng) * samples ** (1 / _rng_value(tau, rng)))
+
+
+class InverseTransformedGamma(DistributionBase):
+    r"""Inverse transformed Gamma (inverse generalized Gamma) distribution.
+
+    If :math:`G\sim\mathrm{Gamma}(\alpha,1)`, then
+    :math:`X=\mathrm{loc}+\theta G^{-1/\tau}`.
+    Inverse Gamma is recovered at ``tau=1`` and inverse Weibull at ``alpha=1``.
+    A positive raw moment of order r exists exactly when ``r < alpha * tau``.
+
+    Args:
+        alpha: Positive shape of the underlying unit-scale Gamma.
+        theta: Positive scale of the transformed loss.
+        tau: Positive inverse transformation power.
+        loc: Lower support endpoint.
+    """
+
+    def __init__(
+        self,
+        alpha: DistributionParameter,
+        theta: DistributionParameter,
+        tau: DistributionParameter,
+        loc: DistributionParameter = 0.0,
+    ) -> None:
+        """Initialize the inverse transformed Gamma distribution.
+
+        Args:
+            alpha: Positive underlying Gamma shape.
+            theta: Positive scale.
+            tau: Positive transformation power.
+            loc: Location shift.
+        """
+        super().__init__(alpha=alpha, theta=theta, tau=tau, loc=loc)
+        for name in ("alpha", "theta", "tau"):
+            value = self._params[name]
+            raw = xp.asarray(value.values if isinstance(value, StochasticScalar) else value)
+            if not bool(xp.all(xp.isfinite(raw) & (raw > 0))):
+                raise ValueError(f"{name} must be positive and finite")
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+        optimizer_options: t.Mapping[str, t.Any] | None = None,
+        initial_parameters: t.Mapping[str, float] | None = None,
+        threshold: float = 0.0,
+        censored: t.Sequence[bool] | np.ndarray | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[InverseTransformedGamma]:
+        """Fit the three positive parameters with location fixed at zero.
+
+        Args:
+            observations: Observed losses or censoring limits.
+            uncertainty_method: Optional joint parameter uncertainty approximation.
+            optimizer: Numerical optimizer.
+            optimizer_options: Options passed to the optimizer.
+            initial_parameters: Optional natural starting parameters.
+            threshold: Left-truncation threshold.
+            censored: Right-censoring flags.
+            weights: Nonnegative observation weights.
+        """
+        return fit_distribution(
+            cls,
+            observations,
+            threshold=threshold,
+            censored=censored,
+            weights=weights,
+            uncertainty_method=uncertainty_method,
+            optimizer=optimizer,
+            optimizer_options=optimizer_options,
+            initial_parameters=initial_parameters,
+        )
+
+    def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
+        """Return the conditional mean excess.
+
+        Args:
+            threshold: Attachment level or array of attachment levels.
+        """
+        return mean_excess(self, threshold)
+
+    @override
+    def cdf(self, x: DistributionParameter) -> ReturnType:
+        """Compute the cumulative probability.
+
+        Args:
+            x: Evaluation point.
+        """
+        self._validate_probability_inputs(x)
+
+        def evaluate(value: t.Any, alpha: t.Any, theta: t.Any, tau: t.Any, loc: t.Any) -> t.Any:
+            """Evaluate the inverse transformed Gamma CDF on backend arrays.
+
+            Args:
+                value: Loss.
+                alpha: Gamma shape.
+                theta: Loss scale.
+                tau: Transformation power.
+                loc: Location shift.
+            """
+            shifted = xp.asarray(value - loc, dtype=float)
+            positive = shifted > 0
+            safe = xp.where(positive, shifted, 1.0)
+            z = (theta / safe) ** tau
+            return xp.where(shifted <= 0, 0.0, special.gammaincc(alpha, z))
+
+        return t.cast(ReturnType, _special_call(evaluate, x, *self._params.values()))
+
+    @override
+    def invcdf(self, u: DistributionParameter) -> ReturnType:
+        """Compute a population quantile.
+
+        Args:
+            u: Cumulative probability.
+        """
+        self._validate_probability_inputs(u)
+
+        def evaluate(prob: t.Any, alpha: t.Any, theta: t.Any, tau: t.Any, loc: t.Any) -> t.Any:
+            """Transform the underlying Gamma quantile.
+
+            Args:
+                prob: Cumulative probability.
+                alpha: Gamma shape.
+                theta: Loss scale.
+                tau: Transformation power.
+                loc: Location shift.
+            """
+            return loc + theta * special.gammainccinv(alpha, prob) ** (-1 / tau)
+
+        return t.cast(ReturnType, _special_call(evaluate, u, *self._params.values()))
+
+    @override
+    def _generate(self, n_sims: int, rng: RandomGenerator) -> StochasticScalar:
+        """Sample the underlying unit-scale Gamma and transform it.
+
+        Args:
+            n_sims: Number of simulations.
+            rng: MC or randomized QMC generator.
+        """
+        alpha, theta, tau, loc = self._param_values
+        samples = _sample_rng(rng, "gamma", n_sims, alpha, 1.0)
+        return StochasticScalar(_rng_value(loc, rng) + _rng_value(theta, rng) * samples ** (-1 / _rng_value(tau, rng)))
 
 
 class NonCentralChiSquared(DistributionBase):

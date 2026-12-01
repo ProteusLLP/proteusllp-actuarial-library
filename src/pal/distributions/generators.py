@@ -22,8 +22,10 @@ from .gamma_family import (
     InverseExponential,
     InverseGamma,
     InverseGaussian,
+    InverseTransformedGamma,
     LogGamma,
     NonCentralChiSquared,
+    TransformedGamma,
 )
 from .location_scale import Logistic, LogNormal, Normal, StudentsT
 
@@ -42,6 +44,7 @@ AVAILABLE_CONTINUOUS_DISTRIBUTIONS: dict[str, t.Any] = {
     "generalizedbetaprime": GeneralizedBetaPrime,
     "exponential": Exponential,
     "gamma": Gamma,
+    "transformedgamma": TransformedGamma,
     "gev": GEV,
     "gpd": GPD,
     "generalizedinversegaussian": GeneralizedInverseGaussian,
@@ -60,6 +63,7 @@ AVAILABLE_CONTINUOUS_DISTRIBUTIONS: dict[str, t.Any] = {
     "inverseburr": InverseBurr,
     "inverseexponential": InverseExponential,
     "inversegamma": InverseGamma,
+    "inversetransformedgamma": InverseTransformedGamma,
     "inverseparalogistic": InverseParalogistic,
     "inverseweibull": InverseWeibull,
     "weibull": Weibull,
@@ -82,6 +86,26 @@ class DistributionGeneratorBase:
             distribution: The distribution to wrap.
         """
         self.this_distribution = distribution
+
+    def mean(self) -> ReturnType:
+        """Return the wrapped distribution's mean."""
+        return self.this_distribution.mean()
+
+    def variance(self) -> ReturnType:
+        """Return the wrapped distribution's variance."""
+        return self.this_distribution.variance()
+
+    def sd(self) -> ReturnType:
+        """Return the wrapped distribution's sd."""
+        return self.this_distribution.sd()
+
+    def skewness(self) -> ReturnType:
+        """Return the wrapped distribution's skewness."""
+        return self.this_distribution.skewness()
+
+    def kurtosis(self) -> ReturnType:
+        """Return the wrapped distribution's kurtosis."""
+        return self.this_distribution.kurtosis()
 
     def lev(self, limit: float | np.ndarray) -> float | np.ndarray:
         """Delegate limited expected value to the wrapped distribution.
