@@ -36,11 +36,11 @@ def _fit_other(
     """Fit additional two- and three-parameter severity distributions.
 
     Args:
-        distribution: PAL distribution class or instance used for the calculation.
-        x: Loss values at which to evaluate the calculation.
+        distribution: PAL distribution class to fit.
+        x: Recorded observations, including censoring limits, after input validation.
         censored: Indicators that observations are right-censored at their recorded values.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        threshold: Left-truncation threshold used in the conditional likelihood.
         optimizer: Numerical optimiser used for non-analytical fitting.
         optimizer_options: Options passed to the selected SciPy optimiser.
         initial_parameters: Optional natural starting estimates.
@@ -279,11 +279,11 @@ def _fit_gpd_free_location(
     """Estimate GPD shape, scale and location subject to support constraints.
 
     Args:
-        distribution: PAL distribution class or instance used for the calculation.
-        x: Loss values at which to evaluate the calculation.
+        distribution: PAL distribution class to fit.
+        x: Recorded observations, including censoring limits, after input validation.
         c: Right-censoring indicators aligned with the observations.
         w: Observation weights aligned with the observations.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        threshold: Left-truncation threshold used in the conditional likelihood.
         optimizer: Numerical optimiser used for non-analytical fitting.
         optimizer_options: Options passed to the selected SciPy optimiser.
         initial_parameters: Optional natural starting estimates.
@@ -394,11 +394,11 @@ def _fit_exponential(
     """Use the exact censored MLE for an exponential above the threshold.
 
     Args:
-        distribution: PAL distribution class or instance used for the calculation.
-        x: Loss values at which to evaluate the calculation.
+        distribution: PAL distribution class to fit.
+        x: Recorded observations, including censoring limits, after input validation.
         censored: Indicators that observations are right-censored at their recorded values.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        threshold: Left-truncation threshold used in the conditional likelihood.
     """
     events = float(np.sum(weights[~censored]))
     total = float(np.sum(weights * (x - threshold)))

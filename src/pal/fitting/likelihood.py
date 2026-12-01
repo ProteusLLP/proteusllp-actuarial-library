@@ -134,10 +134,10 @@ def _log_likelihood(
     Args:
         family: PAL distribution class selecting the mathematical parameterisation.
         parameters: Distribution parameters in their natural coordinates.
-        x: Loss values at which to evaluate the calculation.
+        x: Recorded observations, including censoring limits, after input validation.
         c: Right-censoring indicators aligned with the observations.
         w: Observation weights aligned with the observations.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        threshold: Left-truncation threshold used in the conditional likelihood.
     """
     from .. import distributions as _distributions
 

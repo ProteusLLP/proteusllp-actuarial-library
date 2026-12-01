@@ -76,16 +76,23 @@ class Beta(DistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            loc: Location shift applied to the distribution.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            scale: Positive scale parameter of the distribution.
-            threshold: Optional left-truncation level; None uses the complete lower support.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Recorded observations or censoring limits within the specified Beta support.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            threshold: Optional left-truncation level; None (default) means no truncation.
+            loc: Known lower support endpoint, fixed during fitting (default 0.0).
+            scale: Known positive support width, fixed during fitting (default 1.0).
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(
             cls,
@@ -258,12 +265,19 @@ class MBBEFD(DistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed loss fractions in (0, 1], including interior losses and total losses
+                at 1.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(
             cls,
@@ -503,9 +517,14 @@ class Uniform(DistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            observations: Observed values used to estimate the distribution parameters.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Numeric or calendar/date observations used to estimate support endpoints.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(cls, observations, weights=weights, uncertainty_method=uncertainty_method)
 

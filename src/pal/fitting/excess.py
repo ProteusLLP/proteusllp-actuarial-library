@@ -22,8 +22,8 @@ def empirical_mean_excess(
     produce NaN. Threshold order and shape are preserved.
 
     Args:
-        observations: Observed values used in the likelihood or empirical estimate.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        observations: Uncensored observations used to calculate empirical excesses.
+        threshold: One or more attachment levels; exceedances are strictly above each level.
     """
     x = np.asarray(observations, dtype=float)
     if x.ndim != 1 or not x.size or not np.all(np.isfinite(x)):

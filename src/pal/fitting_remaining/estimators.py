@@ -30,10 +30,10 @@ def _fit_continuous(
 
     Args:
         cls: PAL distribution class to instantiate at the estimated parameters.
-        observations: Observed values used in the likelihood or empirical estimate.
+        observations: Recorded observations used in the fitting calculation.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
         censored: Indicators that observations are right-censored at their recorded values.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        threshold: Optional left-truncation level; None means no truncation.
         options: Method-specific fitting or optimiser options.
     """
     from .. import distributions as _distributions
@@ -251,7 +251,7 @@ def _fit_discrete(
 
     Args:
         cls: PAL distribution class to instantiate at the estimated parameters.
-        observations: Observed values used in the likelihood or empirical estimate.
+        observations: Recorded observations used in the fitting calculation.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
         options: Method-specific fitting or optimiser options.
     """
@@ -363,7 +363,7 @@ def _fit_mbbefd(
 
     Args:
         cls: PAL distribution class to instantiate at the estimated parameters.
-        observations: Observed values used in the likelihood or empirical estimate.
+        observations: Recorded observations used in the fitting calculation.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
         options: Method-specific fitting or optimiser options.
     """
@@ -394,7 +394,7 @@ def _fit_mbbefd(
 
         Args:
             g: MBBEFD inverse probability of a total loss.
-            b: Scale or second transformed coordinate, according to the kernel.
+            b: MBBEFD shape parameter b in natural coordinates.
         """
         logb = float(np.log(b))
         if abs(logb) < 1e-7:
@@ -474,7 +474,7 @@ def _fit_uniform(
 
     Args:
         cls: PAL distribution class to instantiate at the estimated parameters.
-        observations: Observed values used in the likelihood or empirical estimate.
+        observations: Recorded observations used in the fitting calculation.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
         options: Method-specific fitting or optimiser options.
     """
@@ -524,7 +524,7 @@ def _fit_categorical(
 
     Args:
         cls: PAL distribution class to instantiate at the estimated parameters.
-        observations: Observed values used in the likelihood or empirical estimate.
+        observations: Recorded observations used in the fitting calculation.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
         options: Method-specific fitting or optimiser options.
     """

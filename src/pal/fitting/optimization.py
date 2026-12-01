@@ -122,8 +122,8 @@ def _boundary_warnings(parameters: dict[str, float], observations: np.ndarray, t
 
     Args:
         parameters: Distribution parameters in their natural coordinates.
-        observations: Observed values used in the likelihood or empirical estimate.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        observations: Recorded observations used in the fitting calculation.
+        threshold: Left-truncation threshold used in the conditional likelihood.
     """
     scale = max(float(np.median(np.abs(observations))), abs(threshold), np.finfo(float).tiny)
     messages = []
@@ -157,7 +157,7 @@ def _with_uncertainty(
 
     Args:
         fitted: Previously fitted distribution and its likelihood diagnostics.
-        observations: Observed values used in the likelihood or empirical estimate.
+        observations: Recorded observations used in the fitting calculation.
         uncertainty_method: Method for estimating joint parameter uncertainty; none retains point estimates.
         censored: Indicators that observations are right-censored at their recorded values.
         weights: Nonnegative observation weights; zero-weight observations are excluded.

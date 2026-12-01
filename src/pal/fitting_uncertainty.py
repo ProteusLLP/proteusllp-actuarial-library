@@ -31,11 +31,11 @@ def _coordinate_value(raw: t.Any, kind: str, origin: float, scale: float, module
     """Transform one unconstrained coordinate back to its model parameter.
 
     Args:
+        raw: One unconstrained parameter coordinate, possibly array-valued.
         kind: Coordinate transformation used for the parameter.
-        module: Numerical array namespace used for evaluating the transformation.
         origin: Origin of the transformed parameter coordinate.
-        raw: Parameter vector in unconstrained fitting coordinates.
         scale: Positive scaling factor for the transformed parameter.
+        module: Numerical array namespace used for evaluating the transformation.
     """
     if kind == "log":
         return module.exp(raw)
@@ -160,8 +160,8 @@ class AsymptoticParameterUncertainty(t.Generic[_T]):
         clipping or per-parameter rejection would destroy estimated dependence.
 
         Args:
-            n_sims: Number of simulations on the scenario axis.
-            rng: Random number generator supplying the draws.
+            n_sims: Number of joint parameter draws; None uses PAL's configured simulation count.
+            rng: Random generator supplying the draws; None uses PAL's configured generator.
         """
         if n_sims is None:
             n_sims = config.n_sims
@@ -229,8 +229,8 @@ class AsymptoticParameterUncertainty(t.Generic[_T]):
         """Create the fitted PAL family with correlated stochastic parameters.
 
         Args:
-            n_sims: Number of simulations on the scenario axis.
-            rng: Random number generator supplying the draws.
+            n_sims: Number of joint parameter draws; None uses PAL's configured simulation count.
+            rng: Random generator supplying the draws; None uses PAL's configured generator.
         """
         return type(self.fit.distribution)(**self.parameter_samples(n_sims, rng))
 
@@ -239,8 +239,8 @@ def _observed_hessian(objective: t.Callable[[np.ndarray], float], center: np.nda
     """Centered finite-difference Hessian in transformed coordinates.
 
     Args:
-        center: Fitted parameter vector in transformed coordinates.
         objective: Negative log-likelihood function evaluated in transformed coordinates.
+        center: Fitted parameter vector in transformed coordinates.
     """
     size = len(center)
     steps = 5e-4 * (1.0 + np.abs(center))
@@ -285,11 +285,11 @@ def asymptotic_parameter_uncertainty(
     subsequent PAL parameter draws use the configured simulation backend.
 
     Args:
-        censored: Right-censoring indicators aligned with observed values.
         fit: Fitted distribution and its likelihood diagnostics.
         observations: Observations used to obtain the fitted likelihood.
+        censored: Right-censoring indicators aligned with observed values.
+        weights: Original fitting weights; integer frequency weights are required for covariance.
         threshold_specified: Whether a left-truncation threshold was supplied.
-        weights: Observation weights used in the original fitted likelihood.
     """
     from . import distributions as d
     from .fitting.families import _other_families, _supported_families

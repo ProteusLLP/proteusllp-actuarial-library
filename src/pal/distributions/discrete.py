@@ -120,9 +120,14 @@ class Poisson(DiscreteDistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            observations: Observed values used to estimate the distribution parameters.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Observed nonnegative integer counts; zero counts are allowed.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(cls, observations, weights=weights, uncertainty_method=uncertainty_method)
 
@@ -201,9 +206,14 @@ class NegBinomial(DiscreteDistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            observations: Observed values used to estimate the distribution parameters.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Observed nonnegative integer counts; zero counts are allowed.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(cls, observations, weights=weights, uncertainty_method=uncertainty_method)
 
@@ -287,10 +297,15 @@ class Binomial(DiscreteDistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            n: Known number of trials per observed count.
-            observations: Observed values used to estimate the distribution parameters.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Observed nonnegative integer counts; zero counts are allowed.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            n: Required known positive integer number of trials per observed count.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(cls, observations, weights=weights, n=n, uncertainty_method=uncertainty_method)
 
@@ -377,11 +392,17 @@ class HyperGeometric(DiscreteDistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            n_draws: Number of draws from the finite population.
-            observations: Observed values used to estimate the distribution parameters.
-            population_size: Total number of items in the population.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Observed nonnegative integer counts; zero counts are allowed.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            population_size: Required known positive integer population size.
+            n_draws: Required known positive integer number of draws per observation, no larger than
+                population_size.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(
             cls,
@@ -504,12 +525,17 @@ class Bernoulli(Binomial):
         """Estimate distribution parameters from observed values.
 
         Args:
-            n: Number of trials; Bernoulli fitting requires one trial.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Observed nonnegative integer counts; zero counts are allowed.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Accepted for API compatibility; ignored by the analytical estimator.
+            optimizer_options: Accepted for API compatibility; ignored by the analytical estimator.
+            n: Optional trial count; if supplied, must equal one.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         if n not in (None, 1):
             raise ValueError("Bernoulli has exactly one trial")
@@ -551,10 +577,15 @@ class Categorical(DistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            observations: Observed values used to estimate the distribution parameters.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            values: Values of the categories in their specified order.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Observed category labels used to estimate category probabilities.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            values: Optional ordered category labels; None infers labels from the observed sample.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(cls, observations, weights=weights, values=values, uncertainty_method=uncertainty_method)
 

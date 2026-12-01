@@ -20,9 +20,9 @@ def _gb2_log_regularized_beta(alpha: float, beta: float, log_z: np.ndarray) -> n
     """Stable log I_z(alpha, beta), including probabilities below float underflow.
 
     Args:
-        alpha: First shape parameter of the gamma or beta family.
-        beta: Second shape or gamma scale parameter, according to the family.
-        log_z: Logarithm of the dimensionless transformed loss coordinate.
+        alpha: First shape parameter of the regularised incomplete beta function.
+        beta: Second shape parameter of the regularised incomplete beta function.
+        log_z: Natural logarithm of the beta function argument z.
     """
     log_z = np.asarray(log_z, dtype=float)
     z = np.exp(log_z)
@@ -98,11 +98,11 @@ def _fit_gb2(
     """Fit the four-parameter GB2 distribution in log-parameter coordinates.
 
     Args:
-        distribution: PAL distribution class or instance used for the calculation.
-        x: Loss values at which to evaluate the calculation.
+        distribution: PAL distribution class to fit.
+        x: Recorded observations, including censoring limits, after input validation.
         censored: Indicators that observations are right-censored at their recorded values.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        threshold: Left-truncation threshold used in the conditional likelihood.
         optimizer: Numerical optimiser used for non-analytical fitting.
         optimizer_options: Options passed to the selected SciPy optimiser.
         initial_parameters: Optional natural starting estimates.
@@ -116,7 +116,7 @@ def _fit_gb2(
         """Convert trial optimisation coordinates to distribution parameters.
 
         Args:
-            params: Distribution parameter values in the family's natural coordinates.
+            params: Trial GB2 parameter vector in log coordinates.
         """
         return dict(zip(("a", "b", "p", "q"), (float(np.exp(v)) for v in params), strict=False))
 

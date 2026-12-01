@@ -85,7 +85,8 @@ class FitResult(t.Generic[_T]):
         warnings: Diagnostics for potentially limiting or extreme estimates.
         optimizer: Numerical optimiser that produced the result, if applicable.
         optimizer_fallback: Whether L-BFGS-B required a simplex fallback.
-        threshold_specified: Whether a left-truncation threshold was supplied, including zero.
+        threshold_specified: Whether truncation was used; severity fitting treats only positive
+            thresholds as truncation, while other continuous families distinguish None from zero.
     """
 
     distribution: _T
@@ -130,7 +131,7 @@ class FitResult(t.Generic[_T]):
         vary together by simulation path.
 
         Args:
-            observations: Observed values used in the likelihood or empirical estimate.
+            observations: Recorded observations used in the fitting calculation.
             censored: Indicators that observations are right-censored at their recorded values.
             weights: Nonnegative observation weights; zero-weight observations are excluded.
         """

@@ -69,14 +69,23 @@ class Burr(DistributionBase):
         """Estimate distribution parameters by maximum likelihood.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -260,14 +269,23 @@ class GeneralizedBetaPrime(DistributionBase):
         """Fit positive severity observations by maximum likelihood.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -393,14 +411,23 @@ class LogLogistic(DistributionBase):
         """Estimate distribution parameters by maximum likelihood.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -544,13 +571,21 @@ class Pareto(DistributionBase):
         """Fit this distribution by maximum likelihood, with truncation and censoring.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Accepted for API compatibility; ignored by the analytical estimator.
+            optimizer_options: Accepted for API compatibility; ignored by the analytical estimator.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -636,14 +671,23 @@ class Paralogistic(DistributionBase):
         """Estimate distribution parameters by maximum likelihood.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -792,14 +836,23 @@ class InverseBurr(DistributionBase):
         """Estimate distribution parameters by maximum likelihood.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -958,14 +1011,23 @@ class InverseParalogistic(DistributionBase):
         """Fit the distribution using right-censored, left-truncated observations.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,

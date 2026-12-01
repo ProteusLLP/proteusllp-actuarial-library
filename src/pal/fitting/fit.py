@@ -38,23 +38,27 @@ def fit_distribution(
     """Fit a supported PAL distribution by maximum likelihood.
 
     Args:
-        distribution: PAL Pareto, LogNormal, Gamma or GPD class.
-        observations: Positive, observed values. Right-censored values are
-            the censoring levels, not imputed ultimate values.
-        threshold: Left-truncation level, conditional on X exceeding it.
-            For GPD this also fixes the location parameter.
+        distribution: Supported PAL severity distribution class, including GPD, GEV, Pareto,
+            Gamma, LogNormal, GB2 and other supported severity families.
+        observations: Positive observations, or finite signed observations for GEV.
+            Right-censored values are censoring levels, not imputed ultimate values.
+        threshold: Nonnegative reporting threshold; zero (default) means no truncation.
+            For GPD this also fixes the location unless free_location is True.
         censored: Indicators for right-censored observations.
         weights: Non-negative observation weights. Integer weights represent
             repeated observations for information criteria. The log-likelihood
             scales with the weights but the parameter penalty does not, so AIC
             is meaningful, and AICc is defined, only for integer frequency weights.
-        free_location: Fit the three-parameter GPD when True. Only supported
-            for GPD; the location defaults to the reporting threshold.
-        optimizer: Numerical method for non-analytical fits.
+        free_location: Fit the three-parameter GPD when True. Defaults to False;
+            supported only for GPD when threshold is zero.
+        optimizer: Numerical method for non-analytical fits; defaults to L-BFGS-B.
+            Ignored for Pareto and Exponential.
         optimizer_options: Options passed to the selected SciPy optimizer.
-        initial_parameters: Optional natural starting estimates for a numerical fit. Unspecified parameters
-            use automatic estimates; fixed parameters cannot be changed.
-        uncertainty_method: Optional joint parameter uncertainty method; defaults to None.
+        initial_parameters: Optional natural starting estimates for numerical fits.
+            Omitted parameters use automatic estimates; fixed parameters cannot be changed.
+            Not supported for Pareto or Exponential.
+        uncertainty_method: Parameter uncertainty method. NONE (default) retains point
+            estimates; ASYMPTOTIC estimates joint covariance where supported.
 
     Returns:
         Fitted distribution with maximum-likelihood diagnostics.
@@ -66,8 +70,8 @@ def fit_distribution(
 
     Notes:
         Fitting uses SciPy on the CPU; it does not draw simulations or modify
-        PAL's random-number state. Pareto has a closed-form censored MLE.
-        The other families use deterministic numerical optimisation.
+        PAL's random-number state. Pareto and Exponential have closed-form censored MLEs.
+        Other families use deterministic numerical optimisation.
     """
     if UncertaintyMethod(uncertainty_method) is not UncertaintyMethod.NONE:
         fitted = fit_distribution(
@@ -145,7 +149,7 @@ def fit_distribution(
                 """Convert trial optimisation coordinates to distribution parameters.
 
                 Args:
-                    p: Distribution parameter values in their natural coordinates.
+                    p: Trial parameter vector in the optimiser's transformed coordinates.
                 """
                 return {"mu": float(p[0]), "sigma": float(np.exp(p[1]))}
         elif family is _distributions.Gamma:
@@ -157,7 +161,7 @@ def fit_distribution(
                 """Convert trial optimisation coordinates to distribution parameters.
 
                 Args:
-                    p: Distribution parameter values in their natural coordinates.
+                    p: Trial parameter vector in the optimiser's transformed coordinates.
                 """
                 return {"alpha": float(np.exp(p[0])), "theta": float(np.exp(p[1]))}
         else:
@@ -170,7 +174,7 @@ def fit_distribution(
                 """Convert trial optimisation coordinates to distribution parameters.
 
                 Args:
-                    p: Distribution parameter values in their natural coordinates.
+                    p: Trial parameter vector in the optimiser's transformed coordinates.
                 """
                 scale = float(np.exp(p[1]))
                 shape = _support_shape(float(p[0]), scale, 0.0, largest) if scale > 0 else np.nan
@@ -180,7 +184,7 @@ def fit_distribution(
             """Evaluate the negative log-likelihood in trial coordinates.
 
             Args:
-                p: Distribution parameter values in their natural coordinates.
+                p: Trial parameter vector in the optimiser's transformed coordinates.
             """
             with np.errstate(over="ignore", invalid="ignore", divide="ignore", under="ignore"):
                 ll = _log_likelihood(family, transform(p), x, c, w, threshold)

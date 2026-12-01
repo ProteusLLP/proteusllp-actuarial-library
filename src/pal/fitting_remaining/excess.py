@@ -51,7 +51,7 @@ def _mbbefd_excess(g: float, b: float, d: np.ndarray) -> np.ndarray:
 
     Args:
         g: MBBEFD inverse probability of a total loss.
-        b: Scale or second transformed coordinate, according to the kernel.
+        b: MBBEFD shape parameter b in natural coordinates.
         d: Attachment or policy limit in loss units.
     """
     if not np.isfinite(g) or not np.isfinite(b) or g < 1 or b < 0:
@@ -101,8 +101,8 @@ def _student_t_excess(nu: float, mu: float, sigma: float, d: np.ndarray) -> np.n
 
     Args:
         nu: Degrees of freedom of Student's t distribution.
-        mu: Distribution location or mean parameter, under PAL's parameterisation.
-        sigma: Positive dispersion parameter; log-scale for LogNormal.
+        mu: Location of the Student's t distribution.
+        sigma: Positive scale of the Student's t distribution.
         d: Attachment or policy limit in loss units.
     """
     if nu <= 1:
@@ -207,8 +207,8 @@ def mean_excess_remaining(
     magnitude interpretation.
 
     Args:
-        distribution: PAL distribution class or instance used for the calculation.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        distribution: PAL distribution instance with fixed scalar parameters.
+        threshold: One or more attachment levels; exceedances are strictly above each level.
     """
     from .. import distributions as _distributions
 
@@ -291,7 +291,7 @@ def mean_excess_remaining(
                     """Return the ratio of consecutive count probabilities.
 
                     Args:
-                        j: Index of the continued-fraction coefficient.
+                        j: Count at which to evaluate the ratio of the next mass to the current mass.
                     """
                     return lam / (j + 1)
 
@@ -306,7 +306,7 @@ def mean_excess_remaining(
                     """Return the ratio of consecutive count probabilities.
 
                     Args:
-                        j: Index of the continued-fraction coefficient.
+                        j: Count at which to evaluate the ratio of the next mass to the current mass.
                     """
                     return (n - j) / (j + 1) * p / (1 - p) if j < n and p < 1 else 0.0
 
@@ -320,7 +320,7 @@ def mean_excess_remaining(
                     """Return the ratio of consecutive count probabilities.
 
                     Args:
-                        j: Index of the continued-fraction coefficient.
+                        j: Count at which to evaluate the ratio of the next mass to the current mass.
                     """
                     return (j + n) / (j + 1) * (1 - p)
 
@@ -339,7 +339,7 @@ def mean_excess_remaining(
                     """Return the ratio of consecutive count probabilities.
 
                     Args:
-                        j: Index of the continued-fraction coefficient.
+                        j: Count at which to evaluate the ratio of the next mass to the current mass.
                     """
                     return (good - j) * (draws - j) / ((j + 1) * (bad - draws + j + 1)) if j < upper else 0.0
 

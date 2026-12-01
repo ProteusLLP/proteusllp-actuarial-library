@@ -103,8 +103,8 @@ def _mbbefd_log_likelihood(pars: dict[str, float], x: np.ndarray, w: np.ndarray)
 
     Args:
         pars: Distribution parameters in natural coordinates.
-        w: Observation weights aligned with the sample.
         x: Observed losses at which the log-likelihood is evaluated.
+        w: Observation weights aligned with the sample.
     """
     g, b = pars["g"], pars["b"]
     if g <= 1 or b <= 0 or np.any((x <= 0) | (x > 1)):
@@ -138,13 +138,13 @@ def _loglik(
     """Re-evaluate the same conditional likelihood used for the fitted MLE.
 
     Args:
-        c: Right-censoring flags aligned with the observations.
         family: PAL distribution class selecting the likelihood parameterisation.
         params: Natural distribution parameters at which to evaluate the likelihood.
+        x: Observed values at which the log-likelihood is evaluated.
+        c: Right-censoring flags aligned with the observations.
+        w: Observation weights aligned with the sample.
         threshold: Left-truncation threshold used in the conditional likelihood.
         threshold_specified: Whether a left-truncation threshold was supplied.
-        w: Observation weights aligned with the sample.
-        x: Observed losses at which the log-likelihood is evaluated.
     """
     from . import distributions as d
 

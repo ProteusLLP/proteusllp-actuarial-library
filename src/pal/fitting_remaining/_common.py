@@ -55,7 +55,7 @@ def _input(
     """Validate aligned one-dimensional samples and non-negative weights.
 
     Args:
-        observations: Observed values used in the likelihood or empirical estimate.
+        observations: Recorded observations used in the fitting calculation.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
         dtype: Data type used when converting the observations.
     """
@@ -94,7 +94,7 @@ def _result(
         w: Observation weights aligned with the observations.
         k: Number of independently estimated parameters.
         n_censored: Number of right-censored observations.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        threshold: Left-truncation threshold used for likelihood diagnostics.
         method: Label identifying the estimator.
         converged: Whether numerical optimisation reported convergence.
         optimizer: Actual optimiser used; None for an analytical estimator.
@@ -132,7 +132,7 @@ def _counts(
     """Require nonnegative integer observations including possible zero counts.
 
     Args:
-        observations: Observed values used in the likelihood or empirical estimate.
+        observations: Recorded observations used in the fitting calculation.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
     """
     x, w = _input(observations, weights)
