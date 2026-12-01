@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from scipy import stats
+from scipy import integrate, stats
 
 from pal import distributions as d
 from pal.fitting import UncertaintyMethod, fit_distribution, mean_excess
@@ -35,13 +35,21 @@ def test_gumbel_probabilities_and_moments() -> None:
 
 
 def test_gumbel_lev_and_excess() -> None:
-    """Reuse the signed GEV capped-loss and excess calculations."""
+    """Match signed capped-loss/excess integrals and the shared GEV path."""
     law = d.Gumbel(2, -3)
     gev = d.GEV(0, 2, -3)
     limits = np.array([10.0, -9.0, -3.0, 0.0])
     np.testing.assert_allclose(law.lev(limits), gev.lev(limits))
     np.testing.assert_allclose(law.mean_excess(limits), gev.mean_excess(limits))
     np.testing.assert_allclose(mean_excess(law, limits), gev.mean_excess(limits))
+    reference = stats.gumbel_r(loc=-3, scale=2)
+    lev = [limit - integrate.quad(reference.cdf, -np.inf, limit, epsabs=1e-11, epsrel=1e-11)[0] for limit in limits]
+    excess = [
+        integrate.quad(reference.sf, limit, np.inf, epsabs=1e-11, epsrel=1e-11)[0] / reference.sf(limit)
+        for limit in limits
+    ]
+    np.testing.assert_allclose(law.lev(limits), lev, rtol=2e-10, atol=1e-11)
+    np.testing.assert_allclose(law.mean_excess(limits), excess, rtol=2e-10)
 
 
 def test_gumbel_fit_and_uncertainty() -> None:
