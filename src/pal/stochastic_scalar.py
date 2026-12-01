@@ -363,17 +363,28 @@ class StochasticScalar(ProteusStochasticVariable):
             return result.copy()
         return result
 
-    def __getitem__(self, index: ScipyNumeric | StochasticScalar) -> StochasticScalar:
+    @t.overload
+    def __getitem__(self, index: ScipyNumeric) -> t.Any: ...
+
+    @t.overload
+    def __getitem__(self, index: StochasticScalar) -> StochasticScalar: ...
+
+    def __getitem__(self, index: ScipyNumeric | StochasticScalar) -> t.Any:
         """Retrieve the selected entry or entries.
 
         Args:
-            index: Index or slice selecting entries.
+            index: Numeric position, or stochastic positional indices or boolean mask.
+
+        Returns:
+            The stored entry for a numeric position, or a StochasticScalar for
+            stochastic positional or boolean indexing.
         """
-        # Integer indexing and stochastic indexing have different return types.
-        # Type overloads are tracked in issue #24.
+        # Entry dtype is not a class parameter, and GPU scalars retain their
+        # backend representation. Match the iterator's Any element type rather
+        # than promising a Python float or converting stored values.
         # handle an actual numeric index...
         if isinstance(index, ScipyNumeric):
-            return self.values[int(index)]  # type: ignore[return-value]
+            return self.values[int(index)]
 
         if isinstance(index, type(self)):
             # Check if index contains boolean values for masking
