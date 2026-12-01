@@ -50,6 +50,7 @@ def _other_families() -> tuple[type[DistributionBase], ...]:
         _distributions.GeneralizedBetaPrime,
         _distributions.GeneralizedInverseGaussian,
         _distributions.GEV,
+        _distributions.Gumbel,
     )
 
 
@@ -121,6 +122,8 @@ def _frozen_distribution(family: type[DistributionBase], params: dict[str, float
         return stats.geninvgauss(
             p=p["p"], b=np.sqrt(p["chi"] * p["psi"]), scale=np.sqrt(p["chi"] / p["psi"]), loc=p["loc"]
         )
+    if family is _distributions.Gumbel:
+        return stats.gumbel_r(loc=p["loc"], scale=p["scale"])
     if family is _distributions.GEV:
         return stats.genextreme(c=-p["shape"], loc=p["loc"], scale=p["scale"])
     raise ValueError(f"Unsupported severity family: {family.__name__}")

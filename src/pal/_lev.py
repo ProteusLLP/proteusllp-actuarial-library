@@ -850,6 +850,9 @@ def limited_expected_value(distribution: DistributionBase, limit: float | np.nda
         if isinstance(value, (dt.date, np.datetime64)) or family is dist.Categorical:
             raise TypeError("lev requires numeric losses")
         p[name] = float(value)
+    if family is dist.Gumbel:
+        family = dist.GEV
+        p["shape"] = 0.0
     inputs = np.asarray(limit, dtype=float)
     result = np.full(inputs.shape, np.nan)
     valid = np.isfinite(inputs)

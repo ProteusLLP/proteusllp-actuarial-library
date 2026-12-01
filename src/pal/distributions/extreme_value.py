@@ -581,3 +581,88 @@ class GEV(DistributionBase):
                 return xp.where((scale > 0) & (u >= 0) & (u <= 1), loc + scale * z, xp.nan)
 
         return _special_call(evaluate, u, *self._params.values())
+
+
+# The Fréchet and inverse Weibull parameterisations are identical.
+Frechet = InverseWeibull
+
+
+class Gumbel(DistributionBase):
+    """Maximum-type Gumbel distribution (GEV with shape fixed at zero).
+
+    Parameters:
+        scale: Positive scale parameter.
+        loc: Location parameter (default zero).
+    """
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+        optimizer_options: t.Mapping[str, t.Any] | None = None,
+        initial_parameters: t.Mapping[str, float] | None = None,
+        threshold: float = 0.0,
+        censored: t.Sequence[bool] | np.ndarray | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[Gumbel]:
+        """Fit scale and location by maximum likelihood with shape fixed at zero.
+
+        Args:
+            censored: Indicators of right-censoring at the recorded observation values.
+            observations: Observed values used to estimate the distribution parameters.
+            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
+            optimizer_options: Additional options passed to the selected optimiser.
+            threshold: Left-truncation threshold for the conditional likelihood.
+            uncertainty_method: Optional method for estimating joint parameter uncertainty.
+            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            initial_parameters: Optional starting values in natural distribution parameters.
+        """
+        return fit_distribution(
+            cls,
+            observations,
+            threshold=threshold,
+            censored=censored,
+            weights=weights,
+            uncertainty_method=uncertainty_method,
+            optimizer=optimizer,
+            optimizer_options=optimizer_options,
+            initial_parameters=initial_parameters,
+        )
+
+    def __init__(self, scale: DistributionParameter, loc: DistributionParameter = 0.0) -> None:
+        """Initialize the Gumbel distribution.
+
+        Args:
+            scale: Positive scale parameter.
+            loc: Location parameter.
+        """
+        super().__init__(scale=scale, loc=loc)
+
+    @override
+    def cdf(self, x: DistributionParameter) -> ReturnType:
+        """Evaluate the cumulative distribution function.
+
+        Args:
+            x: Evaluation point or coupled stochastic evaluation points.
+        """
+        return GEV(0.0, self._params["scale"], self._params["loc"]).cdf(x)
+
+    @override
+    def invcdf(self, u: DistributionParameter) -> ReturnType:
+        """Evaluate the inverse cumulative distribution function.
+
+        Args:
+            u: Cumulative probability between zero and one.
+        """
+        return GEV(0.0, self._params["scale"], self._params["loc"]).invcdf(u)
+
+    def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
+        """Calculate the theoretical mean residual loss above an attachment.
+
+        Args:
+            threshold: Attachment or array of attachments.
+        """
+        return mean_excess(self, threshold)

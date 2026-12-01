@@ -341,7 +341,7 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
         Pareto,
     )
     from .discrete import Binomial, Categorical, HyperGeometric, NegBinomial, Poisson
-    from .extreme_value import GEV, GPD, InverseWeibull, Weibull
+    from .extreme_value import GEV, GPD, Gumbel, InverseWeibull, Weibull
     from .gamma_family import (
         Exponential,
         Gamma,
@@ -479,6 +479,8 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
         return _scipy_moment(stats.beta(p["alpha"], p["beta"], loc=p["loc"], scale=p["scale"]), kind)
     if isinstance(distribution, Pareto):
         return _scipy_moment(stats.pareto(p["shape"], scale=p["scale"]), kind, tail=p["shape"])
+    if isinstance(distribution, Gumbel):
+        return _scipy_moment(stats.gumbel_r(loc=p["loc"], scale=p["scale"]), kind)
     if isinstance(distribution, (GPD, GEV)):
         shape = p["shape"]
         tail = np.where(shape > 0, 1 / shape, np.inf)
