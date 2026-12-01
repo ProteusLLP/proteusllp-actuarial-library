@@ -153,7 +153,7 @@ def test_concentrated_positive_moments(distribution, reference) -> None:
         (lambda x: d.Weibull(x, 1), 100.0),
         (lambda x: d.InverseWeibull(x, 1), 100.0),
         (lambda x: d.LogGamma(2, x), 0.01),
-        (lambda x: d.GeneralizedBetaPrime(1, 1, x, x), 100.0),
+        (lambda x: d.GeneralizedBetaPrime(1, 1, x, x), 32.0),
     ],
 )
 def test_concentrated_moment_switch_is_continuous(factory, boundary) -> None:
@@ -173,3 +173,62 @@ def test_concentrated_moments_keep_mixed_stochastic_parameters_coupled() -> None
         assert result.coupled_variable_group is shape.coupled_variable_group
         expected = [getattr(d.Weibull(value, 3, 7), method)() for value in (2, 1e6, 4)]
         np.testing.assert_allclose(asnumpy(result.values), expected, rtol=2e-13)
+
+
+@pytest.mark.parametrize(
+    ("distribution", "reference"),
+    [
+        (d.Burr(1e6, 2, 1, 0), [0.99999900000164493, 2.2898615539807067e-12, -0.57717719412412502, 4.3326582040121161]),
+        (
+            d.InverseBurr(1e6, 2, 1, 0),
+            [1.0000010000016449, 2.2898747134532416e-12, 0.57719081108847666, 4.3326928184103203],
+        ),
+        (
+            d.Paralogistic(1e6, 1, 0),
+            [0.99998560737867437, 1.6448853132949630e-12, -1.1395400936612075, 5.3999681644356204],
+        ),
+        (
+            d.InverseParalogistic(1e6, 1, 0),
+            [1.0000143928301211, 1.6449848219195875e-12, 1.1395520268875449, 5.4000259997718376],
+        ),
+        (
+            d.LogLogistic(1e6, 1, 0),
+            [1.0000000000016449, 3.2898681337202640e-12, 8.7062369483845311e-6, 4.2000000001867893],
+        ),
+    ],
+)
+def test_concentrated_burr_family_moments(distribution, reference) -> None:
+    """Compare narrow Burr specializations to 100-digit direct Beta moments."""
+    # Form raw moments B(p+r/a,q-r/a)/B(p,q) and centralize at 100 digits.
+    # This reference does not use the production log-moment expansion.
+    actual = [getattr(distribution, method)() for method in ("mean", "variance", "skewness", "kurtosis")]
+    np.testing.assert_allclose(actual, reference, rtol=2e-12, atol=0)
+    assert distribution.sd() == pytest.approx(math.sqrt(reference[1]), rel=2e-12)
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda x: d.Burr(x, 2, 1, 0),
+        lambda x: d.InverseBurr(x, 2, 1, 0),
+        lambda x: d.Paralogistic(x, 1, 0),
+        lambda x: d.InverseParalogistic(x, 1, 0),
+        lambda x: d.LogLogistic(x, 1, 0),
+    ],
+)
+def test_burr_moment_switch_is_continuous(factory) -> None:
+    """The series preserves the regular-formula boundary in each specialization."""
+    below = factory(np.nextafter(32.0, 0))
+    above = factory(np.nextafter(32.0, np.inf))
+    for method in ("mean", "variance", "skewness", "kurtosis"):
+        assert getattr(below, method)() == pytest.approx(getattr(above, method)(), rel=1e-6)
+
+
+def test_burr_moments_keep_regular_and_concentrated_scenarios_aligned() -> None:
+    """Keep a mixed parameter vector on its original stochastic coupling group."""
+    power = StochasticScalar([5.0, 1e6, 7.0])
+    distribution = d.Burr(power, 2, 3, 4)
+    variance = distribution.variance()
+    assert variance.coupled_variable_group is power.coupled_variable_group
+    expected = [stats.burr12.var(5, 2, scale=3), 9 * 2.2898615539807067e-12, stats.burr12.var(7, 2, scale=3)]
+    np.testing.assert_allclose(asnumpy(variance.values), expected, rtol=2e-12, atol=0)

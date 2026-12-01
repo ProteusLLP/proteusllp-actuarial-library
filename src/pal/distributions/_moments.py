@@ -87,7 +87,7 @@ def _series_moment(coefficients: t.Iterable[t.Any], kind: str, scale: t.Any = 1.
         Accumulate forward differences analytically, before rounding the log
         moments. Polynomial identities in expm1 retain the terms of orders
         three and four when the relative variance is very small.
-        Callers use 24 terms with scaled moment order at most 0.04, so the
+        Callers use 24 terms with scaled moment order at most 0.125, so the
         convergent-series truncation is smaller than floating-point error.
     """
     first = a = b = c = 0.0
@@ -114,6 +114,39 @@ def _series_moment(coefficients: t.Iterable[t.Any], kind: str, scale: t.Any = 1.
         + variance**2 * (3 + 16 * variance + 15 * variance**2 + 6 * variance**3 + variance**4)
     )
     return fourth / variance**2
+
+
+def _beta_prime_moment(
+    power: t.Any, lower: t.Any, upper: t.Any, kind: str, scale: t.Any = 1.0, loc: t.Any = 0.0
+) -> t.Any:
+    """Evaluate a power-transformed beta-prime law, including narrow limits.
+
+    Args:
+        power: Positive power relating the loss to a beta-prime variable.
+        lower: First beta-prime shape.
+        upper: Second beta-prime shape, determining moment existence.
+        kind: Requested moment code.
+        scale: Multiplicative scale.
+        loc: Additive location.
+    """
+    value = _positive_moment(
+        lambda r: special.betaln(lower + r / power, upper - r / power) - special.betaln(lower, upper),
+        kind,
+        scale,
+        loc,
+        tail=power * upper,
+    )
+    narrow = (np.minimum(lower, upper) >= 1e-4) & (power * np.minimum(lower, upper) >= 32)
+    if np.any(narrow):
+        aa, pp, qq = [np.where(narrow, parameter, 100.0) for parameter in (power, lower, upper)]
+        coefficients = (
+            (special.polygamma(n - 1, pp) + (-1) ** n * special.polygamma(n - 1, qq))
+            * (1 / aa) ** n
+            / float(math.factorial(n))
+            for n in range(1, 25)
+        )
+        value = np.where(narrow, _series_moment(coefficients, kind, scale, loc), value)
+    return value
 
 
 def _scipy_moment(
@@ -343,40 +376,12 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
         if isinstance(distribution, LogLogistic):
             shape = 1.0
         inverse = isinstance(distribution, (InverseBurr, InverseParalogistic))
-        tail = power if inverse else power * shape
-
-        def log_burr(order: int) -> t.Any:
-            """Return the standardized Burr-family log raw moment.
-
-            Args:
-                order: Raw moment order.
-            """
-            r = order / power
-            if inverse:
-                return special.betaln(shape + r, 1 - r) + np.log(shape)
-            return special.betaln(1 + r, shape - r) + np.log(shape)
-
-        value = _positive_moment(log_burr, kind, p["scale"], p["loc"], tail)
+        lower, upper = (shape, 1.0) if inverse else (1.0, shape)
+        value = _beta_prime_moment(power, lower, upper, kind, p["scale"], p["loc"])
         return np.where((power > 0) & (shape > 0) & (p["scale"] > 0), value, np.nan)
     if isinstance(distribution, GeneralizedBetaPrime):
         a, b, lower, upper = (p[key] for key in ("a", "b", "p", "q"))
-        value = _positive_moment(
-            lambda r: special.betaln(lower + r / a, upper - r / a) - special.betaln(lower, upper),
-            kind,
-            b,
-            tail=a * upper,
-        )
-        narrow = (np.minimum(lower, upper) >= 1e-4) & (a * np.minimum(lower, upper) >= 100)
-        if np.any(narrow):
-            aa, pp, qq = [np.where(narrow, parameter, 100.0) for parameter in (a, lower, upper)]
-            coefficients = (
-                (special.polygamma(n - 1, pp) + (-1) ** n * special.polygamma(n - 1, qq))
-                * (1 / aa) ** n
-                / float(math.factorial(n))
-                for n in range(1, 25)
-            )
-            value = np.where(narrow, _series_moment(coefficients, kind, b), value)
-        return value
+        return _beta_prime_moment(a, lower, upper, kind, b)
     if isinstance(distribution, LogGamma):
         alpha, beta = p["alpha"], p["beta"]
         value = _positive_moment(lambda r: -alpha * np.log1p(-r * beta), kind, tail=1 / beta)
