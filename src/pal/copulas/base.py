@@ -5,14 +5,17 @@ from __future__ import annotations
 import typing as t
 from abc import ABC, abstractmethod
 
+import numpy
 import numpy.typing as npt
 
 from .. import ProteusVariable, StochasticScalar
+from .._maths import scalar_or_array
 from .._maths import xp as np
 from ..config import config
 from ..couplings import couple_stochastic_results
 from ..qmc import RandomizedQMCGenerator  # noqa: F401  (forward reference in RandomGenerator)
 from ..types import RandomGenerator
+from ._measures import Measure, PairSpec, pair_measure, pair_parameter
 from ._rng import _backend_rng
 
 
@@ -120,6 +123,241 @@ class Copula(ABC):
         unnormalised = self._generate_unnormalised(n_sims, _backend_rng(rng))
         uniform_samples = self._transform_to_uniform(unnormalised)
         return self._create_result_from_uniform(uniform_samples)
+
+    def cdf(self, u: npt.ArrayLike) -> t.Any:
+        r"""Evaluate the copula, :math:`C(u_1, \ldots, u_d) = P(U_1 \le u_1, \ldots, U_d \le u_d)`.
+
+        The result is the joint probability that every uniform margin is at or
+        below its argument. It is evaluated at each point in turn, so a whole
+        array of points can be evaluated at once. Joint probabilities of
+        stochastic variables follow by passing their marginal probabilities,
+        for example ``copula.cdf([F1.cdf(x1), F2.cdf(x2)])``.
+
+        Most closed-form CDFs are accurate to about :math:`10^{-12}`.
+        The Galambos CDF uses one-dimensional quadrature. For more than two
+        dimensions, Gaussian, Student's t, Hüsler-Reiss and extremal-t use
+        SciPy's multivariate integration on the CPU. Its accuracy and cost
+        depend on dimension, parameters and the evaluation point.
+
+        Args:
+            u: Points in the unit hypercube. The last axis has one entry per
+                dimension of the copula and the leading axes index the points.
+
+        Returns:
+            The copula at each point, with the shape of ``u`` without its last axis.
+
+        Raises:
+            ValueError: If a point has the wrong number of coordinates or lies
+                outside the unit hypercube.
+            NotImplementedError: If this copula has no CDF available.
+        """
+        points = np.asarray(u, dtype=float)
+        if points.ndim == 0:
+            raise ValueError("u must have one coordinate per dimension of the copula")
+        width = points.shape[-1]
+        dimension = getattr(self, "dimension", None)
+        if dimension is not None and width != dimension:
+            raise ValueError(f"{type(self).__name__} has dimension {dimension} but u has {width} coordinates")
+        if not bool(np.all((points >= 0) & (points <= 1))):
+            raise ValueError("u must lie in the unit hypercube [0, 1]^d")
+        flat = points.reshape(-1, width)
+        # Formulas are evaluated on the open interval, where logarithms are
+        # finite. The copula is exactly zero when any coordinate is zero.
+        interior = np.clip(flat, np.finfo(float).tiny, 1.0 - np.finfo(float).eps / 2)
+        values = np.where(np.any(flat <= 0, axis=1), 0.0, self._cdf(interior))
+        return scalar_or_array(values.reshape(points.shape[:-1]))
+
+    def _cdf(self, points: t.Any) -> t.Any:
+        """Evaluate the copula at points in the open unit hypercube.
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not provide a CDF")
+
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of the copula for variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not provide pairwise dependence measures")
+
+    def _pair_measure(self, measure: Measure, i: int, j: int) -> float:
+        """Evaluate a dependence measure of one pair of variables.
+
+        Args:
+            measure: The measure to evaluate.
+            i: Index of the first variable.
+            j: Index of the second variable.
+        """
+        dimension = getattr(self, "dimension", None)
+        for index in (i, j):
+            if index < 0 or (dimension is not None and index >= dimension):
+                raise ValueError(f"Variable index {index} is outside the copula's dimension")
+        if i == j:
+            raise ValueError("i and j must be different variables")
+        return pair_measure(measure, self._pair_spec(i, j))
+
+    def _pair_measure_matrix(self, measure: Measure) -> npt.NDArray[numpy.float64]:
+        """Evaluate a dependence measure for every pair of variables.
+
+        Args:
+            measure: The measure to evaluate.
+        """
+        dimension = getattr(self, "dimension", None)
+        if dimension is None:
+            raise ValueError(
+                f"The dimension of this {type(self).__name__} is not set; pass dimension= when creating it"
+            )
+        result = numpy.eye(dimension)
+        # Exchangeable copulas have one value for every pair.
+        cache: dict[PairSpec, float] = {}
+        for i in range(dimension):
+            for j in range(i):
+                spec = self._pair_spec(i, j)
+                if spec not in cache:
+                    cache[spec] = pair_measure(measure, spec)
+                result[i, j] = result[j, i] = cache[spec]
+        return result
+
+    def kendall_tau(self, i: int = 0, j: int = 1) -> float:
+        r"""Kendall's rank correlation :math:`\tau` between two of the copula's variables.
+
+        Kendall's tau is the probability of concordance minus the probability
+        of discordance of two independent draws. It depends only on the
+        copula, and it is the usual basis for choosing copula parameters from
+        data (see the ``from_kendall_tau`` constructors).
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+
+        Returns:
+            Kendall's tau, in :math:`[-1, 1]`.
+
+        Raises:
+            NotImplementedError: If the copula does not provide dependence measures.
+        """
+        return self._pair_measure("kendall_tau", i, j)
+
+    def spearman_rho(self, i: int = 0, j: int = 1) -> float:
+        r"""Spearman's rank correlation :math:`\rho_S` between two of the copula's variables.
+
+        Spearman's rho is the linear correlation of the uniform margins,
+        :math:`12 \int\!\!\int C(u, v)\,du\,dv - 3`. It has no closed form for
+        most families, so it is evaluated by numerical integration.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+
+        Returns:
+            Spearman's rho, in :math:`[-1, 1]`.
+
+        Raises:
+            NotImplementedError: If the copula does not provide dependence measures.
+        """
+        return self._pair_measure("spearman_rho", i, j)
+
+    def blomqvist_beta(self, i: int = 0, j: int = 1) -> float:
+        r"""Blomqvist's medial correlation :math:`\beta` between two of the copula's variables.
+
+        Blomqvist's beta is :math:`4\,C(\tfrac12, \tfrac12) - 1`, the
+        correlation of the indicators that each variable is above its median.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+
+        Returns:
+            Blomqvist's beta, in :math:`[-1, 1]`.
+
+        Raises:
+            NotImplementedError: If the copula does not provide dependence measures.
+        """
+        return self._pair_measure("blomqvist_beta", i, j)
+
+    def lower_tail_dependence(self, i: int = 0, j: int = 1) -> float:
+        r"""Lower tail dependence coefficient :math:`\lambda_L` between two variables.
+
+        :math:`\lambda_L = \lim_{q \to 0} P(U_j \le q \mid U_i \le q)`, the
+        probability of one variable being extremely low given that the other
+        is. Copulas without lower tail dependence return zero, however strong
+        their dependence in the body of the distribution.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+
+        Returns:
+            The lower tail dependence coefficient, in :math:`[0, 1]`.
+
+        Raises:
+            NotImplementedError: If the copula does not provide dependence measures.
+        """
+        return self._pair_measure("lower_tail_dependence", i, j)
+
+    def upper_tail_dependence(self, i: int = 0, j: int = 1) -> float:
+        r"""Upper tail dependence coefficient :math:`\lambda_U` between two variables.
+
+        :math:`\lambda_U = \lim_{q \to 1} P(U_j > q \mid U_i > q)`, the
+        probability of one variable being extremely high given that the other
+        is. Copulas without upper tail dependence return zero, however strong
+        their dependence in the body of the distribution.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+
+        Returns:
+            The upper tail dependence coefficient, in :math:`[0, 1]`.
+
+        Raises:
+            NotImplementedError: If the copula does not provide dependence measures.
+        """
+        return self._pair_measure("upper_tail_dependence", i, j)
+
+    def kendall_tau_matrix(self) -> npt.NDArray[numpy.float64]:
+        """Kendall's tau between every pair of the copula's variables.
+
+        Returns:
+            Symmetric matrix with ones on the diagonal.
+        """
+        return self._pair_measure_matrix("kendall_tau")
+
+    def spearman_rho_matrix(self) -> npt.NDArray[numpy.float64]:
+        """Spearman's rho between every pair of the copula's variables.
+
+        Returns:
+            Symmetric matrix with ones on the diagonal.
+        """
+        return self._pair_measure_matrix("spearman_rho")
+
+    def blomqvist_beta_matrix(self) -> npt.NDArray[numpy.float64]:
+        """Blomqvist's beta between every pair of the copula's variables.
+
+        Returns:
+            Symmetric matrix with ones on the diagonal.
+        """
+        return self._pair_measure_matrix("blomqvist_beta")
+
+    def lower_tail_dependence_matrix(self) -> npt.NDArray[numpy.float64]:
+        """Lower tail dependence coefficient between every pair of the copula's variables.
+
+        Returns:
+            Symmetric matrix with ones on the diagonal.
+        """
+        return self._pair_measure_matrix("lower_tail_dependence")
+
+    def upper_tail_dependence_matrix(self) -> npt.NDArray[numpy.float64]:
+        """Upper tail dependence coefficient between every pair of the copula's variables.
+
+        Returns:
+            Symmetric matrix with ones on the diagonal.
+        """
+        return self._pair_measure_matrix("upper_tail_dependence")
 
     def apply(self, variables: ProteusVariable[StochasticScalar] | list[StochasticScalar]) -> None:
         """Apply the copula's correlation structure to existing variables.
@@ -239,3 +477,114 @@ def apply_copula(
     first_group = variables_list[0].coupled_variable_group
     for var in variables_list[1:]:
         first_group.merge(var.coupled_variable_group)
+
+
+_FamilyT = t.TypeVar("_FamilyT", bound="_SingleParameterCopula")
+
+
+class _SingleParameterCopula(Copula):
+    """Base class of copulas whose dependence is set by one parameter.
+
+    Every pair of variables in such a copula has the same dependence, so a
+    single rank correlation or tail dependence coefficient determines the
+    copula. The ``from_*`` constructors find the parameter that produces a
+    given value of a dependence measure.
+    """
+
+    _pair_family: t.ClassVar[str]
+    _tail: t.ClassVar[t.Literal["lower", "upper"] | None] = None
+
+    @classmethod
+    @abstractmethod
+    def _from_pair_parameter(cls: type[_FamilyT], parameter: float, dimension: int | None) -> _FamilyT:
+        """Create the copula from its parameter.
+
+        Args:
+            parameter: Value of the copula's dependence parameter.
+            dimension: Number of variables, where the copula has one.
+        """
+
+    @classmethod
+    def _from_measure(cls: type[_FamilyT], measure: Measure, value: float, dimension: int | None) -> _FamilyT:
+        """Create the copula with a given value of a dependence measure.
+
+        Args:
+            measure: The dependence measure that is specified.
+            value: Required value of the measure.
+            dimension: Number of variables, where the copula has one.
+        """
+        return cls._from_pair_parameter(pair_parameter(measure, value, cls._pair_family), dimension)
+
+    @classmethod
+    def from_kendall_tau(cls: type[_FamilyT], tau: float, dimension: int | None = None) -> _FamilyT:
+        r"""Create the copula in which every pair has the given Kendall's :math:`\tau`.
+
+        Args:
+            tau: Kendall's tau of every pair of variables.
+            dimension: Number of variables.
+
+        Returns:
+            The copula with that rank correlation.
+
+        Raises:
+            ValueError: If the family cannot attain the value, for example a
+                negative tau for a family with positive dependence only.
+        """
+        return cls._from_measure("kendall_tau", tau, dimension)
+
+    @classmethod
+    def from_spearman_rho(cls: type[_FamilyT], rho: float, dimension: int | None = None) -> _FamilyT:
+        r"""Create the copula in which every pair has the given Spearman's :math:`\rho_S`.
+
+        Args:
+            rho: Spearman's rho of every pair of variables.
+            dimension: Number of variables.
+
+        Returns:
+            The copula with that rank correlation.
+
+        Raises:
+            ValueError: If the family cannot attain the value.
+        """
+        return cls._from_measure("spearman_rho", rho, dimension)
+
+    @classmethod
+    def from_blomqvist_beta(cls: type[_FamilyT], beta: float, dimension: int | None = None) -> _FamilyT:
+        r"""Create the copula in which every pair has the given Blomqvist's :math:`\beta`.
+
+        Args:
+            beta: Blomqvist's beta of every pair of variables.
+            dimension: Number of variables.
+
+        Returns:
+            The copula with that medial correlation.
+
+        Raises:
+            ValueError: If the family cannot attain the value.
+        """
+        return cls._from_measure("blomqvist_beta", beta, dimension)
+
+    @classmethod
+    def from_tail_dependence(cls: type[_FamilyT], coefficient: float, dimension: int | None = None) -> _FamilyT:
+        """Create the copula in which every pair has the given tail dependence coefficient.
+
+        The coefficient is the lower tail dependence for a copula with lower
+        tail dependence, and the upper tail dependence for a copula with upper
+        tail dependence.
+
+        Args:
+            coefficient: Tail dependence coefficient of every pair of variables.
+            dimension: Number of variables.
+
+        Returns:
+            The copula with that tail dependence.
+
+        Raises:
+            NotImplementedError: If the family has no tail dependence.
+            ValueError: If the family cannot attain the value.
+        """
+        if cls._tail is None:
+            raise NotImplementedError(f"{cls.__name__} has no tail dependence to specify")
+        return cls._from_measure(
+            "lower_tail_dependence" if cls._tail == "lower" else "upper_tail_dependence", coefficient, dimension
+        )
