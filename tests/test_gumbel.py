@@ -76,11 +76,18 @@ def test_gumbel_truncated_censored_fit() -> None:
     censored = sample >= 12
     observed = np.minimum(sample, 12)
     weights = np.where(censored, 2.0, 1.0)
-    result = fit_distribution(d.Gumbel, observed, threshold=threshold, censored=censored, weights=weights,
-                              initial_parameters={"scale": 2.0, "loc": 8.0})
+    result = fit_distribution(
+        d.Gumbel,
+        observed,
+        threshold=threshold,
+        censored=censored,
+        weights=weights,
+        initial_parameters={"scale": 2.0, "loc": 8.0},
+    )
     fitted = stats.gumbel_r(**result.parameters)
-    expected = np.dot(weights, np.where(censored, fitted.logsf(observed), fitted.logpdf(observed))
-                      - fitted.logsf(threshold))
+    expected = np.dot(
+        weights, np.where(censored, fitted.logsf(observed), fitted.logpdf(observed)) - fitted.logsf(threshold)
+    )
     assert result.converged
     assert result.n_parameters == 2
     assert result.log_likelihood == pytest.approx(expected)
