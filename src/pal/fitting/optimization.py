@@ -127,7 +127,7 @@ def _boundary_warnings(parameters: dict[str, float], observations: np.ndarray, t
     """
     scale = max(float(np.median(np.abs(observations))), abs(threshold), np.finfo(float).tiny)
     messages = []
-    positive_shapes = {"alpha", "beta", "shape", "power", "p", "q", "a", "nu", "sigma"}
+    positive_shapes = {"alpha", "beta", "shape", "power", "p", "q", "a", "nu", "sigma", "tau"}
     scales = {"scale", "theta", "b", "lambda_"}
     for name, value in parameters.items():
         if not np.isfinite(value):

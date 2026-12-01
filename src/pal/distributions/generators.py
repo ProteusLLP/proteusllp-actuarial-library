@@ -22,8 +22,10 @@ from .gamma_family import (
     InverseExponential,
     InverseGamma,
     InverseGaussian,
+    InverseTransformedGamma,
     LogGamma,
     NonCentralChiSquared,
+    TransformedGamma,
 )
 from .location_scale import Logistic, LogNormal, Normal, StudentsT
 
@@ -42,6 +44,7 @@ AVAILABLE_CONTINUOUS_DISTRIBUTIONS: dict[str, t.Any] = {
     "generalizedbetaprime": GeneralizedBetaPrime,
     "exponential": Exponential,
     "gamma": Gamma,
+    "transformedgamma": TransformedGamma,
     "gev": GEV,
     "gpd": GPD,
     "generalizedinversegaussian": GeneralizedInverseGaussian,
@@ -60,6 +63,7 @@ AVAILABLE_CONTINUOUS_DISTRIBUTIONS: dict[str, t.Any] = {
     "inverseburr": InverseBurr,
     "inverseexponential": InverseExponential,
     "inversegamma": InverseGamma,
+    "inversetransformedgamma": InverseTransformedGamma,
     "inverseparalogistic": InverseParalogistic,
     "inverseweibull": InverseWeibull,
     "weibull": Weibull,

@@ -18,7 +18,7 @@ from .._fitting_initial import (
 )
 from .._gig import _gig_log_probabilities
 from .families import _frozen_distribution
-from .likelihood import _gamma_logsf, _log_likelihood
+from .likelihood import _gamma_logsf, _log_likelihood, _transformed_gamma_loglik
 from .optimization import _boundary_warnings, _minimize
 from .results import _T, FitResult, OptimizerMethod, _FitMethod
 
@@ -58,6 +58,8 @@ def _fit_other(
         names = ("shape", "scale", "loc")
     elif family in (_distributions.Exponential, _distributions.InverseExponential):
         names = ("scale",)
+    elif family in (_distributions.TransformedGamma, _distributions.InverseTransformedGamma):
+        names = ("alpha", "theta", "tau")
     elif family is _distributions.LogGamma:
         names = ("alpha", "beta")
     elif family is _distributions.Weibull:
@@ -92,6 +94,17 @@ def _fit_other(
         alternative = np.array([0.0, np.log(spread), 0.0])
     elif family in (_distributions.Exponential, _distributions.InverseExponential):
         initial = [np.log(max(mean, 1e-10))]
+    elif family is _distributions.InverseTransformedGamma:
+        # Fit the Gamma subfamily to reciprocal losses in dimensionless units.
+        reciprocals = scale / x
+        reciprocal_mean = float(np.average(reciprocals, weights=weights))
+        reciprocal_var = float(np.average((reciprocals - reciprocal_mean) ** 2, weights=weights))
+        alpha = float(np.clip(reciprocal_mean**2 / max(reciprocal_var, np.finfo(float).tiny), 0.05, 1e4))
+        initial = [np.log(alpha), np.log(scale) + np.log(alpha) - np.log(reciprocal_mean), 0.0]
+    elif family is _distributions.TransformedGamma:
+        # Start from the Gamma subfamily using moment estimates.
+        alpha = float(np.clip(mean**2 / max(variance, np.finfo(float).tiny), 0.05, 1e4))
+        initial = [np.log(alpha), np.log(mean / alpha), 0.0]
     elif family is _distributions.LogGamma:
         if np.any(x < 1.0):
             raise ValueError("log-gamma observations must be at least one")
@@ -152,6 +165,10 @@ def _fit_other(
         Args:
             pars: Distribution parameter values in the family's natural coordinates.
         """
+        if family in (_distributions.TransformedGamma, _distributions.InverseTransformedGamma):
+            return _transformed_gamma_loglik(
+                pars, x, censored, weights, threshold, inverse=family is _distributions.InverseTransformedGamma
+            )
         if family is _distributions.LogGamma:
             log_x = np.log(x)
             alpha, beta = pars["alpha"], pars["beta"]

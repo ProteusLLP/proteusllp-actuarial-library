@@ -14,7 +14,7 @@ from scipy import stats
 
 from .fitting.families import _frozen_distribution, _other_families, _supported_families
 from .fitting.gb2 import _gb2_terms
-from .fitting.likelihood import _gamma_logsf, _log_likelihood
+from .fitting.likelihood import _gamma_logsf, _log_likelihood, _transformed_gamma_loglik
 from .fitting_remaining._common import _continuous_families, _discrete_families
 
 
@@ -157,6 +157,8 @@ def _loglik(
             terms = np.where(c, survival, density) - truncation
             value = float(np.dot(w, terms))
             return value if np.isfinite(value) else -np.inf
+        if family in (d.TransformedGamma, d.InverseTransformedGamma):
+            return _transformed_gamma_loglik(params, x, c, w, threshold, inverse=family is d.InverseTransformedGamma)
         if family is d.LogGamma:
             alpha, beta = params["alpha"], params["beta"]
             lx = np.log(x)
