@@ -65,6 +65,7 @@ dev = [
     "jupyter>=1.0",
     "jupyterlab>=4.0",
     "ruff>=0.8.0",
+    "pydoclint==0.12.0",
     "bandit>=1.7.0",
     "vulture>=2.11",
     "pyright>=1.1.350",
@@ -114,6 +115,54 @@ convention = "google"
 "examples/*" = ["D"]       # Skip docstrings in examples
 "src/pal/examples/*" = ["D", "S101"]  # Runnable examples use assertions for quick validation
 "src/pal/__init__.py" = ["F403"] # Allow star imports in package init
+
+
+# Keep signature annotations as the single source of type information.
+# The PAL AST checker separately covers class and instance attributes.
+[tool.pydoclint]
+style = "google"
+check-class-attributes = false
+check-arg-order = true
+skip-checking-short-docstrings = false
+skip-checking-private-functions = false
+arg-type-hints-in-signature = true
+arg-type-hints-in-docstring = false
+check-return-types = false
+check-yield-types = false
+allow-init-docstring = true
+ignore-underscore-only-args = false
+exclude = '\.git|\.tox|src/pal/examples/|src/pal/_version\.py
+exclude_dirs = ["tests"]
+skips = ["B101"]  # Skip assert_used test - asserts are normal in tests
+
+[tool.vulture]
+paths = ["src/pal"]
+min_confidence = 80
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+packages = [
+    "pal",
+    "pal._mean_excess",
+    "pal.copulas",
+    "pal.distributions",
+    "pal.examples",
+    "pal.fitting",
+    "pal.fitting_remaining",
+    "pal.multivariate_distributions",
+    "pal.variables",
+]
+include-package-data = true
+
+[tool.setuptools.package-data]
+pal = ["py.typed", "data/*/*.csv"]
+"pal.examples" = ["data/*.csv"]
+
+[tool.setuptools_scm]
+# Automatic versioning from git tags
+# Version will be determined from git tags (e.g., v0.2.8 → 0.2.8)
+version_file = "src/pal/_version.py"
+fallback_version = "0.0.0+unknown"
 
 
 [tool.bandit]

@@ -4,7 +4,8 @@
 .PHONY: help
 help:
 	@echo "Available targets:"
-	@echo "  lint           - Run ruff linting"
+	@echo "  lint           - Run Ruff and both docstring checks"
+	@echo "  docstrings     - Run PAL and pydoclint documentation checks"
 	@echo "  lint-fix       - Auto-fix lint issues with ruff"
 	@echo "  format         - Run ruff formatting"
 	@echo "  format-check   - Check ruff formatting without making changes"
@@ -55,9 +56,14 @@ deadcode:
 static-analysis: lint format-check typecheck security deadcode
 	@echo "All static analysis checks completed"
 
-.PHONY: docstrings
-docstrings:
+.PHONY: docstrings docstrings-pal docstrings-standard
+docstrings: docstrings-pal docstrings-standard
+
+docstrings-pal:
 	python scripts/check_docstrings.py
+
+docstrings-standard:
+	pydoclint src/pal
 
 # Test targets
 .PHONY: test
