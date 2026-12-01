@@ -84,11 +84,12 @@ def test_mbbefd_and_small_hypergeometric() -> None:
 
     distribution = d.MBBEFD(5, 1)
     mean = distribution.mean()
-    raw = [quad(lambda x: (x - mean)**k * 4 / (1 + 4 * x)**2, 0, 1)[0] + (1 - mean)**k / 5
-           for k in (2, 3, 4)]
+    raw = [
+        quad(lambda x, k=k: (x - mean) ** k * 4 / (1 + 4 * x) ** 2, 0, 1)[0] + (1 - mean) ** k / 5 for k in (2, 3, 4)
+    ]
     assert distribution.variance() == pytest.approx(raw[0])
-    assert distribution.skewness() == pytest.approx(raw[1] / raw[0]**1.5)
-    assert distribution.kurtosis() == pytest.approx(raw[2] / raw[0]**2)
+    assert distribution.skewness() == pytest.approx(raw[1] / raw[0] ** 1.5)
+    assert distribution.kurtosis() == pytest.approx(raw[2] / raw[0] ** 2)
     assert d.HyperGeometric(1, 2, 1).kurtosis() == pytest.approx(d.Bernoulli(1 / 3).kurtosis())
 
 
@@ -124,3 +125,51 @@ def test_stochastic_parameters_and_generator() -> None:
     assert d.ContinuousDistributionGenerator("gamma", [2, 3]).variance() == 18
     with pytest.raises(TypeError, match="numeric"):
         d.Categorical(["a", "b"]).mean()
+
+
+@pytest.mark.parametrize(
+    ("distribution", "reference"),
+    [
+        (d.Weibull(1e6, 1), [0.99999942278532415, 1.6449297637827162e-12, -1.1395411328045157, 5.3999710824642746]),
+        (d.InverseWeibull(1e6, 1), [1.000000577216654, 1.6449383699371734e-12, 1.1395530660293411, 5.4000289178409575]),
+        (d.LogGamma(2, 1e-8), [1.0000000200000003, 2.0000001200000045e-16, 1.414213626012707, 6.0000003600000195]),
+        (
+            d.GeneralizedBetaPrime(1, 1, 1e8, 1e8),
+            [1.0000000100000001, 2.0000000700000018e-8, 0.00042426407684365673, 3.0000003300000155],
+        ),
+    ],
+)
+def test_concentrated_positive_moments(distribution, reference) -> None:
+    """Compare central moments to 90-digit independent Gamma/Beta evaluations."""
+    # References use direct arbitrary-precision raw Gamma/Beta moments and
+    # centralize at 90 digits, independently of the production power series.
+    actual = [getattr(distribution, method)() for method in ("mean", "variance", "skewness", "kurtosis")]
+    np.testing.assert_allclose(actual, reference, rtol=2e-13, atol=0)
+
+
+@pytest.mark.parametrize(
+    ("factory", "boundary"),
+    [
+        (lambda x: d.Weibull(x, 1), 100.0),
+        (lambda x: d.InverseWeibull(x, 1), 100.0),
+        (lambda x: d.LogGamma(2, x), 0.01),
+        (lambda x: d.GeneralizedBetaPrime(1, 1, x, x), 100.0),
+    ],
+)
+def test_concentrated_moment_switch_is_continuous(factory, boundary) -> None:
+    """The accurate series joins the regular formulas within their rounding error."""
+    below = factory(np.nextafter(boundary, 0))
+    above = factory(np.nextafter(boundary, np.inf))
+    for method in ("mean", "variance", "skewness", "kurtosis"):
+        assert getattr(below, method)() == pytest.approx(getattr(above, method)(), rel=1e-6)
+
+
+def test_concentrated_moments_keep_mixed_stochastic_parameters_coupled() -> None:
+    """Regular and narrow parameter values remain aligned in the same result."""
+    shape = StochasticScalar([2.0, 1e6, 4.0])
+    distribution = d.Weibull(shape, 3, 7)
+    for method in ("mean", "variance", "skewness", "kurtosis"):
+        result = getattr(distribution, method)()
+        assert result.coupled_variable_group is shape.coupled_variable_group
+        expected = [getattr(d.Weibull(value, 3, 7), method)() for value in (2, 1e6, 4)]
+        np.testing.assert_allclose(asnumpy(result.values), expected, rtol=2e-13)

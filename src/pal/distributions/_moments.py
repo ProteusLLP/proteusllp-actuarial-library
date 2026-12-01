@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import typing as t
 
 import numpy as np
@@ -71,6 +72,48 @@ def _positive_moment(
     fourth = np.expm1(log_moment(4) - 4 * first)
     result = (fourth - 4 * third + 6 * relative_var) / relative_var**2
     return np.where((tail > 4) & (relative_var > 0), result, np.nan)
+
+
+def _series_moment(coefficients: t.Iterable[t.Any], kind: str, scale: t.Any = 1.0, loc: t.Any = 0.0) -> t.Any:
+    """Form central moments from a convergent log raw-moment power series.
+
+    Args:
+        coefficients: Coefficients of r**n, starting at n=1, in log E[X**r].
+        kind: Requested moment code.
+        scale: Multiplicative scale.
+        loc: Additive location.
+
+    Notes:
+        Accumulate forward differences analytically, before rounding the log
+        moments. Polynomial identities in expm1 retain the terms of orders
+        three and four when the relative variance is very small.
+        Callers use 24 terms with scaled moment order at most 0.04, so the
+        convergent-series truncation is smaller than floating-point error.
+    """
+    first = a = b = c = 0.0
+    for n, coefficient in enumerate(coefficients, start=1):
+        first = first + coefficient
+        if n >= 2:
+            a = a + coefficient * (2**n - 2)
+        if n >= 3:
+            b = b + coefficient * (3**n - 3 * 2**n + 3)
+        if n >= 4:
+            c = c + coefficient * (4**n - 4 * 3**n + 6 * 2**n - 4)
+    if kind == "m":
+        return loc + scale * np.exp(first)
+    variance = np.expm1(a)
+    if kind == "v":
+        return (scale * np.exp(first)) ** 2 * variance
+    eb = np.expm1(b)
+    if kind == "s":
+        third = np.exp(3 * a) * eb + variance**2 * (np.exp(a) + 2)
+        return third / variance**1.5
+    fourth = (
+        np.exp(6 * a) * (np.exp(4 * b) * np.expm1(c) + eb**2 * (6 + 4 * eb + eb**2))
+        + 4 * eb * np.exp(3 * a) * np.expm1(3 * a)
+        + variance**2 * (3 + 16 * variance + 15 * variance**2 + 6 * variance**3 + variance**4)
+    )
+    return fourth / variance**2
 
 
 def _scipy_moment(
@@ -202,20 +245,14 @@ def _mixture_moment(distribution: t.Any, kind: str) -> t.Any:
     variance = sum(w * (v + delta**2) for (w, _), v, delta in zip(active, variances, offsets, strict=True))
     if kind == "v":
         return np.where(np.isfinite(mean), variance, np.nan)
-    third = [
-        np.where(v == 0, 0.0, _host(d.skewness()) * v**1.5)
-        for (_, d), v in zip(active, variances, strict=True)
-    ]
+    third = [np.where(v == 0, 0.0, _host(d.skewness()) * v**1.5) for (_, d), v in zip(active, variances, strict=True)]
     if kind == "s":
         central = sum(
             w * (m3 + 3 * delta * v + delta**3)
             for (w, _), m3, delta, v in zip(active, third, offsets, variances, strict=True)
         )
         return np.where(np.isfinite(variance) & (variance > 0), central / variance**1.5, np.nan)
-    fourth = [
-        np.where(v == 0, 0.0, _host(d.kurtosis()) * v**2)
-        for (_, d), v in zip(active, variances, strict=True)
-    ]
+    fourth = [np.where(v == 0, 0.0, _host(d.kurtosis()) * v**2) for (_, d), v in zip(active, variances, strict=True)]
     central = sum(
         w * (m4 + 4 * delta * m3 + 6 * delta**2 * v + delta**4)
         for (w, _), m4, m3, delta, v in zip(active, fourth, third, offsets, variances, strict=True)
@@ -242,13 +279,13 @@ def _hypergeometric_moment(p: dict[str, t.Any], kind: str) -> t.Any:
         mean = np.sum(support * weights)
         if kind == "m":
             return mean
-        variance = np.sum(weights * (support - mean)**2)
+        variance = np.sum(weights * (support - mean) ** 2)
         if kind == "v":
             return variance
         if variance <= 0:
             return np.nan
         order = 3 if kind == "s" else 4
-        return np.sum(weights * (support - mean)**order) / variance**(order / 2)
+        return np.sum(weights * (support - mean) ** order) / variance ** (order / 2)
     return _scipy_moment(stats.hypergeom(population, good, draws), kind)
 
 
@@ -262,13 +299,25 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
     from ..model_averaging import WeightedDistribution
     from .bounded import MBBEFD, Beta, Uniform
     from .burr_family import (
-        Burr, GeneralizedBetaPrime, InverseBurr, InverseParalogistic, LogLogistic, Paralogistic, Pareto,
+        Burr,
+        GeneralizedBetaPrime,
+        InverseBurr,
+        InverseParalogistic,
+        LogLogistic,
+        Paralogistic,
+        Pareto,
     )
     from .discrete import Binomial, Categorical, HyperGeometric, NegBinomial, Poisson
     from .extreme_value import GEV, GPD, InverseWeibull, Weibull
     from .gamma_family import (
-        Exponential, Gamma, GeneralizedInverseGaussian, InverseExponential, InverseGamma,
-        InverseGaussian, LogGamma, NonCentralChiSquared,
+        Exponential,
+        Gamma,
+        GeneralizedInverseGaussian,
+        InverseExponential,
+        InverseGamma,
+        InverseGaussian,
+        LogGamma,
+        NonCentralChiSquared,
     )
     from .location_scale import Logistic, LogNormal, Normal, StudentsT
 
@@ -286,7 +335,7 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
         return _hypergeometric_moment(p, kind)
     if isinstance(distribution, Uniform):
         a, b = p["a"], p["b"]
-        value = {"m": a + (b - a) / 2, "v": (b - a)**2 / 12, "s": 0.0, "k": 1.8}[kind]
+        value = {"m": a + (b - a) / 2, "v": (b - a) ** 2 / 12, "s": 0.0, "k": 1.8}[kind]
         return np.where(b < a, np.nan, np.where((b == a) & (kind in "sk"), np.nan, value))
     if isinstance(distribution, (Burr, InverseBurr, Paralogistic, InverseParalogistic, LogLogistic)):
         shape = p.get("shape", 1.0)
@@ -311,28 +360,62 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
         return np.where((power > 0) & (shape > 0) & (p["scale"] > 0), value, np.nan)
     if isinstance(distribution, GeneralizedBetaPrime):
         a, b, lower, upper = (p[key] for key in ("a", "b", "p", "q"))
-        return _positive_moment(
+        value = _positive_moment(
             lambda r: special.betaln(lower + r / a, upper - r / a) - special.betaln(lower, upper),
-            kind, b, tail=a * upper,
+            kind,
+            b,
+            tail=a * upper,
         )
+        narrow = (np.minimum(lower, upper) >= 1e-4) & (a * np.minimum(lower, upper) >= 100)
+        if np.any(narrow):
+            aa, pp, qq = [np.where(narrow, parameter, 100.0) for parameter in (a, lower, upper)]
+            coefficients = (
+                (special.polygamma(n - 1, pp) + (-1) ** n * special.polygamma(n - 1, qq))
+                * (1 / aa) ** n
+                / float(math.factorial(n))
+                for n in range(1, 25)
+            )
+            value = np.where(narrow, _series_moment(coefficients, kind, b), value)
+        return value
     if isinstance(distribution, LogGamma):
         alpha, beta = p["alpha"], p["beta"]
         value = _positive_moment(lambda r: -alpha * np.log1p(-r * beta), kind, tail=1 / beta)
+        narrow = (beta > 0) & (beta <= 0.01)
+        if np.any(narrow):
+            small_beta = np.where(narrow, beta, 0.01)
+            value = np.where(
+                narrow,
+                _series_moment((alpha * small_beta**n / n for n in range(1, 25)), kind),
+                value,
+            )
         return np.where((alpha > 0) & (beta > 0), value, np.nan)
     if isinstance(distribution, (Weibull, InverseWeibull, InverseExponential)):
         inverse = not isinstance(distribution, Weibull)
         shape = p.get("shape", 1.0)
-        return _positive_moment(
+        value = _positive_moment(
             lambda r: special.gammaln(1 + (-r if inverse else r) / shape),
-            kind, p["scale"], p["loc"], shape if inverse else np.inf,
+            kind,
+            p["scale"],
+            p["loc"],
+            shape if inverse else np.inf,
         )
+        narrow = shape >= 100
+        if np.any(narrow):
+            z = (-1 if inverse else 1) / np.where(narrow, shape, 100)
+            coefficients = (
+                -np.euler_gamma * z if n == 1 else (-1) ** n * special.zeta(n, 1) * z**n / n for n in range(1, 25)
+            )
+            value = np.where(narrow, _series_moment(coefficients, kind, p["scale"], p["loc"]), value)
+        return value
     if isinstance(distribution, GeneralizedInverseGaussian):
         index, chi, psi = p["p"], p["chi"], p["psi"]
         b = np.sqrt(chi) * np.sqrt(psi)
         scale = np.sqrt(chi) / np.sqrt(psi)
         return _positive_moment(
             lambda r: np.log(special.kve(index + r, b)) - np.log(special.kve(index, b)),
-            kind, scale, p["loc"],
+            kind,
+            scale,
+            p["loc"],
         )
 
     if isinstance(distribution, Normal):
@@ -347,13 +430,18 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
         return _scipy_moment(stats.lognorm(sigma, scale=scale), kind, constant=sigma == 0, constant_mean=scale)
     if isinstance(distribution, StudentsT):
         return _scipy_moment(
-            stats.t(p["nu"], loc=p["mu"], scale=p["sigma"]), kind, tail=p["nu"], symmetric=True,
+            stats.t(p["nu"], loc=p["mu"], scale=p["sigma"]),
+            kind,
+            tail=p["nu"],
+            symmetric=True,
         )
     if isinstance(distribution, Gamma):
         return _scipy_moment(stats.gamma(p["alpha"], loc=p["loc"], scale=p["theta"]), kind)
     if isinstance(distribution, InverseGamma):
         return _scipy_moment(
-            stats.invgamma(p["alpha"], loc=p["loc"], scale=p["theta"]), kind, tail=p["alpha"],
+            stats.invgamma(p["alpha"], loc=p["loc"], scale=p["theta"]),
+            kind,
+            tail=p["alpha"],
         )
     if isinstance(distribution, Exponential):
         return _scipy_moment(stats.expon(loc=p["loc"], scale=p["scale"]), kind)
@@ -368,8 +456,10 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
     if isinstance(distribution, (GPD, GEV)):
         shape = p["shape"]
         tail = np.where(shape > 0, 1 / shape, np.inf)
-        law = stats.genpareto(shape, loc=p["loc"], scale=p["scale"]) if isinstance(distribution, GPD) else (
-            stats.genextreme(-shape, loc=p["loc"], scale=p["scale"])
+        law = (
+            stats.genpareto(shape, loc=p["loc"], scale=p["scale"])
+            if isinstance(distribution, GPD)
+            else (stats.genextreme(-shape, loc=p["loc"], scale=p["scale"]))
         )
         return _scipy_moment(law, kind, tail=tail)
     if isinstance(distribution, Poisson):
