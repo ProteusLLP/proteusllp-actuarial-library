@@ -213,22 +213,22 @@ def _transformed_gamma_loglik(
         z = np.exp(log_z)
         terms = np.empty_like(x)
         observed = ~censored
-        terms[observed] = (
-            np.log(tau) - log_x[observed] + alpha * log_z[observed] - z[observed] - special.gammaln(alpha)
-        )
+        terms[observed] = np.log(tau) - log_x[observed] + alpha * log_z[observed] - z[observed] - special.gammaln(alpha)
         if inverse:
             if np.any(censored):
                 terms[censored] = _log_gamma_lower_probability(alpha, log_z[censored])
             base = (
                 float(_log_gamma_lower_probability(alpha, np.array([power * (np.log(threshold) - np.log(theta))]))[0])
-                if threshold > 0 else 0.0
+                if threshold > 0
+                else 0.0
             )
         else:
             if np.any(censored):
                 terms[censored] = _gamma_logsf(alpha, z[censored])
             base = (
                 float(_gamma_logsf(alpha, np.exp(power * (np.log(threshold) - np.log(theta)))))
-                if threshold > 0 else 0.0
+                if threshold > 0
+                else 0.0
             )
         value = float(np.dot(weights, terms - base))
     return value if np.isfinite(value) else -np.inf

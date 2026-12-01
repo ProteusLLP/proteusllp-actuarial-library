@@ -66,9 +66,7 @@ def _inverse_gamma_excess(ds: np.ndarray, alpha: float, theta: float, loc: float
     return _inverse_generalized_gamma_excess(ds - loc, alpha, theta, 1.0)
 
 
-def _inverse_transformed_gamma_excess(
-    ds: np.ndarray, alpha: float, theta: float, tau: float, loc: float
-) -> np.ndarray:
+def _inverse_transformed_gamma_excess(ds: np.ndarray, alpha: float, theta: float, tau: float, loc: float) -> np.ndarray:
     """Use the shared inverse-generalized-Gamma conditional moment ratio.
 
     Args:

@@ -35,8 +35,8 @@ def test_transformed_gamma_limited_and_excess() -> None:
     distribution = TransformedGamma(2.3, 4.0, 0.8, 1.0)
     reference = stats.gengamma(2.3, 0.8, scale=4.0, loc=1.0)
     limits = np.array([25.0, 0.0, 2.0, 10.0, 25.0])
-    lev = [reference.expect(lambda x: min(x, limit)) for limit in limits]
-    excess = [reference.expect(lambda x: x - limit, lb=limit, conditional=True) for limit in limits]
+    lev = [reference.expect(lambda x, limit=limit: min(x, limit)) for limit in limits]
+    excess = [reference.expect(lambda x, limit=limit: x - limit, lb=limit, conditional=True) for limit in limits]
     np.testing.assert_allclose(distribution.lev(limits), lev, rtol=2e-7)
     np.testing.assert_allclose(distribution.mean_excess(limits), excess, rtol=2e-7)
     tail = TransformedGamma(2.3, 1.0, 2.0)

@@ -53,11 +53,7 @@ def _upper_gamma_small(s: float, log_z: np.ndarray) -> np.ndarray:
     steps = int(np.floor(-s))
     base = s + steps
     z = np.exp(log_z)
-    tail = (
-        special.exp1(1.0)
-        if base == 0
-        else np.exp(-1) * _upper_gamma_fraction(base, np.array([1.0]))[0]
-    )
+    tail = special.exp1(1.0) if base == 0 else np.exp(-1) * _upper_gamma_fraction(base, np.array([1.0]))[0]
     scale = np.exp(-base * log_z)
     result = scale * tail
     coefficient = 1.0

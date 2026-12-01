@@ -333,5 +333,5 @@ def test_shared_inverse_gamma_lev(model, reference, monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(lev_module, "_positive_fallback", no_fallback)
     limits = np.geomspace(1e-3, 1e3, 25)
-    expected = np.array([integrate.quad(reference.sf, 0, d, epsabs=1e-10)[0] for d in limits])
+    expected = np.array([integrate.quad(reference.sf, 0, d, epsabs=1e-12, epsrel=1e-12)[0] for d in limits])
     np.testing.assert_allclose(model.lev(limits), expected, rtol=2e-9, atol=1e-12)

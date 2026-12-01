@@ -437,20 +437,25 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
             tail=p["nu"],
             symmetric=True,
         )
-    if isinstance(distribution, InverseTransformedGamma):
+    if isinstance(distribution, (TransformedGamma, InverseTransformedGamma)):
         alpha, theta, tau = p["alpha"], p["theta"], p["tau"]
-        return _positive_moment(
-            lambda r: special.gammaln(alpha - r / tau) - special.gammaln(alpha),
+        inverse = isinstance(distribution, InverseTransformedGamma)
+        sign = -1 if inverse else 1
+        value = _positive_moment(
+            lambda r: special.gammaln(alpha + sign * r / tau) - special.gammaln(alpha),
             kind,
             theta,
             p["loc"],
-            tail=alpha * tau,
+            tail=alpha * tau if inverse else np.inf,
         )
-    if isinstance(distribution, TransformedGamma):
-        alpha, theta, tau = p["alpha"], p["theta"], p["tau"]
-        return _positive_moment(
-            lambda r: special.gammaln(alpha + r / tau) - special.gammaln(alpha), kind, theta, p["loc"]
-        )
+        narrow = (alpha >= 1e-4) & (alpha * tau >= 100)
+        if np.any(narrow):
+            aa, tt = [np.where(narrow, parameter, 100.0) for parameter in (alpha, tau)]
+            coefficients = (
+                special.polygamma(n - 1, aa) * (sign / tt) ** n / float(math.factorial(n)) for n in range(1, 25)
+            )
+            value = np.where(narrow, _series_moment(coefficients, kind, theta, p["loc"]), value)
+        return value
     if isinstance(distribution, Gamma):
         return _scipy_moment(stats.gamma(p["alpha"], loc=p["loc"], scale=p["theta"]), kind)
     if isinstance(distribution, InverseGamma):

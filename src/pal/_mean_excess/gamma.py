@@ -138,9 +138,7 @@ def _loggamma_excess(ds: np.ndarray, alpha: float, beta: float) -> np.ndarray:
     return _repair_tail(ds, out, lambda d: _loggamma_tail_excess(alpha, beta, d))
 
 
-def _transformed_gamma_excess(
-    ds: np.ndarray, alpha: float, theta: float, tau: float, loc: float = 0.0
-) -> np.ndarray:
+def _transformed_gamma_excess(ds: np.ndarray, alpha: float, theta: float, tau: float, loc: float = 0.0) -> np.ndarray:
     """Evaluate the transformed Gamma conditional excess using incomplete gamma ratios.
 
     Args:

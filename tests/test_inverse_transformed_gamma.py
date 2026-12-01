@@ -43,8 +43,7 @@ def test_limited_and_excess(alpha: float) -> None:
     reference = stats.gengamma(alpha, -tau, loc=loc, scale=theta)
     limits = np.array([100.0, 0.0, 2.0, 10.0, 100.0])
     expected = [
-        limit if limit <= loc else loc + integrate.quad(reference.sf, loc, limit, epsabs=1e-10)[0]
-        for limit in limits
+        limit if limit <= loc else loc + integrate.quad(reference.sf, loc, limit, epsabs=1e-10)[0] for limit in limits
     ]
     np.testing.assert_allclose(distribution.lev(limits), expected, rtol=2e-8)
     if alpha * tau <= 1:
@@ -81,9 +80,7 @@ def test_moment_boundaries_and_coupling() -> None:
     assert math.isnan(InverseTransformedGamma(2, 2, 2).kurtosis())
     quantile = distribution.invcdf(0.7)
     assert isinstance(quantile, StochasticScalar)
-    np.testing.assert_allclose(
-        asnumpy(quantile.values), stats.gengamma.ppf(0.7, asnumpy(alpha.values), -2, scale=2)
-    )
+    np.testing.assert_allclose(asnumpy(quantile.values), stats.gengamma.ppf(0.7, asnumpy(alpha.values), -2, scale=2))
     assert quantile.coupled_variable_group is alpha.coupled_variable_group
     assert distribution.generate(6).coupled_variable_group is alpha.coupled_variable_group
     with pytest.raises(ValueError, match="tau"):
