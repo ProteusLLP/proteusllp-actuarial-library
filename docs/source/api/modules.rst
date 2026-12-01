@@ -12,6 +12,7 @@ This section contains the complete API reference for the Proteus Actuarial Libra
    frequency_severity
    copulas
    correlation
+   dependence
    contracts
    config
    stats

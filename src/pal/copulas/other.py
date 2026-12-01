@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy.typing as npt
 
 from .. import ProteusVariable, StochasticScalar
 from .._maths import xp as np
 from ..qmc import RandomizedQMCGenerator  # noqa: F401  (forward reference in RandomGenerator)
 from ..types import RandomGenerator
+from ._measures import PairSpec
 from .archimedean import GumbelCopula, levy_stable
-from .base import Copula
+from .base import Copula, _SingleParameterCopula
+from .pair import PairCopula
 
 
 class MM1Copula(Copula):
@@ -91,6 +95,31 @@ class MM1Copula(Copula):
             raise ValueError("Theta must be in the range [1, inf)")
         self.theta = theta
 
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+        """
+        return PairSpec("mm1", float(self.theta), float(self.delta_matrix[max(i, j)][min(i, j)]), self.dimension)
+
+    def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        """Evaluate the copula from its closed-form distribution function.
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+        """
+        dimension = points.shape[1]
+        # log of (-ln u_i)^theta / (d - 1) for each margin.
+        log_x = self.theta * np.log(-np.log(points)) - math.log(dimension - 1)
+        total = np.zeros(points.shape[0])
+        for j in range(dimension):
+            for i in range(j + 1, dimension):
+                delta = self.delta_matrix[i][j]
+                total += np.exp(np.logaddexp(delta * log_x[:, i], delta * log_x[:, j]) / delta)
+        return np.exp(-np.exp(np.log(total) / self.theta))
+
     def _transform_to_uniform(self, unnormalised_samples: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Transform max-mixture samples to uniform.
 
@@ -158,7 +187,7 @@ class MM1Copula(Copula):
         return self._generate_base(n_sims, rng)
 
 
-class PlackettCopula(Copula):
+class PlackettCopula(_SingleParameterCopula):
     r"""A class to represent a Plackett copula.
 
     The Plackett copula is a bivariate copula that can model both positive and
@@ -176,6 +205,10 @@ class PlackettCopula(Copula):
     :math:`\delta = 1`, the copula reduces to the independence copula.
 
     Currently, only the bivariate case is implemented for the Plackett copula.
+    Spearman's rho has a closed form, and Blomqvist's beta is
+    :math:`(\sqrt{\delta} - 1) / (\sqrt{\delta} + 1)`. Use
+    :meth:`from_spearman_rho` or :meth:`from_kendall_tau` to choose
+    :math:`\delta`; values of :math:`\delta` below one give negative dependence.
 
     References:
         Plackett, R. L. (1965). A class of bivariate distributions. Journal of the
@@ -187,6 +220,7 @@ class PlackettCopula(Copula):
     """
 
     dimension: int = 2
+    _pair_family = "plackett"
 
     def __init__(self, delta: float) -> None:
         """Initialize a Plackett copula.
@@ -197,6 +231,35 @@ class PlackettCopula(Copula):
         if delta <= 0:
             raise ValueError("Delta must be in the range (0, inf)")
         self.delta = delta
+
+    @classmethod
+    def _from_pair_parameter(cls, parameter: float, dimension: int | None) -> PlackettCopula:
+        """Create the copula from its parameter.
+
+        Args:
+            parameter: Value of delta.
+            dimension: Number of variables, which must be two if given.
+        """
+        if dimension not in (None, 2):
+            raise ValueError("The Plackett copula is bivariate")
+        return cls(parameter)
+
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+        """
+        return PairSpec("plackett", float(self.delta))
+
+    def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        """Evaluate the bivariate copula.
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+        """
+        return PairCopula("plackett", self.delta)._cdf_unrotated(points[:, 0], points[:, 1])
 
     def _generate_unnormalised(self, n_sims: int, rng: RandomGenerator) -> npt.NDArray[np.floating]:
         """Generate samples from the Plackett copula.

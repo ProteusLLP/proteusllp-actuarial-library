@@ -22,6 +22,7 @@ _PUBLIC_MODULES: tuple[str, ...] = (
     "correlation",
     "copulas",
     "couplings",
+    "dependence",
     "distributions",
     "frequency_severity",
     "maths",

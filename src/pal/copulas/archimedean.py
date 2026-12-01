@@ -16,8 +16,9 @@ from ..qmc import (
     _draw_scenarios,
 )
 from ..types import RandomGenerator
-from ._numerics import _open_unit
-from .base import Copula
+from ._measures import PairSpec
+from ._numerics import _log1mexp, _log_expm1, _logsumexp, _open_unit
+from .base import Copula, _SingleParameterCopula
 
 
 class ArchimedeanCopula(Copula, ABC):
@@ -97,7 +98,7 @@ class ArchimedeanCopula(Copula, ABC):
         return np.log(u) / latent_samples[np.newaxis]
 
 
-class ClaytonCopula(ArchimedeanCopula):
+class ClaytonCopula(ArchimedeanCopula, _SingleParameterCopula):
     r"""Clayton Copula.
 
     The Clayton copula has the cumulative distribution function:
@@ -126,10 +127,17 @@ class ClaytonCopula(ArchimedeanCopula):
 
     For :math:`\theta = 0`, the copula reduces to the independence copula.
 
+    Kendall's tau is :math:`\theta / (\theta + 2)`. Use :meth:`from_kendall_tau`
+    or :meth:`from_tail_dependence` to choose :math:`\theta` from a rank
+    correlation or the lower tail dependence coefficient.
+
     Attributes:
         dimension: Number of uniform margins in the copula.
         theta: Dependence parameter of the copula.
     """
+
+    _pair_family = "clayton"
+    _tail = "lower"
 
     def __init__(self, theta: float, dimension: int | None = None) -> None:
         """Initialize a Clayton copula.
@@ -144,6 +152,40 @@ class ClaytonCopula(ArchimedeanCopula):
         self.theta = theta
         if dimension is not None:
             self.dimension = dimension
+
+    @classmethod
+    def _from_pair_parameter(cls, parameter: float, dimension: int | None) -> ClaytonCopula:
+        """Create the copula from its parameter.
+
+        Args:
+            parameter: Value of theta.
+            dimension: Number of variables.
+        """
+        return cls(parameter, dimension)
+
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+        """
+        return PairSpec("clayton", float(self.theta))
+
+    def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        """Evaluate the copula in logarithms, which keeps small probabilities for large theta.
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+        """
+        if self.theta == 0:
+            return np.prod(points, axis=1)
+        # C = (1 + sum(u_i^-theta - 1))^(-1/theta).
+        logs = np.concatenate(
+            [np.zeros((points.shape[0], 1)), _log_expm1(-self.theta * np.log(points))],
+            axis=1,
+        )
+        return np.exp(-_logsumexp(logs, axis=1) / self.theta)
 
     def _generate_unnormalised(
         self, n_sims: int | None = None, rng: RandomGenerator | None = None
@@ -260,7 +302,7 @@ def levy_stable(
     return samples
 
 
-class GumbelCopula(ArchimedeanCopula):
+class GumbelCopula(ArchimedeanCopula, _SingleParameterCopula):
     r"""Gumbel Copula.
 
     The Gumbel copula has the cumulative distribution function:
@@ -283,10 +325,17 @@ class GumbelCopula(ArchimedeanCopula):
 
         \phi(t) = (-\ln t)^\theta
 
+    Kendall's tau is :math:`1 - 1/\theta`. Use :meth:`from_kendall_tau` or
+    :meth:`from_tail_dependence` to choose :math:`\theta` from a rank
+    correlation or the upper tail dependence coefficient.
+
     Attributes:
         dimension: Number of uniform margins in the copula.
         theta: Dependence parameter of the copula.
     """
+
+    _pair_family = "gumbel"
+    _tail = "upper"
 
     def __init__(self, theta: float, dimension: int | None = None) -> None:
         """Initialize a Gumbel copula.
@@ -300,6 +349,35 @@ class GumbelCopula(ArchimedeanCopula):
         self.theta = theta
         if dimension is not None:
             self.dimension = dimension
+
+    @classmethod
+    def _from_pair_parameter(cls, parameter: float, dimension: int | None) -> GumbelCopula:
+        """Create the copula from its parameter.
+
+        Args:
+            parameter: Value of theta.
+            dimension: Number of variables.
+        """
+        return cls(parameter, dimension)
+
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+        """
+        return PairSpec("gumbel", float(self.theta))
+
+    def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        """Evaluate the copula in logarithms.
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+        """
+        # C = exp(-(sum (-ln u_i)^theta)^(1/theta)).
+        total = _logsumexp(self.theta * np.log(-np.log(points)), axis=1)
+        return np.exp(-np.exp(total / self.theta))
 
     def generator_inv(self, t: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Inverse generator function for Gumbel copula.
@@ -321,7 +399,7 @@ class GumbelCopula(ArchimedeanCopula):
         return levy_stable(1 / self.theta, 1, n_sims, rng) * (np.cos(np.pi / (2 * self.theta)) ** self.theta)
 
 
-class FrankCopula(ArchimedeanCopula):
+class FrankCopula(ArchimedeanCopula, _SingleParameterCopula):
     r"""Frank Copula.
 
     The Frank copula has the cumulative distribution function:
@@ -345,10 +423,16 @@ class FrankCopula(ArchimedeanCopula):
 
         \phi(t) = -\ln\left(\frac{e^{-\theta t} - 1}{e^{-\theta} - 1}\right)
 
+    Kendall's tau and Spearman's rho are odd functions of :math:`\theta`, given
+    by Debye functions. Use :meth:`from_kendall_tau` to choose :math:`\theta`
+    from a rank correlation, positive or, for two variables, negative.
+
     Attributes:
         dimension: Number of uniform margins in the copula.
         theta: Dependence parameter of the copula.
     """
+
+    _pair_family = "frank"
 
     def __init__(self, theta: float, dimension: int | None = None) -> None:
         """Initialize a Frank copula.
@@ -369,6 +453,45 @@ class FrankCopula(ArchimedeanCopula):
         self.theta = theta
         if dimension is not None:
             self.dimension = dimension
+
+    @classmethod
+    def _from_pair_parameter(cls, parameter: float, dimension: int | None) -> FrankCopula:
+        """Create the copula from its parameter.
+
+        Args:
+            parameter: Value of theta.
+            dimension: Number of variables.
+        """
+        return cls(parameter, dimension)
+
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+        """
+        return PairSpec("frank", float(self.theta))
+
+    def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        """Evaluate the copula through its generator, using the stable inverse generator.
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+        """
+        if self.theta == 0:
+            return np.prod(points, axis=1)
+        # phi(u) = -log((e^(-theta u) - 1) / (e^(-theta) - 1)); the ratio is positive for
+        # either sign of theta. With a = |theta| u, log|e^(-theta u) - 1| is
+        # log(1 - e^-a) for positive theta and a + log(1 - e^-a) for negative
+        # theta. log(1 - e^-a) is evaluated directly because for large a the
+        # difference of two nearly equal logarithms would round to zero.
+        theta = self.theta
+        shift = abs(theta) if theta < 0 else 0.0
+        log_numerator = shift * points + _log1mexp(-abs(theta) * points)
+        log_denominator = shift + float(_log1mexp(np.asarray(-abs(theta))))
+        phi = log_denominator - log_numerator
+        return self.generator_inv(phi.sum(axis=1))
 
     def generator_inv(self, t: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Inverse generator function for Frank copula.
@@ -446,7 +569,7 @@ class FrankCopula(ArchimedeanCopula):
         return _open_unit(unnormalised_samples)
 
 
-class JoeCopula(ArchimedeanCopula):
+class JoeCopula(ArchimedeanCopula, _SingleParameterCopula):
     r"""A class to represent a Joe copula.
 
     The Joe copula has the cumulative distribution function:
@@ -471,10 +594,17 @@ class JoeCopula(ArchimedeanCopula):
     where :math:`\theta \geq 1` is the dependence parameter. The copula exhibits
     upper tail dependence with coefficient :math:`2 - 2^{1/\theta}`.
 
+    Use :meth:`from_kendall_tau` or :meth:`from_tail_dependence` to choose
+    :math:`\theta` from a rank correlation or the upper tail dependence
+    coefficient.
+
     Attributes:
         dimension: Number of uniform margins in the copula.
         theta: Dependence parameter of the copula.
     """
+
+    _pair_family = "joe"
+    _tail = "upper"
 
     def __init__(self, theta: float, dimension: int | None = None) -> None:
         """Initialize a Joe copula.
@@ -488,6 +618,37 @@ class JoeCopula(ArchimedeanCopula):
         self.theta = theta
         if dimension is not None:
             self.dimension = dimension
+
+    @classmethod
+    def _from_pair_parameter(cls, parameter: float, dimension: int | None) -> JoeCopula:
+        """Create the copula from its parameter.
+
+        Args:
+            parameter: Value of theta.
+            dimension: Number of variables.
+        """
+        return cls(parameter, dimension)
+
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+        """
+        return PairSpec("joe", float(self.theta))
+
+    def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        """Evaluate the copula through its generator, using the stable inverse generator.
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+        """
+        # With e_i = 1 - (1 - u_i)^theta the copula is 1 - (1 - prod e_i)^(1/theta). Both
+        # 1 - (1 - u)^theta and the final 1 - x are taken without cancellation, which
+        # keeps the probability when the points are small.
+        log_product = _log1mexp(self.theta * np.log1p(-points)).sum(axis=1)
+        return -np.expm1(_log1mexp(log_product) / self.theta)
 
     def generator_inv(self, t: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Inverse generator function for Joe copula.
