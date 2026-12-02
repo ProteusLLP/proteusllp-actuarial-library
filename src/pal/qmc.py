@@ -58,6 +58,9 @@ def _cpu_parallel_inverse(inverse: t.Callable[..., np.ndarray], uniforms: np.nda
         Args:
             start: Inclusive start of the chunk.
             end: Exclusive end of the chunk.
+
+        Returns:
+            The chunk start, exclusive end and quantiles for that uniform slice.
         """
         params = tuple(arg if arg.ndim == 0 else arg[0] if arg.size == 1 else arg[start:end] for arg in arguments)
         return start, end, np.asarray(inverse(*params, uniforms[start:end]))
