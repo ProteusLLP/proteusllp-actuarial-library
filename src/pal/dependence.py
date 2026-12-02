@@ -317,9 +317,9 @@ def jep(
         array with one such proportion per level when several levels are given.
 
     Notes:
-        The underlying validation raises ValueError if observations are not finite, or if fewer than two variables are given, neither or both
-            of ``thresholds`` and ``tail_probability`` are given, the thresholds or probabilities are invalid,
-            or the variables differ in their number of simulations.
+        The underlying validation raises ValueError if observations are not finite, or if fewer than two variables
+        are given, neither or both of ``thresholds`` and ``tail_probability`` are given, the thresholds or
+        probabilities are invalid, or the variables differ in their number of simulations.
     """
     arrays = _arrays(variables, minimum=2)
     limits, stacked = _limits(arrays, thresholds, tail_probability, tail)
@@ -377,9 +377,9 @@ def jep_matrix(
         stacked along a leading axis when several levels are given.
 
     Notes:
-        The underlying validation raises ValueError if observations are not finite, or if fewer than two variables are given, neither or both
-            of ``thresholds`` and ``tail_probability`` are given, the thresholds or probabilities are invalid,
-            or the variables differ in their number of simulations.
+        The underlying validation raises ValueError if observations are not finite, or if fewer than two variables
+        are given, neither or both of ``thresholds`` and ``tail_probability`` are given, the thresholds or
+        probabilities are invalid, or the variables differ in their number of simulations.
     """
     arrays = _arrays(variables, minimum=2)
     limits, stacked = _limits(arrays, thresholds, tail_probability, tail)
@@ -516,8 +516,8 @@ def tail_dependence(
         The estimate, or an array with one estimate per tail probability.
 
     Notes:
-        The underlying validation raises ValueError if observations are not finite, or if a tail probability is not strictly between 0 and 1,
-            or the variables differ in their number of simulations.
+        The underlying validation raises ValueError if observations are not finite, or if a tail probability is not
+        strictly between 0 and 1, or the variables differ in their number of simulations.
     """
     result = tail_dependence_matrix([x, y], tail_probability, tail=tail, normalization=normalization)
     return scalar_or_array(result[..., 0, 1])
@@ -545,8 +545,8 @@ def blomqvist_beta_matrix(variables: VariablesLike) -> npt.NDArray[numpy.float64
         Symmetric matrix with ones on the diagonal.
 
     Notes:
-        The underlying validation raises ValueError if observations are not finite, or if there are fewer than two variables or they differ in
-            their number of simulations.
+        The underlying validation raises ValueError if observations are not finite, or if there are fewer than two
+        variables or they differ in their number of simulations.
     """
     arrays = _arrays(variables, minimum=2)
     n = arrays[0].shape[0]
@@ -571,7 +571,8 @@ def blomqvist_beta(x: StochasticScalar | npt.ArrayLike, y: StochasticScalar | np
         Blomqvist's beta, in the range -1 to 1.
 
     Notes:
-        The underlying validation raises ValueError if observations are not finite, or if the variables differ in their number of simulations.
+        The underlying validation raises ValueError if observations are not finite, or if the variables differ in
+        their number of simulations.
     """
     return float(blomqvist_beta_matrix([x, y])[0, 1])
 
