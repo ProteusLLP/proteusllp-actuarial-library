@@ -69,6 +69,7 @@ dev = [
     "bandit>=1.7.0",
     "vulture>=2.11",
     "pyright>=1.1.350",
+    "setuptools-scm>=8.0",
 ]
 
 [project.urls]
