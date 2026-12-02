@@ -52,12 +52,15 @@ class EllipticalCopula(Copula, ABC):
 
         Args:
             matrix: Correlation matrix or a factor when matrix_type="chol".
+            *args: Retained for compatibility with subclasses.
             matrix_type: "linear" for correlations or "chol" for a factor.
             repair: Higham repair by default; "none" rejects invalid inputs.
             weights: Optional positive vector of Higham row/column weights.
             pattern: Optional correlations to hold fixed during repair.
-            *args: Retained for compatibility with subclasses.
             **kwargs: Retained for compatibility with subclasses.
+
+        Raises:
+            ValueError: If matrix is not square or matrix_type is unsupported.
         """
         _matrix = np.asarray(matrix, dtype=float)
         if _matrix.ndim != 2 or _matrix.shape[0] != _matrix.shape[1]:
@@ -132,10 +135,10 @@ class GaussianCopula(EllipticalCopula):
 
         Args:
             matrix: Matrix supplied for correlation validation or repair.
-            matrix_type: Whether the matrix contains correlations or rank correlations.
-            pattern: Optional structural constraints on correlation matrix repair.
+            matrix_type: Whether matrix contains correlations (linear) or a Cholesky factor (chol).
             repair: Whether and how to repair an invalid correlation matrix.
             weights: Optional weights controlling correlation matrix repair.
+            pattern: Optional structural constraints on correlation matrix repair.
         """
         super().__init__(
             matrix,
@@ -205,6 +208,9 @@ class GaussianCopula(EllipticalCopula):
         Args:
             i: Index of the first variable.
             j: Index of the second variable.
+
+        Returns:
+            PairSpec containing the Gaussian correlation of variables i and j.
         """
         return PairSpec("gaussian", float(self.correlation_matrix[i, j]))
 
@@ -213,6 +219,9 @@ class GaussianCopula(EllipticalCopula):
 
         Args:
             points: Array with one row per point and one column per dimension.
+
+        Returns:
+            Joint Gaussian copula cumulative probabilities at the supplied points.
         """
         scores = special.ndtri(points)
         if points.shape[1] == 2:
@@ -232,6 +241,9 @@ class GaussianCopula(EllipticalCopula):
 
         Args:
             unnormalised_samples: Latent copula samples before transformation to uniform margins.
+
+        Returns:
+            Uniform margins obtained by applying the standard normal CDF.
         """
         return special.ndtr(unnormalised_samples)
 
@@ -243,6 +255,9 @@ class GaussianCopula(EllipticalCopula):
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Named variable containing coupled uniform stochastic scalars.
         """
         return self._generate_base(n_sims, rng)
 
@@ -252,6 +267,10 @@ class GaussianCopula(EllipticalCopula):
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Correlated standard normal samples with variables in rows and simulations in
+            columns.
         """
         n_vars = self.correlation_matrix.shape[0]
         normal_samples = _draw_scenarios(rng, "standard_normal", size=(n_vars, n_sims), scenario_axis=1)
@@ -310,12 +329,15 @@ class StudentsTCopula(EllipticalCopula):
         Raises UserWarning if correlation coefficients require adjustment.
 
         Args:
-            dof: Degrees of freedom of the Student's t distribution.
             matrix: Matrix supplied for correlation validation or repair.
-            matrix_type: Whether the matrix contains correlations or rank correlations.
-            pattern: Optional structural constraints on correlation matrix repair.
+            dof: Degrees of freedom of the Student's t distribution.
+            matrix_type: Whether matrix contains correlations (linear) or a Cholesky factor (chol).
             repair: Whether and how to repair an invalid correlation matrix.
             weights: Optional weights controlling correlation matrix repair.
+            pattern: Optional structural constraints on correlation matrix repair.
+
+        Raises:
+            ValueError: If dof is not positive.
         """
         super().__init__(
             matrix,
@@ -386,8 +408,8 @@ class StudentsTCopula(EllipticalCopula):
         Returns:
             The Student's t copula whose pairs have those rank correlations.
 
-        Raises:
-            ValueError: If a rank correlation cannot be attained.
+        Notes:
+            The underlying calculation raises ValueError if a rank correlation cannot be attained.
         """
         matrix = pair_parameter_matrix("spearman_rho", rho_matrix, "students_t", dof, diagonal=1.0)
         return cls(matrix, dof, repair=repair, weights=weights, pattern=pattern)
@@ -428,6 +450,10 @@ class StudentsTCopula(EllipticalCopula):
         Args:
             i: Index of the first variable.
             j: Index of the second variable.
+
+        Returns:
+            PairSpec containing the correlation and degrees of freedom of the selected
+            Student's t margin.
         """
         return PairSpec("students_t", float(self.correlation_matrix[i, j]), float(self.dof))
 
@@ -439,6 +465,9 @@ class StudentsTCopula(EllipticalCopula):
 
         Args:
             measure: The measure to evaluate.
+
+        Returns:
+            Symmetric matrix of the requested pairwise dependence measure.
         """
         if measure == "spearman_rho":
             return student_t_spearman_rho_matrix(self.correlation_matrix, float(self.dof))
@@ -449,6 +478,9 @@ class StudentsTCopula(EllipticalCopula):
 
         Args:
             points: Array with one row per point and one column per dimension.
+
+        Returns:
+            Joint Student's t copula cumulative probabilities at the supplied points.
         """
         scores = _student_t_ppf(points, self.dof)
         if points.shape[1] == 2:
@@ -461,6 +493,9 @@ class StudentsTCopula(EllipticalCopula):
 
         Args:
             unnormalised_samples: Latent copula samples before transformation to uniform margins.
+
+        Returns:
+            Uniform margins obtained by applying the Student's t CDF.
         """
         return _student_t_cdf(unnormalised_samples, self.dof)
 
@@ -472,6 +507,9 @@ class StudentsTCopula(EllipticalCopula):
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Named variable containing coupled uniform stochastic scalars.
         """
         return self._generate_base(n_sims, rng)
 
@@ -481,6 +519,10 @@ class StudentsTCopula(EllipticalCopula):
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Correlated Student's t samples with variables in rows and simulations in
+            columns.
         """
         n_vars = self.correlation_matrix.shape[0]
         normal_samples = self._chol.dot(_draw_scenarios(rng, "standard_normal", size=(n_vars, n_sims), scenario_axis=1))

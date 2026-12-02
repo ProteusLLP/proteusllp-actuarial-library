@@ -101,6 +101,9 @@ class GPD(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            GPD conditional mean excess at each attachment.
         """
         return mean_excess(self, threshold)
 
@@ -125,16 +128,22 @@ class GPD(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            GPD cumulative probabilities at x.
         """
 
-        def evaluate(x, shape, scale, loc):
+        def evaluate(x: t.Any, shape: t.Any, scale: t.Any, loc: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
-                loc: Location shift applied to the distribution.
-                scale: Positive scale parameter of the distribution.
-                shape: Shape parameter of the distribution.
                 x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+                shape: Shape parameter of the distribution.
+                scale: Positive scale parameter of the distribution.
+                loc: Location shift applied to the distribution.
+
+            Returns:
+                GPD cumulative probabilities on the active backend.
             """
             x, shape, scale, loc = (xp.asarray(value) for value in (x, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
@@ -155,16 +164,22 @@ class GPD(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            GPD quantiles at u.
         """
 
-        def evaluate(u, shape, scale, loc):
+        def evaluate(u: t.Any, shape: t.Any, scale: t.Any, loc: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
-                loc: Location shift applied to the distribution.
-                scale: Positive scale parameter of the distribution.
-                shape: Shape parameter of the distribution.
                 u: Resolved cumulative probability or array of probabilities.
+                shape: Shape parameter of the distribution.
+                scale: Positive scale parameter of the distribution.
+                loc: Location shift applied to the distribution.
+
+            Returns:
+                GPD quantiles on the active backend.
             """
             u, shape, scale, loc = (xp.asarray(value) for value in (u, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
@@ -243,6 +258,9 @@ class Weibull(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Weibull conditional mean excess at each attachment.
         """
         return mean_excess(self, threshold)
 
@@ -262,16 +280,22 @@ class Weibull(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Weibull cumulative probabilities at x.
         """
 
-        def evaluate(x, shape, scale, loc):
+        def evaluate(x: t.Any, shape: t.Any, scale: t.Any, loc: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
-                loc: Location shift applied to the distribution.
-                scale: Positive scale parameter of the distribution.
-                shape: Shape parameter of the distribution.
                 x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+                shape: Shape parameter of the distribution.
+                scale: Positive scale parameter of the distribution.
+                loc: Location shift applied to the distribution.
+
+            Returns:
+                Weibull cumulative probabilities on the active backend.
             """
             x, shape, scale, loc = (xp.asarray(v) for v in (x, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
@@ -287,16 +311,22 @@ class Weibull(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Weibull quantiles at u.
         """
 
-        def evaluate(u, shape, scale, loc):
+        def evaluate(u: t.Any, shape: t.Any, scale: t.Any, loc: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
-                loc: Location shift applied to the distribution.
-                scale: Positive scale parameter of the distribution.
-                shape: Shape parameter of the distribution.
                 u: Resolved cumulative probability or array of probabilities.
+                shape: Shape parameter of the distribution.
+                scale: Positive scale parameter of the distribution.
+                loc: Location shift applied to the distribution.
+
+            Returns:
+                Weibull quantiles on the active backend.
             """
             u, shape, scale, loc = (xp.asarray(v) for v in (u, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
@@ -320,11 +350,6 @@ class InverseWeibull(DistributionBase):
     scale parameter, and :math:`\mu` is the location parameter.
 
     Also known as the Fréchet distribution.
-
-    Parameters:
-        shape: Shape parameter :math:`\alpha`.
-        scale: Scale parameter :math:`\sigma`.
-        loc: Location parameter :math:`\mu`.
     """
 
     @classmethod
@@ -378,6 +403,9 @@ class InverseWeibull(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Inverse Weibull conditional mean excess at each attachment.
         """
         return mean_excess(self, threshold)
 
@@ -398,19 +426,26 @@ class InverseWeibull(DistributionBase):
         """Evaluate the selected probability kernel while preserving stochastic coupling.
 
         Args:
+            x: Value at which to evaluate the probability or density.
             index: Index selecting log density, log survival or log CDF from the probability kernel.
             logarithmic: Whether to return the logarithm rather than the probability or density.
-            x: Value at which to evaluate the probability or density.
+
+        Returns:
+            Selected density or probability, in ordinary or logarithmic form, with
+            stochastic coupling preserved.
         """
 
-        def evaluate(x, shape, scale, loc):
+        def evaluate(x: t.Any, shape: t.Any, scale: t.Any, loc: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
-                loc: Location shift applied to the distribution.
-                scale: Positive scale parameter of the distribution.
-                shape: Shape parameter of the distribution.
                 x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+                shape: Shape parameter of the distribution.
+                scale: Positive scale parameter of the distribution.
+                loc: Location shift applied to the distribution.
+
+            Returns:
+                Selected inverse Weibull kernel in ordinary or logarithmic form.
             """
             result = _inverse_weibull_terms(x, shape, scale, loc, module=xp)[index]
             return result if logarithmic else xp.exp(result)
@@ -423,6 +458,9 @@ class InverseWeibull(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse Weibull cumulative probabilities at x.
         """
         return self._probability_terms(x, 2, logarithmic=False)
 
@@ -431,6 +469,9 @@ class InverseWeibull(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse Weibull survival probabilities at x.
         """
         return self._probability_terms(x, 1, logarithmic=False)
 
@@ -439,6 +480,9 @@ class InverseWeibull(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Log survival probabilities at x.
         """
         return self._probability_terms(x, 1, logarithmic=True)
 
@@ -447,6 +491,9 @@ class InverseWeibull(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse Weibull probability densities at x.
         """
         return self._probability_terms(x, 0, logarithmic=False)
 
@@ -455,6 +502,9 @@ class InverseWeibull(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Log probability densities at x.
         """
         return self._probability_terms(x, 0, logarithmic=True)
 
@@ -464,6 +514,9 @@ class InverseWeibull(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Inverse Weibull quantiles at u.
         """
         return self._loc + self._scale * (-1 / np.log(u)) ** (1 / self._shape)  # type: ignore[return-value]
 
@@ -488,11 +541,6 @@ class GEV(DistributionBase):
     The GEV distribution unifies the Gumbel (:math:`\xi = 0`),
     Fréchet (:math:`\xi > 0`), and Weibull (:math:`\xi < 0`) families.
     Essential for extreme value analysis in catastrophe modeling.
-
-    Parameters:
-        shape: Shape parameter :math:`\xi`.
-        scale: Scale parameter :math:`\sigma`.
-        loc: Location parameter :math:`\mu` (default 0).
     """
 
     @classmethod
@@ -546,6 +594,9 @@ class GEV(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            GEV conditional mean excess at each attachment.
         """
         return mean_excess(self, threshold)
 
@@ -570,16 +621,22 @@ class GEV(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            GEV cumulative probabilities at x.
         """
 
-        def evaluate(x, shape, scale, loc):
+        def evaluate(x: t.Any, shape: t.Any, scale: t.Any, loc: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
-                loc: Location shift applied to the distribution.
-                scale: Positive scale parameter of the distribution.
-                shape: Shape parameter of the distribution.
                 x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+                shape: Shape parameter of the distribution.
+                scale: Positive scale parameter of the distribution.
+                loc: Location shift applied to the distribution.
+
+            Returns:
+                GEV cumulative probabilities on the active backend.
             """
             x, shape, scale, loc = (xp.asarray(value) for value in (x, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
@@ -599,16 +656,22 @@ class GEV(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            GEV quantiles at u.
         """
 
-        def evaluate(u, shape, scale, loc):
+        def evaluate(u: t.Any, shape: t.Any, scale: t.Any, loc: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
-                loc: Location shift applied to the distribution.
-                scale: Positive scale parameter of the distribution.
-                shape: Shape parameter of the distribution.
                 u: Resolved cumulative probability or array of probabilities.
+                shape: Shape parameter of the distribution.
+                scale: Positive scale parameter of the distribution.
+                loc: Location shift applied to the distribution.
+
+            Returns:
+                GEV quantiles on the active backend.
             """
             u, shape, scale, loc = (xp.asarray(value) for value in (u, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):

@@ -50,6 +50,9 @@ def _negative_binomial_cdf(x: t.Any, n: t.Any, p: t.Any) -> t.Any:
         x: Evaluation points on the active backend.
         n: Positive size parameter.
         p: Success probability.
+
+    Returns:
+        Negative binomial cumulative probabilities at the integer parts of x.
     """
     count = xp.floor(x)
     return xp.where(count >= 0, special.betainc(n, xp.maximum(count, 0) + 1, p), 0.0)
@@ -67,8 +70,14 @@ def _discrete_count_ppf(
 
     Args:
         function: Probability function to evaluate on the active backend.
-        *params: Distribution parameters supplied in the order required by the probability function.
         u: Cumulative probability in the interval from zero to one.
+        *params: Distribution parameters supplied in the order required by the probability function.
+
+    Returns:
+        Nonnegative count quantiles, coupled to stochastic inputs when applicable.
+
+    Raises:
+        ValueError: If the result has an incompatible simulation count.
     """
     arguments = (u, *params)
     stochastic_args = [arg for arg in arguments if isinstance(arg, StochasticScalar)]
@@ -104,9 +113,6 @@ class Poisson(DiscreteDistributionBase):
     .. math::
 
         F(k) = e^{-\lambda} \sum_{i=0}^{\lfloor k \rfloor} \frac{\lambda^i}{i!}
-
-    Parameters:
-        mean: Mean number of events :math:`\lambda`.
     """
 
     @classmethod
@@ -136,6 +142,9 @@ class Poisson(DiscreteDistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Poisson conditional mean excess at each threshold.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -153,6 +162,9 @@ class Poisson(DiscreteDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Poisson cumulative probabilities at x.
         """
         # scipy.special functions support array inputs despite restrictive type stubs
         (mean,) = self._params.values()
@@ -164,6 +176,9 @@ class Poisson(DiscreteDistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Poisson count quantiles at u.
         """
         (mean,) = self._params.values()
         return _discrete_count_ppf(scipy_stats.poisson.ppf, u, mean)
@@ -175,6 +190,9 @@ class Poisson(DiscreteDistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Stochastic scalar containing Poisson draws.
         """
         (mean,) = self._param_values
         return StochasticScalar(_sample_rng(rng, "poisson", n_sims, mean))
@@ -222,6 +240,9 @@ class NegBinomial(DiscreteDistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Negative binomial conditional mean excess at each threshold.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -244,6 +265,9 @@ class NegBinomial(DiscreteDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Negative binomial cumulative probabilities at x.
         """
         n, p = self._params.values()
         return _special_call(_negative_binomial_cdf, x, n, p)
@@ -254,6 +278,9 @@ class NegBinomial(DiscreteDistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Negative binomial count quantiles at u.
         """
         n, p = self._params.values()
         return _discrete_count_ppf(scipy_stats.nbinom.ppf, u, n, p)
@@ -265,6 +292,9 @@ class NegBinomial(DiscreteDistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Stochastic scalar containing negative binomial draws.
         """
         n, p = self._param_values
         return StochasticScalar(_sample_rng(rng, "negative_binomial", n_sims, n, p))
@@ -314,6 +344,9 @@ class Binomial(DiscreteDistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Binomial conditional mean excess at each threshold.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -332,6 +365,9 @@ class Binomial(DiscreteDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Binomial cumulative probabilities at x.
         """
         n, p = self._params.values()
         return _special_call(special.bdtr, x, n, p)  # type: ignore[return-value]
@@ -342,6 +378,9 @@ class Binomial(DiscreteDistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Binomial count quantiles at u.
         """
         n, p = self._params.values()
         return _discrete_count_ppf(scipy_stats.binom.ppf, u, n, p)
@@ -353,6 +392,9 @@ class Binomial(DiscreteDistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Stochastic scalar containing binomial draws.
         """
         n, p = self._param_values
         return StochasticScalar(_sample_rng(rng, "binomial", n_sims, n, p))
@@ -372,11 +414,6 @@ class HyperGeometric(DiscreteDistributionBase):
     is the number of observed successes.
 
     Models the number of successes in draws without replacement from a finite population.
-
-    Parameters:
-        ngood: Number of good items :math:`K`.
-        nbad: Number of bad items :math:`N-K`.
-        n_draws: Number of items drawn :math:`n`.
     """
 
     @classmethod
@@ -418,6 +455,9 @@ class HyperGeometric(DiscreteDistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Hypergeometric conditional mean excess at each threshold.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -443,6 +483,9 @@ class HyperGeometric(DiscreteDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Hypergeometric cumulative probabilities at x.
         """
         # Use scipy.stats because scipy.special does not expose hypergeom CDF directly
         from scipy.stats import hypergeom
@@ -467,6 +510,9 @@ class HyperGeometric(DiscreteDistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Hypergeometric count quantiles at u.
         """
         from scipy.stats import hypergeom
 
@@ -490,6 +536,9 @@ class HyperGeometric(DiscreteDistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Stochastic scalar containing hypergeometric draws.
         """
         ngood, nbad, n_draws = self._param_values
         return StochasticScalar(
@@ -536,6 +585,9 @@ class Bernoulli(Binomial):
 
         Returns:
             FitResult containing the fitted distribution, parameters and likelihood diagnostics.
+
+        Raises:
+            ValueError: If n differs from one.
         """
         if n not in (None, 1):
             raise ValueError("Bernoulli has exactly one trial")
@@ -546,6 +598,9 @@ class Bernoulli(Binomial):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Bernoulli conditional mean excess at each threshold.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -597,8 +652,13 @@ class Categorical(DistributionBase):
         """Initialize a distribution of category labels and their probabilities.
 
         Args:
-            probabilities: Probability mass assigned to each category, in category order.
             values: Values of the categories in their specified order.
+            probabilities: Probability mass assigned to each category, in category order.
+
+        Raises:
+            TypeError: If category labels are not strings or dates.
+            ValueError: If categories are empty, duplicated or contain NaT, or
+                probabilities are invalid.
         """
         super().__init__()
         if len(values) == 0:
@@ -629,6 +689,12 @@ class Categorical(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Category labels at the supplied probabilities, preserving stochastic coupling.
+
+        Raises:
+            ValueError: If probabilities lie outside the unit interval.
         """
         source = u.values if isinstance(u, StochasticScalar) else u
         p = np.asarray(asnumpy(source), dtype=float)
@@ -648,6 +714,12 @@ class Categorical(DistributionBase):
 
         Args:
             x: Category label at which to evaluate the cumulative probability.
+
+        Returns:
+            Cumulative probabilities in the specified category order.
+
+        Raises:
+            ValueError: If an input label is not a known category.
         """
         source = x.values if isinstance(x, StochasticScalar) else x
         labels = np.asarray(asnumpy(source))
