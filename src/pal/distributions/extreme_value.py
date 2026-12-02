@@ -588,12 +588,7 @@ Frechet = InverseWeibull
 
 
 class Gumbel(DistributionBase):
-    """Maximum-type Gumbel distribution (GEV with shape fixed at zero).
-
-    Parameters:
-        scale: Positive scale parameter.
-        loc: Location parameter (default zero).
-    """
+    """Maximum-type Gumbel distribution (GEV with shape fixed at zero)."""
 
     @classmethod
     def fit(
@@ -611,14 +606,18 @@ class Gumbel(DistributionBase):
         """Fit scale and location by maximum likelihood with shape fixed at zero.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
             observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
             uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            optimizer: Numerical optimisation method for scale and location.
+            optimizer_options: Additional options passed to the selected optimiser.
             initial_parameters: Optional starting values in natural distribution parameters.
+            threshold: Left-truncation threshold for the conditional likelihood.
+            censored: Indicators of right-censoring at the recorded observation values.
+            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+
+        Returns:
+            FitResult containing the fitted scale and location, conditional likelihood
+            diagnostics and any requested joint parameter uncertainty.
         """
         return fit_distribution(
             cls,
@@ -647,6 +646,9 @@ class Gumbel(DistributionBase):
 
         Args:
             x: Evaluation point or coupled stochastic evaluation points.
+
+        Returns:
+            Cumulative probabilities at x, retaining stochastic input alignment.
         """
         return GEV(0.0, self._params["scale"], self._params["loc"]).cdf(x)
 
@@ -656,6 +658,9 @@ class Gumbel(DistributionBase):
 
         Args:
             u: Cumulative probability between zero and one.
+
+        Returns:
+            Quantiles corresponding to u, retaining stochastic input alignment.
         """
         return GEV(0.0, self._params["scale"], self._params["loc"]).invcdf(u)
 
@@ -664,5 +669,9 @@ class Gumbel(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments.
+
+        Returns:
+            Expected loss above each attachment conditional on exceeding it,
+            with the threshold shape preserved.
         """
         return mean_excess(self, threshold)
