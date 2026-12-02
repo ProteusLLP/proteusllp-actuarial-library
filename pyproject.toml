@@ -131,38 +131,7 @@ check-return-types = false
 check-yield-types = false
 allow-init-docstring = true
 ignore-underscore-only-args = false
-exclude = '\.git|\.tox|src/pal/examples/|src/pal/_version\.py
-exclude_dirs = ["tests"]
-skips = ["B101"]  # Skip assert_used test - asserts are normal in tests
-
-[tool.vulture]
-paths = ["src/pal"]
-min_confidence = 80
-
-[tool.setuptools]
-package-dir = {"" = "src"}
-packages = [
-    "pal",
-    "pal._mean_excess",
-    "pal.copulas",
-    "pal.distributions",
-    "pal.examples",
-    "pal.fitting",
-    "pal.fitting_remaining",
-    "pal.multivariate_distributions",
-    "pal.variables",
-]
-include-package-data = true
-
-[tool.setuptools.package-data]
-pal = ["py.typed", "data/*/*.csv"]
-"pal.examples" = ["data/*.csv"]
-
-[tool.setuptools_scm]
-# Automatic versioning from git tags
-# Version will be determined from git tags (e.g., v0.2.8 → 0.2.8)
-version_file = "src/pal/_version.py"
-fallback_version = "0.0.0+unknown"
+exclude = '\.git|\.tox|src/pal/examples/|src/pal/_version\.py'
 
 
 [tool.bandit]

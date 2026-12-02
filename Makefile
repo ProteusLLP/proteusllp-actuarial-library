@@ -63,7 +63,7 @@ docstrings-pal:
 	python scripts/check_docstrings.py
 
 docstrings-standard:
-	pydoclint src/pal
+	pydoclint --config pyproject.toml src/pal
 
 # Test targets
 .PHONY: test
