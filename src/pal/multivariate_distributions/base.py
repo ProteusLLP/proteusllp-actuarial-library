@@ -42,6 +42,9 @@ class MultivariateDistributionBase(ABC):
             dimension: Number of components in each generated sample.
             component_names: Optional names for the components.
             dim_name: Name of the component dimension.
+
+        Raises:
+            ValueError: If component_names has the wrong length or contains duplicate names.
         """
         self.dimension = dimension
         self.dim_name = dim_name
@@ -66,6 +69,9 @@ class MultivariateDistributionBase(ABC):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Backend array with components in rows and simulations in columns.
         """
 
     @abstractmethod
@@ -74,6 +80,10 @@ class MultivariateDistributionBase(ABC):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Joint log density as a scalar for a fixed observation or a coupled stochastic
+            scalar for simulation-indexed inputs.
         """
 
     def pdf(self, x: MultivariateInput) -> DensityResult:
@@ -81,6 +91,9 @@ class MultivariateDistributionBase(ABC):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Joint density as a scalar or a coupled stochastic scalar.
         """
         result = self.logpdf(x)
         if isinstance(result, StochasticScalar):
@@ -100,6 +113,11 @@ class MultivariateDistributionBase(ABC):
 
         Returns:
             A named variable containing one stochastic scalar per component.
+
+        Raises:
+            ValueError: If n_sims is nonpositive or differs from the stochastic parameter
+                simulation count.
+            RuntimeError: If the sampler returns an invalid sample shape.
         """
         if n_sims is None:
             n_sims = config.n_sims
@@ -151,6 +169,10 @@ class MatrixDistributionBase(ABC):
             component_names: Optional names used for both matrix axes.
             row_dim_name: Name of the row dimension.
             column_dim_name: Name of the column dimension.
+
+        Raises:
+            ValueError: If row and column dimension names coincide or component_names has the
+                wrong length or duplicate entries.
         """
         self.dimension = dimension
         self.row_dim_name = row_dim_name
@@ -178,6 +200,9 @@ class MatrixDistributionBase(ABC):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Backend array of square matrix samples with simulations on the final axis.
         """
 
     @abstractmethod
@@ -186,6 +211,9 @@ class MatrixDistributionBase(ABC):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Matrix-variate log density as a scalar or a coupled stochastic scalar.
         """
 
     def pdf(self, x: MatrixInput) -> DensityResult:
@@ -193,6 +221,9 @@ class MatrixDistributionBase(ABC):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Matrix-variate density as a scalar or a coupled stochastic scalar.
         """
         result = self.logpdf(x)
         if isinstance(result, StochasticScalar):
@@ -212,6 +243,11 @@ class MatrixDistributionBase(ABC):
 
         Returns:
             A named row-by-column variable with a stochastic scalar at each entry.
+
+        Raises:
+            ValueError: If n_sims is nonpositive or differs from the stochastic parameter
+                simulation count.
+            RuntimeError: If the sampler returns an invalid sample shape.
         """
         if n_sims is None:
             n_sims = config.n_sims

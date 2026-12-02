@@ -185,3 +185,34 @@ def f(x):
         "test.py:f: unindented References section",
         "test.py:f: missing argument x",
     }
+
+
+def test_fitting_argument_documentation_follows_signature_order():
+    """Keep public fitting docstrings in the same order as the callable signatures."""
+    import ast
+
+    from scripts.check_docstrings import ARGUMENT_SECTIONS, ROOT, section_entries
+
+    source = ROOT / "src" / "pal"
+    paths = [
+        source / "fitting" / "fit.py",
+        source / "fitting_remaining" / "fit.py",
+        *sorted((source / "distributions").glob("*.py")),
+    ]
+    for path in paths:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if node.name not in {"fit", "fit_distribution", "fit_remaining"}:
+                continue
+            args = node.args
+            expected = [a.arg for a in (*args.posonlyargs, *args.args)]
+            if expected and expected[0] in {"self", "cls"}:
+                expected.pop(0)
+            if args.vararg:
+                expected.append(args.vararg.arg)
+            expected.extend(a.arg for a in args.kwonlyargs)
+            if args.kwarg:
+                expected.append(args.kwarg.arg)
+            entries = section_entries(ast.get_docstring(node) or "", ARGUMENT_SECTIONS)
+            assert entries.names == expected, f"{path.name}:{node.lineno} {node.name}"

@@ -26,6 +26,10 @@ def _tail_fraction_pair(
         x: First positive argument of the continued fraction.
         y: Second positive argument of the continued fraction.
         alpha: Gamma shape; None selects the normal Mills ratio fraction.
+
+    Returns:
+        The fraction at x, the fraction at y, and their divided difference,
+        with NaN for unresolved entries.
     """
     # Normal Mills: 1/R(x) = x + C(x).
     # Upper gamma: x**alpha * exp(-x) / Gamma(alpha,x) = x+1-alpha+C(x).
@@ -62,6 +66,9 @@ def _positive_log_excess(log_x: np.ndarray, log_ratio: np.ndarray) -> np.ndarray
     Args:
         log_x: Logarithm of the positive attachment.
         log_ratio: Logarithm of the conditional mean divided by the attachment.
+
+    Returns:
+        Array of excess values in the original loss units.
     """
     return np.exp(log_x + log_ratio + np.log(-np.expm1(-log_ratio)))
 
@@ -73,6 +80,9 @@ def _repair_tail(ds: np.ndarray, out: np.ndarray, fallback: t.Callable[[float], 
         ds: Attachment levels, in the original loss units.
         out: Partially evaluated result array, updated where a fallback is needed.
         fallback: Scalar evaluator for unresolved attachment values.
+
+    Returns:
+        The updated output array, with NaN where the scalar fallback fails.
     """
     for i in np.flatnonzero(np.isnan(out) | (out <= 0)):
         try:

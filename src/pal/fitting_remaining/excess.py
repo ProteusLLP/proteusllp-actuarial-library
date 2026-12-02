@@ -24,9 +24,17 @@ def _count_tail_excess(
     need be representable. Only invoked when the ordinary moment ratio fails.
 
     Args:
-        k: First count in the conditional tail.
+        k: Floor of the attachment; the first strictly exceeding count is k plus one.
         d: Attachment in count units.
         ratio: Function giving the ratio of successive count probabilities.
+
+    Returns:
+        Conditional mean excess above d, using probabilities relative to the first
+        strictly exceeding count.
+
+    Raises:
+        ArithmeticError: If the first exceedance cannot be represented distinctly, a
+            probability ratio is negative or nonfinite, or the tail sum does not converge.
     """
     first = k + 1
     if first <= k:
@@ -51,8 +59,15 @@ def _mbbefd_excess(g: float, b: float, d: np.ndarray) -> np.ndarray:
 
     Args:
         g: MBBEFD inverse probability of a total loss.
-        b: Scale or second transformed coordinate, according to the kernel.
+        b: MBBEFD shape parameter b in natural coordinates.
         d: Attachment or policy limit in loss units.
+
+    Returns:
+        MBBEFD conditional mean excess with the same shape as d; attachments at or above
+        the upper endpoint of one produce NaN.
+
+    Raises:
+        ValueError: If g or b is nonfinite, g is below one, or b is negative.
     """
     if not np.isfinite(g) or not np.isfinite(b) or g < 1 or b < 0:
         raise ValueError("Invalid MBBEFD parameters")
@@ -101,9 +116,13 @@ def _student_t_excess(nu: float, mu: float, sigma: float, d: np.ndarray) -> np.n
 
     Args:
         nu: Degrees of freedom of Student's t distribution.
-        mu: Distribution location or mean parameter, under PAL's parameterisation.
-        sigma: Positive dispersion parameter; log-scale for LogNormal.
+        mu: Location of the Student's t distribution.
+        sigma: Positive scale of the Student's t distribution.
         d: Attachment or policy limit in loss units.
+
+    Returns:
+        Conditional mean excess in loss units for each attachment, or infinity when
+        nu is at most one and the conditional mean diverges.
     """
     if nu <= 1:
         return np.full(d.shape, np.inf)
@@ -132,6 +151,13 @@ def _ncx2_tail_excess(df: float, nonc: float, d: float) -> float:
         df: Degrees of freedom of the noncentral chi-squared distribution.
         nonc: Noncentrality parameter of the noncentral chi-squared distribution.
         d: Attachment or policy limit in loss units.
+
+    Returns:
+        Conditional mean excess above d, obtained from the ratio of tail-density integrals.
+
+    Raises:
+        ArithmeticError: If the integrated moments are nonfinite, nonpositive or fail
+            the relative integration-error checks.
     """
     rv = stats.ncx2(df, nonc)
     order = df / 2 - 1
@@ -145,6 +171,10 @@ def _ncx2_tail_excess(df: float, nonc: float, d: float) -> float:
 
         Args:
             t: Dimensionless integration coordinate.
+
+        Returns:
+            Density at d plus width times t relative to the density at d, evaluated through
+            stable Bessel ratios or the corresponding tail approximation.
         """
         u = width * t
         log_ratio = np.log1p(u / d)
@@ -179,6 +209,10 @@ def _ncx2_excess(df: float, nonc: float, d: np.ndarray) -> np.ndarray:
         df: Degrees of freedom of the noncentral chi-squared distribution.
         nonc: Noncentrality parameter of the noncentral chi-squared distribution.
         d: Attachment or policy limit in loss units.
+
+    Returns:
+        Noncentral chi-square conditional mean excess with the same shape as d, using
+        conditional tail integration where ordinary survival/moment ratios lose accuracy.
     """
     if nonc == 0:
         from .._mean_excess.gamma import _gamma_excess
@@ -207,8 +241,17 @@ def mean_excess_remaining(
     magnitude interpretation.
 
     Args:
-        distribution: PAL distribution class or instance used for the calculation.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        distribution: PAL distribution instance with fixed scalar parameters.
+        threshold: One or more attachment levels; exceedances are strictly above each level.
+
+    Returns:
+        Conditional mean excess for each threshold, as a scalar or an array matching the
+        threshold shape. Nonfinite thresholds and thresholds at or above a finite upper
+        endpoint produce NaN; a divergent conditional mean produces infinity.
+
+    Raises:
+        ValueError: If the family has no supported numeric mean excess or a parameter is stochastic.
+        TypeError: If the distribution has date-valued parameters.
     """
     from .. import distributions as _distributions
 
@@ -291,7 +334,10 @@ def mean_excess_remaining(
                     """Return the ratio of consecutive count probabilities.
 
                     Args:
-                        j: Index of the continued-fraction coefficient.
+                        j: Count at which to evaluate the ratio of the next mass to the current mass.
+
+                    Returns:
+                        Poisson mass at j plus one divided by its mass at j.
                     """
                     return lam / (j + 1)
 
@@ -306,7 +352,11 @@ def mean_excess_remaining(
                     """Return the ratio of consecutive count probabilities.
 
                     Args:
-                        j: Index of the continued-fraction coefficient.
+                        j: Count at which to evaluate the ratio of the next mass to the current mass.
+
+                    Returns:
+                        Binomial mass at j plus one divided by its mass at j, with zero at the upper endpoint
+                        or for the degenerate success probability of one.
                     """
                     return (n - j) / (j + 1) * p / (1 - p) if j < n and p < 1 else 0.0
 
@@ -320,7 +370,10 @@ def mean_excess_remaining(
                     """Return the ratio of consecutive count probabilities.
 
                     Args:
-                        j: Index of the continued-fraction coefficient.
+                        j: Count at which to evaluate the ratio of the next mass to the current mass.
+
+                    Returns:
+                        Negative Binomial mass at j plus one divided by its mass at j.
                     """
                     return (j + n) / (j + 1) * (1 - p)
 
@@ -339,7 +392,11 @@ def mean_excess_remaining(
                     """Return the ratio of consecutive count probabilities.
 
                     Args:
-                        j: Index of the continued-fraction coefficient.
+                        j: Count at which to evaluate the ratio of the next mass to the current mass.
+
+                    Returns:
+                        HyperGeometric mass at j plus one divided by its mass at j, with zero at the
+                        upper endpoint of the count support.
                     """
                     return (good - j) * (draws - j) / ((j + 1) * (bad - draws + j + 1)) if j < upper else 0.0
 

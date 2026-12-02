@@ -22,6 +22,9 @@ def _student_t_tail(values: t.Any, dof: float) -> t.Any:
     Args:
         values: Points at which to evaluate the tail probability.
         dof: Degrees of freedom of the Student's t distribution.
+
+    Returns:
+        The smaller Student's t tail probability at each supplied value.
     """
     if np.__name__ == "numpy":
         return special.stdtr(dof, -np.abs(values))
@@ -36,6 +39,9 @@ def _student_t_tail_from_beta(values: t.Any, dof: float) -> t.Any:
     Args:
         values: Points at which to evaluate the tail probability.
         dof: Degrees of freedom of the Student's t distribution.
+
+    Returns:
+        The smaller Student's t tail probability computed via the incomplete beta.
     """
     # The tail beyond |x| is I_z(dof/2, 1/2)/2 with z = dof/(dof + x^2), but z
     # rounds towards one near the centre. There the complementary form
@@ -55,8 +61,11 @@ def _student_t_cdf(values: t.Any, dof: float) -> t.Any:
     """Evaluate Student's t CDF without moving backend arrays to the host.
 
     Args:
-        dof: Degrees of freedom of the Student's t distribution.
         values: Values aligned with the simulations or component axis.
+        dof: Degrees of freedom of the Student's t distribution.
+
+    Returns:
+        Student's t cumulative probabilities on the active backend.
     """
     if np.__name__ == "numpy":
         return special.stdtr(dof, values)
@@ -71,6 +80,9 @@ def _student_t_pdf(values: t.Any, dof: float) -> t.Any:
     Args:
         values: Points at which to evaluate the density.
         dof: Degrees of freedom of the Student's t distribution.
+
+    Returns:
+        Student's t probability densities on the active backend.
     """
     log_normaliser = math.lgamma((dof + 1) / 2) - math.lgamma(dof / 2) - 0.5 * math.log(dof * math.pi)
     return np.exp(log_normaliser - (dof + 1) / 2 * np.log1p(values**2 / dof))
@@ -93,6 +105,9 @@ def _gauss_legendre(order: int) -> tuple[npt.NDArray[np.float64], npt.NDArray[np
 
     Args:
         order: Number of nodes.
+
+    Returns:
+        Host arrays of Gauss-Legendre nodes and weights.
     """
     nodes, weights = numpy.polynomial.legendre.leggauss(order)
     return nodes, weights
@@ -120,6 +135,9 @@ def _correlation_integral(
         upper: Upper limit of the angle.
         kernel: The derivative of the CDF with respect to the correlation as a
             function of q, without its 1 / (2 pi) factor.
+
+    Returns:
+        Integrated bivariate density contribution for each pair of coordinates.
     """
     nodes, weights = _gauss_legendre(_BIVARIATE_ORDER)
     w = np.asarray(0.5 * (nodes + 1))
@@ -173,6 +191,9 @@ def _bivariate_elliptical_cdf(
         kernel: The derivative with respect to the correlation as a function
             of q, without its 1 / (2 pi) factor.
         independent_at_zero: Whether the margins are independent at zero correlation.
+
+    Returns:
+        Joint cumulative probabilities in the broadcast input shape.
     """
     x, y = np.broadcast_arrays(np.asarray(x, dtype=float), np.asarray(y, dtype=float))
     shape = x.shape
@@ -203,6 +224,9 @@ def _bivariate_normal_cdf(x: t.Any, y: t.Any, rho: float) -> t.Any:
         x: First coordinate.
         y: Second coordinate.
         rho: Correlation, in [-1, 1].
+
+    Returns:
+        Standard bivariate normal joint cumulative probabilities.
     """
     return _bivariate_elliptical_cdf(x, y, rho, special.ndtr, lambda q: np.exp(-q / 2), independent_at_zero=True)
 
@@ -215,6 +239,9 @@ def _bivariate_t_cdf(x: t.Any, y: t.Any, rho: float, dof: float) -> t.Any:
         y: Second coordinate.
         rho: Correlation, in [-1, 1].
         dof: Degrees of freedom.
+
+    Returns:
+        Standard bivariate Student's t joint cumulative probabilities.
     """
     return _bivariate_elliptical_cdf(
         x,
@@ -231,6 +258,9 @@ def _log1mexp(value: t.Any) -> t.Any:
 
     Args:
         value: Negative arguments.
+
+    Returns:
+        Elementwise log of one minus exp(value).
     """
     # expm1 is accurate for x near zero and log1p for very negative x.
     with errstate(divide="ignore", invalid="ignore"):
@@ -243,6 +273,9 @@ def _logsumexp(values: t.Any, axis: int) -> t.Any:
     Args:
         values: Array of logarithms, at least one entry of which is finite.
         axis: Axis to reduce.
+
+    Returns:
+        Logarithm of the sum of exponentials with the specified axis removed.
     """
     peak = np.max(values, axis=axis, keepdims=True)
     with errstate(invalid="ignore"):
@@ -255,6 +288,9 @@ def _open_unit(value: _FloatArray) -> _FloatArray:
 
     Args:
         value: Uniform probabilities.
+
+    Returns:
+        Probabilities clipped away from both endpoints.
     """
     return t.cast(_FloatArray, np.clip(value, np.finfo(float).tiny, 1.0 - np.finfo(float).eps / 2))
 
@@ -264,6 +300,9 @@ def _log_expm1(value: _VineArray) -> _VineArray:
 
     Args:
         value: Non-negative arguments.
+
+    Returns:
+        Elementwise log of exp(value) minus one.
     """
     return value + np.log(-np.expm1(-value))
 
@@ -281,6 +320,9 @@ def _student_t_ppf_from_beta(probability: _VineArray, dof: float) -> _VineArray:
     Args:
         probability: Probabilities in the open unit interval.
         dof: Positive degrees of freedom.
+
+    Returns:
+        Student's t quantiles corresponding to the input probabilities.
     """
     tail = 2 * np.minimum(probability, 1 - probability)
     central = tail > 0.5
@@ -322,6 +364,9 @@ def _student_t_ppf(probability: _VineArray, dof: float) -> _VineArray:
     Args:
         probability: Probabilities in the open unit interval.
         dof: Positive degrees of freedom.
+
+    Returns:
+        Student's t quantiles on the active backend.
     """
     if np.__name__ != "numpy":
         return _student_t_ppf_from_beta(probability, dof)

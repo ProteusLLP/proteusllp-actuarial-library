@@ -33,13 +33,24 @@ def fit_remaining(
     Binomial and hypergeometric require known experiment sizes.
 
     Args:
-        distribution: PAL distribution class or instance used for the calculation.
-        observations: Observed values used in the likelihood or empirical estimate.
+        distribution: PAL distribution class to fit, from the supported non-severity families.
+        observations: Recorded observations used in the fitting calculation.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
         censored: Indicators that observations are right-censored at their recorded values.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
-        uncertainty_method: Method for estimating joint parameter uncertainty; none retains point estimates.
-        **options: Method-specific fitting or optimiser options.
+        threshold: Optional left-truncation level; None (default) means no truncation.
+            Only supported for the continuous families listed above.
+        uncertainty_method: Parameter uncertainty method. NONE (default) retains point
+            estimates; ASYMPTOTIC estimates joint covariance where supported.
+        **options: Family-specific options: optimizer, optimizer_options and initial_parameters
+            for numerical continuous or MBBEFD fits; loc and scale for Beta; n for Binomial;
+            population_size and n_draws for HyperGeometric; values for Categorical.
+
+    Returns:
+        FitResult containing the fitted distribution, parameters and likelihood diagnostics.
+
+    Raises:
+        ValueError: If the distribution family is unsupported, or censoring or truncation is
+            supplied for a family that does not support it.
     """
     if UncertaintyMethod(uncertainty_method) is not UncertaintyMethod.NONE:
         fitted = fit_remaining(

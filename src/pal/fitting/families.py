@@ -14,7 +14,11 @@ if t.TYPE_CHECKING:
 
 
 def _supported_families() -> tuple[type[DistributionBase], ...]:
-    """Resolve PAL class identities lazily to avoid circular imports."""
+    """Resolve PAL class identities lazily to avoid circular imports.
+
+    Returns:
+        Severity family classes handled by the core likelihood evaluator.
+    """
     from .. import distributions as _distributions
 
     return (
@@ -29,7 +33,11 @@ def _supported_families() -> tuple[type[DistributionBase], ...]:
 # parameterisations. Location is fixed at zero unless GPD has its location
 # fixed at the truncation threshold.
 def _other_families() -> tuple[type[DistributionBase], ...]:
-    """Return the other supported severity distribution classes."""
+    """Return the other supported severity distribution classes.
+
+    Returns:
+        Additional severity family classes handled by family-specific numerical estimators.
+    """
     from .. import distributions as _distributions
 
     return (
@@ -59,6 +67,12 @@ def _frozen_distribution(family: type[DistributionBase], params: dict[str, float
     Args:
         family: PAL distribution class selecting the mathematical parameterisation.
         params: Distribution parameter values in the family's natural coordinates.
+
+    Returns:
+        A fixed-parameter reference with density and survival methods matching the PAL family.
+
+    Raises:
+        ValueError: If the family has no reference implementation in this resolver.
     """
     from .. import distributions as _distributions
 

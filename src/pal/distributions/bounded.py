@@ -50,12 +50,6 @@ class Beta(DistributionBase):
     where :math:`I_x(\alpha, \beta)` is the regularized incomplete beta function,
     :math:`\Gamma` is the gamma function, :math:`\alpha` and :math:`\beta` are shape parameters,
     :math:`\sigma` is the scale parameter, and :math:`\mu` is the location parameter.
-
-    Parameters:
-        alpha: Alpha shape parameter :math:`\alpha > 0`.
-        beta: Beta shape parameter :math:`\beta > 0`.
-        scale: Scale parameter :math:`\sigma` (default 1.0).
-        loc: Location parameter :math:`\mu` (default 0.0).
     """
 
     @classmethod
@@ -76,16 +70,23 @@ class Beta(DistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            loc: Location shift applied to the distribution.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            scale: Positive scale parameter of the distribution.
-            threshold: Optional left-truncation level; None uses the complete lower support.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Recorded observations or censoring limits within the specified Beta support.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            threshold: Optional left-truncation level; None (default) means no truncation.
+            loc: Known lower support endpoint, fixed during fitting (default 0.0).
+            scale: Known positive support width, fixed during fitting (default 1.0).
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(
             cls,
@@ -106,6 +107,9 @@ class Beta(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Beta mean excess at each attachment.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -132,6 +136,9 @@ class Beta(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Beta cumulative probabilities at x.
         """
         alpha, beta, scale, loc = self._params.values()
         return _special_call(special.betainc, alpha, beta, (x - loc) / scale)  # type: ignore[return-type]
@@ -142,6 +149,9 @@ class Beta(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Beta quantiles at u, scaled and shifted to the support.
         """
         alpha, beta, scale, loc = self._params.values()
         return _special_call(special.betaincinv, alpha, beta, u) * scale + loc  # type: ignore[return-type]
@@ -153,6 +163,9 @@ class Beta(DistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Stochastic scalar of scaled and shifted beta draws.
         """
         alpha, beta, scale, loc = self._param_values
         return StochasticScalar(_sample_scaled_beta(rng, n_sims, alpha, beta, scale, loc))
@@ -235,10 +248,6 @@ class MBBEFD(DistributionBase):
     The parameters satisfy :math:`g \geq 1` and :math:`b \geq 0` and are
     required to be finite by this implementation.
 
-    Parameters:
-        g: Reciprocal of the total-loss probability.
-        b: Shape parameter.
-
     References:
         Bernegger, S. (1997). The Swiss Re Exposure Curves and the MBBEFD
         Distribution Class. ASTIN Bulletin 27(1), 99--111.
@@ -258,12 +267,19 @@ class MBBEFD(DistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed loss fractions in (0, 1], including interior losses and total losses
+                at 1.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(
             cls,
@@ -280,6 +296,9 @@ class MBBEFD(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            MBBEFD mean excess at each attachment, accounting for the total-loss atom.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -314,7 +333,14 @@ class MBBEFD(DistributionBase):
         return cls(g=g, b=b)
 
     def _validated_params(self) -> tuple[t.Any, t.Any]:
-        """Return parameters after checking the admissible region."""
+        """Return parameters after checking the admissible region.
+
+        Returns:
+            Validated g and b parameter values.
+
+        Raises:
+            ValueError: If g is nonfinite or below one, or b is nonfinite or negative.
+        """
         g, b = self._param_values
         g = xp.asarray(g)
         b = xp.asarray(b)
@@ -332,8 +358,12 @@ class MBBEFD(DistributionBase):
         """Preserve stochastic coupling for array-valued results.
 
         Args:
-            argument: Probability-function input used to preserve simulation coupling.
             result: Calculated probability or quantile, before wrapping with stochastic metadata.
+            argument: Probability-function input used to preserve simulation coupling.
+
+        Returns:
+            Scalar or array result, or a stochastic scalar coupled to the input and
+            distribution parameters.
         """
         candidates = (argument, *self._params.values())
         stochastic_inputs = [value for value in candidates if isinstance(value, StochasticScalar)]
@@ -350,6 +380,9 @@ class MBBEFD(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Cumulative probabilities at x, including the jump at one.
         """
         g, b = self._validated_params()
         values = xp.asarray(x.values if isinstance(x, StochasticScalar) else x)
@@ -379,6 +412,9 @@ class MBBEFD(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Damage-ratio quantiles at u, including the total-loss atom.
         """
         g, b = self._validated_params()
         probabilities = xp.asarray(u.values if isinstance(u, StochasticScalar) else u)
@@ -456,6 +492,9 @@ class MBBEFD(DistributionBase):
 
         The corresponding continuous limits are used for ``b=1`` and
         ``gb=1``. The degenerate boundary ``g=1`` or ``b=0`` has mean one.
+
+        Returns:
+            Expected damage ratio for fixed or stochastic parameters.
         """
         g, b = self._validated_params()
         degenerate = (g == 1) | (b == 0)
@@ -486,10 +525,6 @@ class Uniform(DistributionBase):
     For date bounds, every calendar date in the inclusive interval has equal
     probability. Datetime bounds give a continuous uniform distribution, with
     timestamps represented to microsecond precision.
-
-    Parameters:
-        a: Lower bound.
-        b: Upper bound, of the same kind as `a`.
     """
 
     @classmethod
@@ -503,9 +538,14 @@ class Uniform(DistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            observations: Observed values used to estimate the distribution parameters.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Numeric or calendar/date observations used to estimate support endpoints.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(cls, observations, weights=weights, uncertainty_method=uncertainty_method)
 
@@ -514,6 +554,9 @@ class Uniform(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Numeric uniform mean excess at each attachment.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -527,6 +570,11 @@ class Uniform(DistributionBase):
         Args:
             a: Lower endpoint of the uniform support.
             b: Upper endpoint of the uniform support.
+
+        Raises:
+            TypeError: If bounds mix numeric and date types.
+            ValueError: If date bounds contain NaT or the upper date bound precedes the lower
+                bound.
         """
         super().__init__(a=t.cast(t.Any, a), b=t.cast(t.Any, b))
         is_date_a = isinstance(a, (dt.date, np.datetime64))
@@ -541,6 +589,9 @@ class Uniform(DistributionBase):
 
                 Args:
                     value: Date or timestamp to inspect for non-midnight time information.
+
+                Returns:
+                    True for a datetime or a NumPy timestamp with sub-day precision.
                 """
                 if isinstance(value, dt.datetime):
                     return True
@@ -594,6 +645,12 @@ class Uniform(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Numeric or date-valued quantiles, with coupling preserved for stochastic inputs.
+
+        Raises:
+            ValueError: If date quantile probabilities lie outside the unit interval.
         """
         a, b = self._params.values()
         if self._date_unit is None:

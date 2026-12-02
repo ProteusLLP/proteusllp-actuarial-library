@@ -96,6 +96,9 @@ def _require_second(parameter2: float | None, family: str) -> float:
         parameter2: The second parameter, or None if it was not given.
         family: Name of the bivariate family, for the error message.
 
+    Returns:
+        The supplied second dependence parameter.
+
     Raises:
         ValueError: If the second parameter is missing.
     """
@@ -109,6 +112,9 @@ def _log_cosh(x: float) -> float:
 
     Args:
         x: Argument.
+
+    Returns:
+        Logarithm of the hyperbolic cosine of x.
     """
     x = abs(x)
     return x + math.log1p(math.exp(-2 * x)) - math.log(2)
@@ -125,6 +131,9 @@ def _integrate(
         upper: Upper limit.
         *points: Interior points at which the integrand is not smooth.
         args: Further arguments of the integrand.
+
+    Returns:
+        Numerical integral over the specified interval.
     """
     result = scipy.integrate.quad(
         function,
@@ -151,6 +160,9 @@ def _frank_tau(theta: float) -> float:
 
     Args:
         theta: Frank parameter.
+
+    Returns:
+        Frank Kendall's tau, including its sign.
     """
     if theta < 0:
         return -_frank_tau(-theta)
@@ -166,6 +178,9 @@ def _frank_rho(theta: float) -> float:
 
     Args:
         theta: Frank parameter.
+
+    Returns:
+        Frank Spearman's rho, including its sign.
     """
     if theta < 0:
         return -_frank_rho(-theta)
@@ -182,6 +197,9 @@ def _frank_beta(theta: float) -> float:
 
     Args:
         theta: Frank parameter.
+
+    Returns:
+        Frank Blomqvist's beta, including its sign.
     """
     if theta == 0:
         return 0.0
@@ -203,6 +221,9 @@ def _joe_tau_integrand(s: float, theta: float) -> float:
     Args:
         s: One minus the argument of the generator.
         theta: Joe parameter.
+
+    Returns:
+        Ratio of the Joe generator to its derivative at 1 - s.
     """
     log_p = theta * math.log(s)
     p = math.exp(log_p)
@@ -215,6 +236,9 @@ def _joe_tau(theta: float) -> float:
 
     Args:
         theta: Joe parameter, at least one.
+
+    Returns:
+        Joe Kendall's tau.
     """
     if theta == 1:
         return 0.0
@@ -228,6 +252,9 @@ def _joe_cdf_grid(theta: float, u: numpy.ndarray[t.Any, t.Any], v: numpy.ndarray
         theta: Joe parameter.
         u: First margin.
         v: Second margin.
+
+    Returns:
+        Joe joint cumulative probabilities on the host grid.
     """
     log_a = theta * numpy.log1p(-u)
     log_b = theta * numpy.log1p(-v)
@@ -241,6 +268,9 @@ def _joe_beta(theta: float) -> float:
 
     Args:
         theta: Joe parameter.
+
+    Returns:
+        Joe Blomqvist's beta.
     """
     return 3 - 2 * math.exp(math.log(2 - 2.0 ** (-theta)) / theta)
 
@@ -252,6 +282,9 @@ def _clayton_cdf_grid(theta: float, u: numpy.ndarray[t.Any, t.Any], v: numpy.nda
         theta: Clayton parameter, positive.
         u: First margin.
         v: Second margin.
+
+    Returns:
+        Clayton joint cumulative probabilities on the host grid.
     """
     # C = (1 + (u^-theta - 1) + (v^-theta - 1))^(-1/theta), in logarithms.
     first, second = -theta * numpy.log(u), -theta * numpy.log(v)
@@ -267,6 +300,9 @@ def _clayton_beta(theta: float) -> float:
 
     Args:
         theta: Clayton parameter.
+
+    Returns:
+        Clayton Blomqvist's beta.
     """
     if theta == 0:
         return 0.0
@@ -280,6 +316,9 @@ def _plackett_rho(delta: float) -> float:
 
     Args:
         delta: Plackett odds ratio.
+
+    Returns:
+        Plackett Spearman's rho.
     """
     excess = delta - 1
     if abs(excess) < 1e-2:
@@ -294,6 +333,9 @@ def _plackett_tau_integrand(v: float, u: float, delta: float) -> float:
         v: Second margin.
         u: First margin.
         delta: Plackett odds ratio.
+
+    Returns:
+        Product of the two first partial derivatives of the Plackett CDF.
     """
     s = 1 + (delta - 1) * (u + v)
     # S^2 - 4 delta (delta - 1) u v rewritten as a sum of non-negative terms.
@@ -308,6 +350,9 @@ def _plackett_tau(delta: float) -> float:
 
     Args:
         delta: Plackett odds ratio.
+
+    Returns:
+        Plackett Kendall's tau.
     """
     if delta == 1:
         return 0.0
@@ -330,6 +375,9 @@ def _student_t_tail_dependence(rho: float, dof: float) -> float:
     Args:
         rho: Correlation parameter.
         dof: Degrees of freedom of the copula.
+
+    Returns:
+        Tail dependence coefficient at the given correlation and degrees of freedom.
     """
     if rho >= 1:
         return 1.0
@@ -345,6 +393,9 @@ def _grid_nodes() -> tuple[numpy.ndarray[t.Any, t.Any], numpy.ndarray[t.Any, t.A
     The substitution flattens the integrand at the ends of the unit interval,
     where a copula's derivatives can be singular, and so restores the rapid
     convergence of Gauss-Legendre quadrature.
+
+    Returns:
+        Transformed quadrature nodes and Jacobian-adjusted weights.
     """
     x, w = numpy.polynomial.legendre.leggauss(_GRID_ORDER)
     x = 0.5 * (x + 1)
@@ -357,6 +408,9 @@ def _spearman_from_grid(cdf: t.Callable[[t.Any, t.Any], t.Any]) -> float:
 
     Args:
         cdf: Vectorised copula CDF on host arrays.
+
+    Returns:
+        Spearman's rho estimated by deterministic quadrature.
     """
     nodes, weights = _grid_nodes()
     u, v = numpy.meshgrid(nodes, nodes, indexing="ij")
@@ -427,6 +481,9 @@ def _expm1_minus_argument(delta: numpy.ndarray[t.Any, t.Any]) -> numpy.ndarray[t
 
     Args:
         delta: Arguments.
+
+    Returns:
+        Elementwise exp(delta) - 1 - delta.
     """
     small = numpy.abs(delta) < 0.25
     near = numpy.asarray(numpy.where(small, delta, 0.0), dtype=float)
@@ -447,6 +504,9 @@ def _gamma_log_peak(shape: float) -> float:
 
     Args:
         shape: Gamma shape parameter.
+
+    Returns:
+        Logarithm of the maximum density of the log-Gamma variable.
     """
     if shape < 10:
         return shape * math.log(shape) - shape - float(scipy.special.gammaln(shape))
@@ -460,6 +520,9 @@ def _gamma_log_density(delta: float, shape: float) -> float:
     Args:
         delta: Offset from the peak.
         shape: Gamma shape parameter.
+
+    Returns:
+        Log density relative to the peak at the supplied offset.
     """
     return -shape * float(_expm1_minus_argument(numpy.array(delta)))
 
@@ -471,6 +534,9 @@ def _gamma_edge_gap(reach: float, direction: float, shape: float) -> float:
         reach: Distance from the peak.
         direction: -1 for the lower side of the peak and 1 for the upper.
         shape: Gamma shape parameter.
+
+    Returns:
+        Relative log density minus the grid cutoff.
     """
     return _gamma_log_density(direction * reach, shape) + _T_GRID_CUT
 
@@ -486,6 +552,9 @@ def _student_t_grid(dof: float) -> tuple[numpy.ndarray[t.Any, t.Any], float]:
 
     Args:
         dof: Degrees of freedom.
+
+    Returns:
+        Uniform log-grid offsets and their spacing.
     """
     shape = dof / 2
     edges = []
@@ -533,6 +602,10 @@ def _new_moment_table(dof: float) -> _MomentTable:
 
     Args:
         dof: Degrees of freedom.
+
+    Returns:
+        Moment table containing quadrature and convolution data with an empty moment
+        array.
     """
     deltas, step = _student_t_grid(dof)
     size = deltas.shape[0]
@@ -589,6 +662,9 @@ def _student_t_moments(dof: float, count: int) -> numpy.ndarray[t.Any, t.Any]:
     Args:
         dof: Degrees of freedom.
         count: Number of moments, for n = 0, ..., count - 1.
+
+    Returns:
+        Array of odd moments of T, in ascending order.
     """
     _check_degrees_of_freedom(dof)
     if dof < _T_SMALL_DOF:
@@ -635,6 +711,9 @@ def _small_dof_moments(dof: float, count: int) -> numpy.ndarray[t.Any, t.Any]:
     Args:
         dof: Degrees of freedom, below the small-dof limit.
         count: Number of moments, for n = 0, ..., count - 1.
+
+    Returns:
+        Array of odd moments of T from the small-degrees-of-freedom integral.
     """
     shape = dof / 2
     if dof <= _T_ZERO_DOF_LIMIT:
@@ -685,6 +764,9 @@ def _arcsin_coefficients(count: int) -> numpy.ndarray[t.Any, t.Any]:
 
     Args:
         count: Number of coefficients.
+
+    Returns:
+        Array of the requested arcsine series coefficients.
     """
     n = numpy.arange(count)
     log_coefficient = (
@@ -698,6 +780,9 @@ def _log_gamma_and_sign(x: float) -> tuple[float, float]:
 
     Args:
         x: Argument, not a non-positive integer.
+
+    Returns:
+        Log absolute Gamma value and its sign, respectively.
     """
     return float(scipy.special.gammaln(x)), float(scipy.special.gammasgn(x))
 
@@ -752,6 +837,10 @@ def _expansion_table(shape: float) -> _ExpansionTable:
 
     Args:
         shape: Gamma shape parameter, degrees of freedom over two.
+
+    Returns:
+        Expansion table containing the regular and singular coefficients and their
+        slopes.
     """
     count = max(_T_EXPANSION_MIN_TERMS, int(_T_EXPANSION_TERMS_PER_SHAPE * shape) + _T_EXPANSION_MIN_TERMS)
     exponent = shape - 0.5
@@ -809,6 +898,9 @@ def _horner(coefficients: numpy.ndarray[t.Any, t.Any], x: numpy.ndarray[t.Any, t
     Args:
         coefficients: Polynomial coefficients.
         x: Points at which to evaluate it.
+
+    Returns:
+        Polynomial values at x.
     """
     result = numpy.zeros_like(x)
     for coefficient in coefficients[::-1]:
@@ -824,6 +916,10 @@ def _expansion_values(
     Args:
         shape: Gamma shape parameter, degrees of freedom over two.
         w: Values of 1 - rho^2.
+
+    Returns:
+        One minus Spearman's rho and its derivative with respect to linear correlation
+        (the derivative of rho_S), respectively.
     """
     table = _expansion_table(shape)
     one_minus = w * _horner(table.regular, w) + w ** (table.exponent + 1) * _horner(table.singular, w)
@@ -837,6 +933,9 @@ def _lagrange_weights(x: float, nodes: t.Sequence[float]) -> numpy.ndarray[t.Any
     Args:
         x: Point to interpolate to.
         nodes: Distinct interpolation nodes.
+
+    Returns:
+        Interpolation weights in node order.
     """
     weights = numpy.ones(len(nodes))
     for i, node in enumerate(nodes):
@@ -860,6 +959,10 @@ def _student_t_expansion(
     Args:
         dof: Degrees of freedom, at most the expansion's limit.
         w: Values of 1 - rho^2.
+
+    Returns:
+        One minus Spearman's rho and the derivative of Spearman's rho with respect to
+        linear correlation.
     """
     odd = max(1.0, 2 * round((dof - 1) / 2) + 1)
     if abs(dof - odd) >= _T_ODD_REGION:
@@ -886,6 +989,9 @@ def _student_t_series_terms(magnitude: numpy.ndarray[t.Any, t.Any], dof: float) 
     Args:
         magnitude: Absolute correlations.
         dof: Degrees of freedom.
+
+    Returns:
+        Number of series terms required for each absolute correlation.
     """
     squared = magnitude * magnitude
     tiers = numpy.zeros(magnitude.shape, dtype=int)
@@ -1000,6 +1106,9 @@ def _student_t_rho_array(rho: numpy.ndarray[t.Any, t.Any], dof: float) -> numpy.
     Args:
         rho: Correlations in [-1, 1].
         dof: Degrees of freedom.
+
+    Returns:
+        Array of Spearman's rho values, with the input shape.
     """
     _check_degrees_of_freedom(dof)
     rho = numpy.asarray(rho, dtype=float)
@@ -1022,6 +1131,9 @@ def _student_t_rho(rho: float, dof: float) -> float:
     Args:
         rho: Correlation parameter in [-1, 1].
         dof: Degrees of freedom.
+
+    Returns:
+        Spearman's rho for the specified linear correlation and degrees of freedom.
     """
     return float(_student_t_rho_array(numpy.array([rho]), dof)[0])
 
@@ -1094,6 +1206,9 @@ def _pickands(spec: PairSpec, w: float) -> tuple[float, float]:
 
     Returns:
         The function and its derivative at w.
+
+    Raises:
+        ValueError: If the specified family is not an extreme-value family.
     """
     family, theta, second, dimension = spec
     log_w, log_v = math.log(w), math.log1p(-w)
@@ -1142,6 +1257,9 @@ def _extreme_value_kendall_integrand(w: float, spec: PairSpec) -> float:
     Args:
         w: Point in the open unit interval.
         spec: The extreme-value family and its parameters.
+
+    Returns:
+        Integrand for Kendall's tau after integration by parts.
     """
     value, slope = _pickands(spec, w)
     return -slope * ((1 - 2 * w) * value - w * (1 - w) * slope) / (value * value)
@@ -1153,6 +1271,9 @@ def _extreme_value_rho_integrand(w: float, spec: PairSpec) -> float:
     Args:
         w: Point in the open unit interval.
         spec: The extreme-value family and its parameters.
+
+    Returns:
+        Reciprocal of the squared sum of one and the Pickands function.
     """
     return 1 / (1 + _pickands(spec, w)[0]) ** 2
 
@@ -1162,6 +1283,9 @@ def _extreme_value_kendall(spec: PairSpec) -> float:
 
     Args:
         spec: The extreme-value family and its parameters.
+
+    Returns:
+        Kendall's tau of the specified extreme-value copula.
     """
     return _integrate(_extreme_value_kendall_integrand, 0.0, 1.0, 0.5, args=(spec,))
 
@@ -1171,6 +1295,9 @@ def _extreme_value_rho(spec: PairSpec) -> float:
 
     Args:
         spec: The extreme-value family and its parameters.
+
+    Returns:
+        Spearman's rho of the specified extreme-value copula.
     """
     return 12 * _integrate(_extreme_value_rho_integrand, 0.0, 1.0, 0.5, args=(spec,)) - 3
 
@@ -1180,6 +1307,9 @@ def _extreme_value_upper_tail(spec: PairSpec) -> float:
 
     Args:
         spec: The extreme-value family and its parameters.
+
+    Returns:
+        Upper tail dependence coefficient of the specified extreme-value copula.
     """
     return 2 - 2 * _pickands(spec, 0.5)[0]
 
@@ -1195,6 +1325,9 @@ def _tail_dependence(spec: PairSpec, *, upper: bool) -> float:
     Args:
         spec: The family and its parameters.
         upper: Whether to evaluate the upper (otherwise lower) coefficient.
+
+    Returns:
+        Requested upper or lower tail dependence coefficient.
     """
     family, theta, second, _ = spec
     if family == "gaussian":
@@ -1225,6 +1358,9 @@ def pair_measure(measure: Measure, spec: PairSpec) -> float:
 
     Returns:
         The value of the measure.
+
+    Raises:
+        ValueError: If the pair copula family is unknown.
     """
     family, theta, second, _ = spec
     if measure == "lower_tail_dependence":
@@ -1291,6 +1427,9 @@ def _measure_at(measure: Measure, family: str, parameter2: float | None, paramet
         family: Name of the bivariate family.
         parameter2: The second parameter of the family, if it has one.
         parameter: The primary parameter.
+
+    Returns:
+        Value of the requested measure at the given primary parameter.
     """
     return pair_measure(measure, PairSpec(family, parameter, parameter2))
 
@@ -1311,6 +1450,9 @@ def _solve(
         bracket: Interval of admissible parameters to search.
         name: Description of the measure, for the error message.
         decreasing: Whether the measure decreases as the parameter increases.
+
+    Returns:
+        Parameter attaining the target measure within the supported bracket.
 
     Raises:
         ValueError: If the target is outside the range the family can attain.
@@ -1355,6 +1497,9 @@ def _symmetric(
         bracket: Interval of the parameter for positive dependence.
         name: Description of the measure, for the error message.
         reciprocal: Whether the reflection is the reciprocal rather than the negation.
+
+    Returns:
+        Parameter attaining the signed measure, reflected if necessary.
     """
     if value == 0:
         return 1.0 if reciprocal else 0.0
@@ -1370,6 +1515,9 @@ def _check_range(value: float, measure: Measure) -> None:
     Args:
         value: Value of the measure.
         measure: The measure.
+
+    Raises:
+        ValueError: If the measure value is nonfinite or outside its admissible interval.
     """
     tail = measure in ("lower_tail_dependence", "upper_tail_dependence")
     if not math.isfinite(value) or not (0.0 <= value <= 1.0 if tail else -1.0 <= value <= 1.0):
@@ -1499,9 +1647,14 @@ def _student_t_correlations_from_rho(values: numpy.ndarray[t.Any, t.Any], dof: f
 
     Values within 1e-11 of plus or minus one give correlation plus or minus one.
 
-    Raises:
-        ValueError: If a value is closer to one than any supported correlation reaches, yet not
-            within 1e-11 of it. That only happens for degrees of freedom below about one.
+    Returns:
+        Linear correlations corresponding to the requested rank correlations, with the
+        input shape.
+
+    Notes:
+        The underlying inversion raises ValueError if a value is closer to one
+        than any supported correlation reaches, yet not within 1e-11 of it.
+        This occurs only for degrees of freedom below about one.
     """
     _check_degrees_of_freedom(dof)
     values = numpy.asarray(values, dtype=float)
@@ -1525,6 +1678,9 @@ def _student_t_correlation_from_rho(value: float, dof: float) -> float:
     Args:
         value: Required Spearman's rho, in [-1, 1].
         dof: Degrees of freedom.
+
+    Returns:
+        Linear correlation attaining the requested Spearman's rho.
     """
     return float(_student_t_correlations_from_rho(numpy.array([value]), dof)[0])
 
@@ -1535,6 +1691,12 @@ def _unattainable(name: str, value: float) -> t.NoReturn:
     Args:
         name: Description of the measure.
         value: The requested value.
+
+    Returns:
+        Never returns.
+
+    Raises:
+        ValueError: Always, because the requested measure is unattainable.
     """
     raise ValueError(f"{name} of {value:g} cannot be attained by this family")
 
@@ -1545,6 +1707,9 @@ def _correlation_from_tail_dependence(coefficient: float, dof: float) -> float:
     Args:
         coefficient: Tail dependence coefficient in [0, 1].
         dof: Degrees of freedom of the copula.
+
+    Returns:
+        Linear correlation corresponding to the supplied tail dependence.
     """
     if coefficient >= 1:
         return 1.0
@@ -1562,6 +1727,12 @@ def _parameter_from_tail_dependence(measure: Measure, value: float, family: str)
         measure: Which tail dependence coefficient is specified.
         value: Required coefficient.
         family: Name of the bivariate family.
+
+    Returns:
+        Primary dependence parameter attaining the specified tail coefficient.
+
+    Raises:
+        NotImplementedError: If the family has no applicable tail dependence coefficient.
     """
     upper = measure == "upper_tail_dependence"
     name = measure.replace("_", " ")

@@ -64,6 +64,12 @@ class Copula(ABC):
             n_sims: Number of simulations to generate.
             rng: Random number generator.
 
+        Returns:
+            Array of latent multivariate samples with variables in rows and simulations in
+            columns.
+
+        Raises:
+            NotImplementedError: If the subclass does not implement latent sampling.
         """
         raise NotImplementedError("Subclasses must implement this method.")
 
@@ -147,9 +153,11 @@ class Copula(ABC):
             The copula at each point, with the shape of ``u`` without its last axis.
 
         Raises:
-            ValueError: If a point has the wrong number of coordinates or lies
-                outside the unit hypercube.
-            NotImplementedError: If this copula has no CDF available.
+            ValueError: If the input has the wrong coordinate count or lies outside the
+                unit hypercube.
+
+        Notes:
+            The subclass evaluator may raise NotImplementedError if no CDF is available.
         """
         points = np.asarray(u, dtype=float)
         if points.ndim == 0:
@@ -172,6 +180,12 @@ class Copula(ABC):
 
         Args:
             points: Array with one row per point and one column per dimension.
+
+        Returns:
+            Joint cumulative probabilities for points in the open unit hypercube.
+
+        Raises:
+            NotImplementedError: If the subclass does not provide a CDF.
         """
         raise NotImplementedError(f"{type(self).__name__} does not provide a CDF")
 
@@ -181,6 +195,13 @@ class Copula(ABC):
         Args:
             i: Index of the first variable.
             j: Index of the second variable.
+
+        Returns:
+            PairSpec describing the bivariate margin of variables i and j.
+
+        Raises:
+            NotImplementedError: If the subclass does not provide pairwise dependence
+                measures.
         """
         raise NotImplementedError(f"{type(self).__name__} does not provide pairwise dependence measures")
 
@@ -191,6 +212,13 @@ class Copula(ABC):
             measure: The measure to evaluate.
             i: Index of the first variable.
             j: Index of the second variable.
+
+        Returns:
+            Value of the requested dependence measure for variables i and j.
+
+        Raises:
+            ValueError: If either index is outside the copula dimension or both indices are
+                equal.
         """
         dimension = getattr(self, "dimension", None)
         for index in (i, j):
@@ -205,6 +233,12 @@ class Copula(ABC):
 
         Args:
             measure: The measure to evaluate.
+
+        Returns:
+            Symmetric matrix of pairwise dependence measures.
+
+        Raises:
+            ValueError: If the copula dimension is unavailable.
         """
         dimension = getattr(self, "dimension", None)
         if dimension is None:
@@ -237,8 +271,8 @@ class Copula(ABC):
         Returns:
             Kendall's tau, in :math:`[-1, 1]`.
 
-        Raises:
-            NotImplementedError: If the copula does not provide dependence measures.
+        Notes:
+            The underlying calculation raises NotImplementedError if the copula does not provide dependence measures.
         """
         return self._pair_measure("kendall_tau", i, j)
 
@@ -256,8 +290,8 @@ class Copula(ABC):
         Returns:
             Spearman's rho, in :math:`[-1, 1]`.
 
-        Raises:
-            NotImplementedError: If the copula does not provide dependence measures.
+        Notes:
+            The underlying calculation raises NotImplementedError if the copula does not provide dependence measures.
         """
         return self._pair_measure("spearman_rho", i, j)
 
@@ -274,8 +308,8 @@ class Copula(ABC):
         Returns:
             Blomqvist's beta, in :math:`[-1, 1]`.
 
-        Raises:
-            NotImplementedError: If the copula does not provide dependence measures.
+        Notes:
+            The underlying calculation raises NotImplementedError if the copula does not provide dependence measures.
         """
         return self._pair_measure("blomqvist_beta", i, j)
 
@@ -294,8 +328,8 @@ class Copula(ABC):
         Returns:
             The lower tail dependence coefficient, in :math:`[0, 1]`.
 
-        Raises:
-            NotImplementedError: If the copula does not provide dependence measures.
+        Notes:
+            The underlying calculation raises NotImplementedError if the copula does not provide dependence measures.
         """
         return self._pair_measure("lower_tail_dependence", i, j)
 
@@ -314,8 +348,8 @@ class Copula(ABC):
         Returns:
             The upper tail dependence coefficient, in :math:`[0, 1]`.
 
-        Raises:
-            NotImplementedError: If the copula does not provide dependence measures.
+        Notes:
+            The underlying calculation raises NotImplementedError if the copula does not provide dependence measures.
         """
         return self._pair_measure("upper_tail_dependence", i, j)
 
@@ -371,9 +405,11 @@ class Copula(ABC):
                       a list of VectorLike instances.
 
         Raises:
-            TypeError: If list contains non-StochasticScalar values.
-            ValueError: If variables have inconsistent simulation counts, or
-                their number differs from the copula's dimension.
+            ValueError: If variables have inconsistent simulation counts, or their number
+                differs from the copula dimension.
+
+        Notes:
+            The underlying coupling validation may raise TypeError for non-StochasticScalar list entries.
         """
         variables_list = list(variables)
         # A copula built without a dimension takes it from the variables. One
@@ -502,6 +538,9 @@ class _SingleParameterCopula(Copula):
         Args:
             parameter: Value of the copula's dependence parameter.
             dimension: Number of variables, where the copula has one.
+
+        Returns:
+            Copula of the subclass family with the requested parameter and dimension.
         """
 
     @classmethod
@@ -512,6 +551,9 @@ class _SingleParameterCopula(Copula):
             measure: The dependence measure that is specified.
             value: Required value of the measure.
             dimension: Number of variables, where the copula has one.
+
+        Returns:
+            Copula whose bivariate margins attain the requested dependence measure.
         """
         return cls._from_pair_parameter(pair_parameter(measure, value, cls._pair_family), dimension)
 
@@ -526,9 +568,9 @@ class _SingleParameterCopula(Copula):
         Returns:
             The copula with that rank correlation.
 
-        Raises:
-            ValueError: If the family cannot attain the value, for example a
-                negative tau for a family with positive dependence only.
+        Notes:
+            The underlying calculation raises ValueError if the family cannot attain the value, for example a
+            negative tau for a family with positive dependence only.
         """
         return cls._from_measure("kendall_tau", tau, dimension)
 
@@ -543,8 +585,8 @@ class _SingleParameterCopula(Copula):
         Returns:
             The copula with that rank correlation.
 
-        Raises:
-            ValueError: If the family cannot attain the value.
+        Notes:
+            The underlying calculation raises ValueError if the family cannot attain the value.
         """
         return cls._from_measure("spearman_rho", rho, dimension)
 
@@ -559,8 +601,8 @@ class _SingleParameterCopula(Copula):
         Returns:
             The copula with that medial correlation.
 
-        Raises:
-            ValueError: If the family cannot attain the value.
+        Notes:
+            The underlying calculation raises ValueError if the family cannot attain the value.
         """
         return cls._from_measure("blomqvist_beta", beta, dimension)
 
@@ -581,7 +623,9 @@ class _SingleParameterCopula(Copula):
 
         Raises:
             NotImplementedError: If the family has no tail dependence.
-            ValueError: If the family cannot attain the value.
+
+        Notes:
+            The underlying parameter inversion may raise ValueError for unattainable coefficients.
         """
         if cls._tail is None:
             raise NotImplementedError(f"{cls.__name__} has no tail dependence to specify")

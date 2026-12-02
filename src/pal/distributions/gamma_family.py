@@ -72,14 +72,23 @@ class Gamma(DistributionBase):
         """Fit this distribution by maximum likelihood, with truncation and censoring.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -98,6 +107,9 @@ class Gamma(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Gamma conditional mean excess at each threshold.
         """
         return mean_excess(self, threshold)
 
@@ -122,6 +134,9 @@ class Gamma(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Gamma cumulative probabilities at x.
         """
         self._validate_probability_inputs(x)
         alpha, theta, loc = self._params.values()
@@ -133,6 +148,9 @@ class Gamma(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Gamma quantiles at u.
         """
         self._validate_probability_inputs(u)
         alpha, theta, loc = self._params.values()
@@ -146,6 +164,9 @@ class Gamma(DistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Gamma random draws as a stochastic scalar.
         """
         alpha, theta, loc = self._param_values
         return StochasticScalar(_sample_shifted_gamma(rng, n_sims, alpha, theta, loc))
@@ -157,12 +178,6 @@ class TransformedGamma(DistributionBase):
     If :math:`G\sim\mathrm{Gamma}(\alpha,1)`, then
     :math:`X=\mathrm{loc}+\theta G^{1/\tau}`.
     Gamma is recovered at ``tau=1`` and Weibull at ``alpha=1``.
-
-    Args:
-        alpha: Positive shape of the underlying unit-scale Gamma.
-        theta: Positive scale of the transformed loss.
-        tau: Positive power of the standardized loss.
-        loc: Lower support endpoint.
     """
 
     def __init__(
@@ -179,6 +194,9 @@ class TransformedGamma(DistributionBase):
             theta: Positive scale.
             tau: Positive transformation power.
             loc: Location shift.
+
+        Raises:
+            ValueError: If alpha, theta or tau contains a nonpositive or nonfinite value.
         """
         super().__init__(alpha=alpha, theta=theta, tau=tau, loc=loc)
         for name in ("alpha", "theta", "tau"):
@@ -203,14 +221,23 @@ class TransformedGamma(DistributionBase):
         """Fit the three positive parameters with location fixed at zero.
 
         Args:
-            observations: Observed losses or censoring limits.
-            uncertainty_method: Optional joint parameter uncertainty approximation.
-            optimizer: Numerical optimizer.
-            optimizer_options: Options passed to the optimizer.
-            initial_parameters: Optional natural starting parameters.
-            threshold: Left-truncation threshold.
-            censored: Right-censoring flags.
-            weights: Nonnegative observation weights.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -229,6 +256,9 @@ class TransformedGamma(DistributionBase):
 
         Args:
             threshold: Attachment level or array of attachment levels.
+
+        Returns:
+            Transformed Gamma conditional mean excess at each threshold.
         """
         return mean_excess(self, threshold)
 
@@ -238,6 +268,9 @@ class TransformedGamma(DistributionBase):
 
         Args:
             x: Evaluation point.
+
+        Returns:
+            Transformed Gamma cumulative probabilities at x.
         """
         self._validate_probability_inputs(x)
 
@@ -250,6 +283,9 @@ class TransformedGamma(DistributionBase):
                 theta: Loss scale.
                 tau: Transformation power.
                 loc: Location shift.
+
+            Returns:
+                Transformed Gamma cumulative probabilities on the active backend.
             """
             z = xp.maximum((value - loc) / theta, 0.0)
             return special.gammainc(alpha, z**tau)
@@ -262,6 +298,9 @@ class TransformedGamma(DistributionBase):
 
         Args:
             u: Cumulative probability.
+
+        Returns:
+            Transformed Gamma quantiles at u.
         """
         self._validate_probability_inputs(u)
 
@@ -274,6 +313,9 @@ class TransformedGamma(DistributionBase):
                 theta: Loss scale.
                 tau: Transformation power.
                 loc: Location shift.
+
+            Returns:
+                Transformed Gamma quantiles on the active backend.
             """
             return loc + theta * special.gammaincinv(alpha, prob) ** (1 / tau)
 
@@ -286,6 +328,9 @@ class TransformedGamma(DistributionBase):
         Args:
             n_sims: Number of simulations.
             rng: MC or randomized QMC generator.
+
+        Returns:
+            Transformed Gamma random draws as a stochastic scalar.
         """
         alpha, theta, tau, loc = self._param_values
         samples = _sample_rng(rng, "gamma", n_sims, alpha, 1.0)
@@ -299,12 +344,6 @@ class InverseTransformedGamma(DistributionBase):
     :math:`X=\mathrm{loc}+\theta G^{-1/\tau}`.
     Inverse Gamma is recovered at ``tau=1`` and inverse Weibull at ``alpha=1``.
     A positive raw moment of order r exists exactly when ``r < alpha * tau``.
-
-    Args:
-        alpha: Positive shape of the underlying unit-scale Gamma.
-        theta: Positive scale of the transformed loss.
-        tau: Positive inverse transformation power.
-        loc: Lower support endpoint.
     """
 
     def __init__(
@@ -321,6 +360,9 @@ class InverseTransformedGamma(DistributionBase):
             theta: Positive scale.
             tau: Positive transformation power.
             loc: Location shift.
+
+        Raises:
+            ValueError: If alpha, theta or tau contains a nonpositive or nonfinite value.
         """
         super().__init__(alpha=alpha, theta=theta, tau=tau, loc=loc)
         for name in ("alpha", "theta", "tau"):
@@ -345,14 +387,23 @@ class InverseTransformedGamma(DistributionBase):
         """Fit the three positive parameters with location fixed at zero.
 
         Args:
-            observations: Observed losses or censoring limits.
-            uncertainty_method: Optional joint parameter uncertainty approximation.
-            optimizer: Numerical optimizer.
-            optimizer_options: Options passed to the optimizer.
-            initial_parameters: Optional natural starting parameters.
-            threshold: Left-truncation threshold.
-            censored: Right-censoring flags.
-            weights: Nonnegative observation weights.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -371,6 +422,9 @@ class InverseTransformedGamma(DistributionBase):
 
         Args:
             threshold: Attachment level or array of attachment levels.
+
+        Returns:
+            Inverse transformed Gamma conditional mean excess at each threshold.
         """
         return mean_excess(self, threshold)
 
@@ -380,6 +434,9 @@ class InverseTransformedGamma(DistributionBase):
 
         Args:
             x: Evaluation point.
+
+        Returns:
+            Inverse transformed Gamma cumulative probabilities at x.
         """
         self._validate_probability_inputs(x)
 
@@ -392,6 +449,9 @@ class InverseTransformedGamma(DistributionBase):
                 theta: Loss scale.
                 tau: Transformation power.
                 loc: Location shift.
+
+            Returns:
+                Inverse transformed Gamma cumulative probabilities on the active backend.
             """
             shifted = xp.asarray(value - loc, dtype=float)
             positive = shifted > 0
@@ -407,6 +467,9 @@ class InverseTransformedGamma(DistributionBase):
 
         Args:
             u: Cumulative probability.
+
+        Returns:
+            Inverse transformed Gamma quantiles at u.
         """
         self._validate_probability_inputs(u)
 
@@ -419,6 +482,9 @@ class InverseTransformedGamma(DistributionBase):
                 theta: Loss scale.
                 tau: Transformation power.
                 loc: Location shift.
+
+            Returns:
+                Inverse transformed Gamma quantiles on the active backend.
             """
             return loc + theta * special.gammainccinv(alpha, prob) ** (-1 / tau)
 
@@ -431,6 +497,9 @@ class InverseTransformedGamma(DistributionBase):
         Args:
             n_sims: Number of simulations.
             rng: MC or randomized QMC generator.
+
+        Returns:
+            Inverse transformed Gamma random draws as a stochastic scalar.
         """
         alpha, theta, tau, loc = self._param_values
         samples = _sample_rng(rng, "gamma", n_sims, alpha, 1.0)
@@ -471,10 +540,6 @@ class NonCentralChiSquared(DistributionBase):
         \qquad
         \operatorname{Var}(X)=2(\nu+2\lambda).
 
-    Parameters:
-        df: Degrees of freedom :math:`\nu>0`.
-        nonc: Noncentrality parameter :math:`\lambda\geq0`.
-
     Notes:
         Random generation supports both CPU and GPU execution. CDF and inverse
         CDF evaluation are currently supported on the CPU only.
@@ -496,14 +561,21 @@ class NonCentralChiSquared(DistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Optional left-truncation level; None uses the complete lower support.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Finite nonnegative observations or right-censoring limits.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            threshold: Optional left-truncation level; None (default) means no truncation.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(
             cls,
@@ -522,6 +594,9 @@ class NonCentralChiSquared(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Noncentral chi-squared conditional mean excess at each threshold.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -539,7 +614,14 @@ class NonCentralChiSquared(DistributionBase):
         super().__init__(df=df, nonc=nonc)
 
     def _validated_params(self) -> tuple[t.Any, t.Any]:
-        """Return parameters after checking the admissible region."""
+        """Return parameters after checking the admissible region.
+
+        Returns:
+            Validated degrees of freedom and noncentrality parameter.
+
+        Raises:
+            ValueError: If df is nonpositive or nonc is negative.
+        """
         df, nonc = self._param_values
         if bool(xp.any(xp.asarray(df) <= 0)):
             raise ValueError("df must be strictly positive.")
@@ -553,6 +635,12 @@ class NonCentralChiSquared(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Noncentral chi-squared cumulative probabilities at x.
+
+        Raises:
+            NotImplementedError: If the active backend is CuPy.
         """
         if xp.__name__ == "cupy":
             raise NotImplementedError("NonCentralChiSquared CDF is not supported on GPU.")
@@ -570,6 +658,12 @@ class NonCentralChiSquared(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Noncentral chi-squared quantiles at u.
+
+        Raises:
+            NotImplementedError: If the active backend is CuPy.
         """
         if xp.__name__ == "cupy":
             raise NotImplementedError("NonCentralChiSquared inverse CDF is not supported on GPU.")
@@ -588,6 +682,9 @@ class NonCentralChiSquared(DistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Noncentral chi-squared random draws as a stochastic scalar.
         """
         df, nonc = self._validated_params()
         return StochasticScalar(_sample_rng(rng, "noncentral_chisquare", n_sims, df, nonc))
@@ -625,14 +722,23 @@ class InverseGamma(DistributionBase):
         """Estimate distribution parameters by maximum likelihood.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -651,6 +757,9 @@ class InverseGamma(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Inverse Gamma conditional mean excess at each threshold.
         """
         return mean_excess(self, threshold)
 
@@ -675,6 +784,9 @@ class InverseGamma(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse Gamma cumulative probabilities at x.
         """
         alpha, theta, loc = self._params.values()
         return _special_call(special.gammaincc, alpha, np.divide(theta, (x - loc)))  # type: ignore[return-value]
@@ -685,6 +797,9 @@ class InverseGamma(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Inverse Gamma quantiles at u.
         """
         alpha, theta, loc = self._params.values()
         return t.cast(ReturnType, np.divide(theta, _special_call(special.gammainccinv, alpha, u)) + loc)
@@ -723,14 +838,23 @@ class LogGamma(DistributionBase):
         """Estimate a log-gamma distribution by maximum likelihood.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -749,6 +873,9 @@ class LogGamma(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Log-Gamma conditional mean excess at each threshold.
         """
         return mean_excess(self, threshold)
 
@@ -758,15 +885,21 @@ class LogGamma(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Log-Gamma cumulative probabilities at x.
         """
 
         def evaluate(values: t.Any, alpha: t.Any, beta: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
+                values: Loss values at which to evaluate the CDF.
                 alpha: First shape parameter of the distribution.
                 beta: Positive scale of the underlying log-loss gamma variable.
-                values: Values of the categories in their specified order.
+
+            Returns:
+                Log-Gamma cumulative probabilities on the active backend.
             """
             values, alpha, beta = (xp.asarray(v) for v in (values, alpha, beta))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
@@ -782,15 +915,21 @@ class LogGamma(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Log-Gamma quantiles at u.
         """
 
         def evaluate(values: t.Any, alpha: t.Any, beta: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
+                values: Cumulative probabilities at which to evaluate the quantile.
                 alpha: First shape parameter of the distribution.
                 beta: Positive scale of the underlying log-loss gamma variable.
-                values: Values of the categories in their specified order.
+
+            Returns:
+                Log-Gamma quantiles on the active backend.
             """
             values, alpha, beta = (xp.asarray(v) for v in (values, alpha, beta))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
@@ -819,10 +958,6 @@ class InverseGaussian(DistributionBase):
 
     The inverse Gaussian distribution is widely used in operational risk modeling
     (Basel II) and for first passage time problems.
-
-    Parameters:
-        mu: Mean parameter :math:`\mu`.
-        lambda_: Shape parameter :math:`\lambda`.
     """
 
     @classmethod
@@ -841,14 +976,23 @@ class InverseGaussian(DistributionBase):
         """Estimate distribution parameters by maximum likelihood.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -867,6 +1011,9 @@ class InverseGaussian(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Inverse Gaussian conditional mean excess at each threshold.
         """
         return mean_excess(self, threshold)
 
@@ -889,6 +1036,9 @@ class InverseGaussian(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse Gaussian cumulative probabilities at x.
         """
         mu, lambda_ = self._params.values()
         sqrt_lambda_x = np.sqrt(lambda_ / x)
@@ -898,12 +1048,18 @@ class InverseGaussian(DistributionBase):
 
     @override
     def invcdf(self, u: DistributionParameter) -> ReturnType:
-        """Compute inverse cumulative distribution function.
+        """Inverse CDF placeholder for the inverse Gaussian distribution.
 
-        Uses numerical root finding since there is no closed form.
+        Numerical inversion is not yet implemented.
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Never returns; inverse CDF evaluation is not implemented.
+
+        Raises:
+            NotImplementedError: Always. Use generate for random sampling.
         """
         # For inverse Gaussian, there's no closed-form inverse CDF
         # We'll need to use numerical methods or approximations
@@ -925,6 +1081,9 @@ class InverseGaussian(DistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Inverse Gaussian random draws as a stochastic scalar.
         """
         mu, lambda_ = self._param_values
         return StochasticScalar(_sample_inverse_gaussian(rng, n_sims, mu, lambda_))
@@ -993,12 +1152,6 @@ class GeneralizedInverseGaussian(DistributionBase):
         \qquad \chi=\lambda_{IG},
         \qquad \psi=\frac{\lambda_{IG}}{m^2}.
 
-    Parameters:
-        p: Index parameter :math:`p`.
-        chi: Reciprocal scale parameter :math:`\chi`.
-        psi: Scale parameter :math:`\psi`.
-        loc: Location parameter :math:`\mu` (default 0).
-
     Notes:
         CDF evaluation, inverse CDF evaluation, and random generation are
         currently supported on the CPU only.
@@ -1020,14 +1173,23 @@ class GeneralizedInverseGaussian(DistributionBase):
         """Fit parameters by maximum likelihood with truncation and censoring.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -1046,6 +1208,9 @@ class GeneralizedInverseGaussian(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Generalized inverse Gaussian conditional mean excess at each threshold.
         """
         return mean_excess(self, threshold)
 
@@ -1067,7 +1232,15 @@ class GeneralizedInverseGaussian(DistributionBase):
         super().__init__(p=p, chi=chi, psi=psi, loc=loc)
 
     def _scipy_params(self) -> tuple[t.Any, t.Any, t.Any, t.Any]:
-        """Convert the GIG parameters to SciPy's parameterisation."""
+        """Convert the GIG parameters to SciPy's parameterisation.
+
+        Returns:
+            SciPy parameters in the order p, sqrt(chi * psi), sqrt(chi / psi), loc.
+
+        Raises:
+            NotImplementedError: If the active backend is CuPy.
+            ValueError: If chi or psi is nonpositive.
+        """
         if xp.__name__ == "cupy":
             raise NotImplementedError("GeneralizedInverseGaussian is not supported on GPU.")
 
@@ -1088,8 +1261,12 @@ class GeneralizedInverseGaussian(DistributionBase):
         """Preserve array shape and stochastic coupling.
 
         Args:
-            argument: Probability-function input used to preserve simulation coupling.
             result: Calculated probability or quantile, before wrapping with stochastic metadata.
+            argument: Probability-function input used to preserve simulation coupling.
+
+        Returns:
+            Scalar or array result, or a stochastic scalar coupled to the input and
+            parameters.
         """
         candidates = (argument, *self._params.values())
         stochastic_inputs = [value for value in candidates if isinstance(value, StochasticScalar)]
@@ -1112,6 +1289,9 @@ class GeneralizedInverseGaussian(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Generalized inverse Gaussian cumulative probabilities at x.
         """
         p, scipy_shape, scipy_scale, loc = self._scipy_params()
         validate_stochastic_axes(value for value in (x, *self._params.values()) if isinstance(value, StochasticScalar))
@@ -1138,6 +1318,9 @@ class GeneralizedInverseGaussian(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Generalized inverse Gaussian quantiles at u.
         """
         p, scipy_shape, scipy_scale, loc = self._scipy_params()
         validate_stochastic_axes(value for value in (u, *self._params.values()) if isinstance(value, StochasticScalar))
@@ -1152,6 +1335,9 @@ class GeneralizedInverseGaussian(DistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Generalized inverse Gaussian random draws as a stochastic scalar.
         """
         p, scipy_shape, scipy_scale, loc = self._scipy_params()
         return StochasticScalar(_sample_generalized_inverse_gaussian(rng, n_sims, p, scipy_shape, scipy_scale, loc))
@@ -1171,10 +1357,6 @@ class Exponential(DistributionBase):
 
     The exponential distribution is memoryless and commonly used to model
     waiting times.
-
-    Parameters:
-        scale: Scale parameter :math:`\sigma`.
-        loc: Location parameter :math:`\mu` (default 0).
     """
 
     @classmethod
@@ -1192,13 +1374,21 @@ class Exponential(DistributionBase):
         """Fit the distribution using right-censored, left-truncated observations.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Accepted for API compatibility; ignored by the analytical estimator.
+            optimizer_options: Accepted for API compatibility; ignored by the analytical estimator.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -1216,6 +1406,9 @@ class Exponential(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Exponential conditional mean excess at each threshold.
         """
         return mean_excess(self, threshold)
 
@@ -1234,6 +1427,9 @@ class Exponential(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Exponential cumulative probabilities at x.
         """
         scale, loc = self._params.values()
         y = (x - loc) / scale
@@ -1245,6 +1441,9 @@ class Exponential(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Exponential quantiles at u.
         """
         scale, loc = self._params.values()
         return loc + scale * (-np.log(1 - u))  # type: ignore[return-value]
@@ -1261,10 +1460,6 @@ class InverseExponential(DistributionBase):
 
     where :math:`\sigma > 0` is the scale parameter and :math:`\mu` is the
     location parameter.
-
-    Parameters:
-        scale (float): Scale parameter.
-        loc (float): Location parameter (default 0).
     """
 
     @classmethod
@@ -1283,14 +1478,23 @@ class InverseExponential(DistributionBase):
         """Fit the distribution using right-censored, left-truncated observations.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -1309,6 +1513,9 @@ class InverseExponential(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Inverse exponential conditional mean excess at each threshold.
         """
         return mean_excess(self, threshold)
 
@@ -1325,18 +1532,25 @@ class InverseExponential(DistributionBase):
         """Evaluate the selected probability kernel while preserving stochastic coupling.
 
         Args:
+            x: Value at which to evaluate the probability or density.
             index: Index selecting log density, log survival or log CDF from the probability kernel.
             logarithmic: Whether to return the logarithm rather than the probability or density.
-            x: Value at which to evaluate the probability or density.
+
+        Returns:
+            Selected probability or density, in ordinary or logarithmic form, preserving
+            stochastic coupling.
         """
 
-        def evaluate(x, scale, loc):
+        def evaluate(x: t.Any, scale: t.Any, loc: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
-                loc: Location shift applied to the distribution.
-                scale: Positive scale parameter of the distribution.
                 x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+                scale: Positive scale parameter of the distribution.
+                loc: Location shift applied to the distribution.
+
+            Returns:
+                Selected inverse exponential probability kernel on the active backend.
             """
             result = _inverse_weibull_terms(x, 1.0, scale, loc, module=xp)[index]
             return result if logarithmic else xp.exp(result)
@@ -1349,6 +1563,9 @@ class InverseExponential(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse exponential cumulative probabilities at x.
         """
         return self._probability_terms(x, 2, logarithmic=False)
 
@@ -1357,6 +1574,9 @@ class InverseExponential(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse exponential survival probabilities at x.
         """
         return self._probability_terms(x, 1, logarithmic=False)
 
@@ -1365,6 +1585,9 @@ class InverseExponential(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse exponential log survival probabilities at x.
         """
         return self._probability_terms(x, 1, logarithmic=True)
 
@@ -1373,6 +1596,9 @@ class InverseExponential(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse exponential probability densities at x.
         """
         return self._probability_terms(x, 0, logarithmic=False)
 
@@ -1381,6 +1607,9 @@ class InverseExponential(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse exponential log probability densities at x.
         """
         return self._probability_terms(x, 0, logarithmic=True)
 
@@ -1390,6 +1619,9 @@ class InverseExponential(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Inverse exponential quantiles at u.
         """
         scale, loc = self._params.values()
         return loc - scale / np.log(u)  # type: ignore[return-value]

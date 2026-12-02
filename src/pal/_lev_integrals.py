@@ -15,6 +15,9 @@ def _rule(order: int) -> tuple[np.ndarray, np.ndarray]:
 
     Args:
         order: Number of quadrature nodes.
+
+    Returns:
+        Legendre nodes on [-1, 1] and the logarithms of their quadrature weights.
     """
     nodes, weights = special.roots_legendre(order)
     return nodes, np.log(weights)
@@ -30,6 +33,9 @@ def _estimate(
         a: Lower endpoints of log-coordinate intervals.
         b: Upper endpoints of log-coordinate intervals.
         order: Number of Legendre quadrature nodes.
+
+    Returns:
+        Integral estimates for each paired interval [a, b], in interval order.
     """
     nodes, log_weights = _rule(order)
     half = (b - a) / 2
@@ -49,6 +55,14 @@ def _adaptive_intervals(
         log_integrand: Vectorised function returning the log of a nonnegative integrand.
         starts: Lower endpoints of the log-coordinate intervals.
         stops: Upper endpoints of the intervals.
+
+    Returns:
+        Nonnegative integral estimates in the order of starts and stops;
+        intervals with stops at or below starts contribute zero.
+
+    Raises:
+        ArithmeticError: If the fallback quadrature has a nonfinite estimate or
+            fails its relative-error check.
     """
     output = np.zeros_like(starts)
     # Long gaps are split before quadrature so that an interior transition
@@ -112,6 +126,14 @@ def _positive_survival_integrals(
         log_survival: Vectorised log-survival function evaluated in log-loss coordinates.
         log_limits: Sorted logarithms of positive policy limits.
         log_scale: Logarithm of the characteristic loss scale.
+
+    Returns:
+        Survival integrals from zero to exp(log_limits), in the supplied
+        sorted order; an empty input returns an empty array.
+
+    Raises:
+        ArithmeticError: If the omitted lower integral cannot be bounded within
+            the refinement budget, or an interval integration fails to converge.
     """
     if not log_limits.size:
         return np.empty_like(log_limits)
@@ -121,6 +143,9 @@ def _positive_survival_integrals(
 
         Args:
             t_: Log-loss or transformed integration coordinate.
+
+        Returns:
+            Log-survival values plus t_, accounting for the exp(t_) Jacobian.
         """
         return t_ + log_survival(t_)
 

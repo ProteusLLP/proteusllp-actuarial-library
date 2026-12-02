@@ -20,6 +20,9 @@ def _gamma_far_excess(alpha: float, z: np.ndarray) -> np.ndarray:
     Args:
         alpha: Gamma shape parameter.
         z: Attachments divided by the gamma scale.
+
+    Returns:
+        Dimensionless Gamma mean excess from the continued-fraction correction.
     """
     correction, _, _ = _tail_fraction_pair(z, z, alpha)
     return 1 + correction
@@ -32,6 +35,12 @@ def _gamma_tail_excess(alpha: float, theta: float, d: float) -> float:
         alpha: Gamma shape parameter.
         theta: Gamma scale parameter.
         d: Single positive attachment.
+
+    Returns:
+        Scalar Gamma mean excess in the original loss units.
+
+    Raises:
+        ArithmeticError: If conditional survival integration fails to converge.
     """
     z = d / theta
     if z > alpha + 1:
@@ -64,6 +73,9 @@ def _gamma_excess(ds: np.ndarray, alpha: float, theta: float, loc: float = 0.0) 
         alpha: First shape parameter of the gamma or beta family.
         theta: Positive gamma scale parameter.
         loc: Location shift applied to the unshifted distribution.
+
+    Returns:
+        Shifted Gamma mean excess at each attachment.
     """
     x = ds - loc
     if alpha == 1:
@@ -87,6 +99,9 @@ def _loggamma_fraction_excess(alpha: float, beta: float, d: np.ndarray, z: np.nd
         beta: Second shape or gamma scale parameter, according to the family.
         d: Attachment or policy limit in loss units.
         z: Dimensionless transformed loss coordinate.
+
+    Returns:
+        Log-gamma mean excess computed from the divided difference.
     """
     y = (1 - beta) * z
     _, correction, difference = _tail_fraction_pair(z, y, alpha)
@@ -100,6 +115,12 @@ def _loggamma_tail_excess(alpha: float, beta: float, d: float) -> float:
         alpha: First shape parameter of the gamma or beta family.
         beta: Second shape or gamma scale parameter, according to the family.
         d: Attachment or policy limit in loss units.
+
+    Returns:
+        Scalar log-gamma mean excess in original loss units.
+
+    Raises:
+        ArithmeticError: If the conditional moment ratio loses numerical precision.
     """
     z = np.log(d) / beta
     rate = 1 - beta
@@ -118,6 +139,9 @@ def _loggamma_excess(ds: np.ndarray, alpha: float, beta: float) -> np.ndarray:
         ds: Attachment levels, in the original loss units.
         alpha: First shape parameter of the gamma or beta family.
         beta: Second shape or gamma scale parameter, according to the family.
+
+    Returns:
+        Log-gamma mean excess at each attachment, including below its lower endpoint.
     """
     x = np.maximum(ds, 1)
     if alpha == 1:
@@ -147,6 +171,9 @@ def _transformed_gamma_excess(ds: np.ndarray, alpha: float, theta: float, tau: f
         theta: Positive scale.
         tau: Positive transformation power.
         loc: Lower support endpoint.
+
+    Returns:
+        Transformed Gamma mean excess at each attachment.
     """
     if tau == 1:
         return _gamma_excess(ds, alpha, theta, loc)
