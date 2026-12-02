@@ -37,8 +37,11 @@ def asnumpy(value: t.Any, dtype: t.Any = None) -> npt.NDArray[t.Any]:
     integrations which do not support CuPy arrays.
 
     Args:
-        dtype: Requested array data type.
         value: Input value to convert or inspect.
+        dtype: Requested array data type.
+
+    Returns:
+        A NumPy array on the host, converted to dtype when supplied.
     """
     if _USE_GPU and isinstance(value, xp.ndarray):
         result = t.cast(t.Any, xp).asnumpy(value)
@@ -57,6 +60,10 @@ def to_backend(value: t.Any) -> t.Any:
 
     Args:
         value: Input value to convert or inspect.
+
+    Returns:
+        Backend arrays for array-like inputs, recursively converted containers
+        for mixed inputs, or the original value for other inputs.
     """
     if isinstance(value, np.ndarray):
         return xp.asarray(value)
@@ -76,6 +83,9 @@ def scalar_or_array(value: t.Any) -> t.Any:
 
     Args:
         value: Input value to convert or inspect.
+
+    Returns:
+        A Python scalar for a zero-dimensional input; otherwise the original value.
     """
     if getattr(value, "ndim", None) == 0:
         return value.item()
@@ -91,6 +101,9 @@ def create_random_generator(seed: int) -> t.Any:
 
     Args:
         seed: Seed used to initialize reproducible random draws.
+
+    Returns:
+        A seeded NumPy Generator on CPU or CuPy RandomState on GPU.
     """
     if _USE_GPU:
         return xp.random.RandomState(seed)

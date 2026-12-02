@@ -28,6 +28,9 @@ def _gamma_logsf_coordinate(alpha: float, log_z: np.ndarray) -> np.ndarray:
     Args:
         alpha: Gamma shape parameter.
         log_z: Logarithms of attachments divided by gamma scale.
+
+    Returns:
+        Log Gamma survival probabilities at the supplied log coordinates.
     """
     out = np.asarray(_gamma_logsf(alpha, np.exp(log_z)))
     small = log_z < -36
@@ -44,6 +47,9 @@ def _positive_log_survival_array(
         family: PAL distribution class selecting the mathematical parameterisation.
         p: Distribution parameter values in their natural coordinates.
         log_x: Logarithm of the positive, location-adjusted loss.
+
+    Returns:
+        Log survival array for a supported family, otherwise None.
     """
     if family is dist.Pareto:
         return np.minimum(0.0, -p["shape"] * (log_x - np.log(p["scale"])))
@@ -96,6 +102,9 @@ def _positive_log_survival(family: type[DistributionBase], pars: dict[str, float
         family: PAL distribution class selecting the mathematical parameterisation.
         pars: Distribution parameter values in the family's natural coordinates.
         log_x: Logarithm of the positive, location-adjusted loss.
+
+    Returns:
+        Scalar log survival for a supported family, otherwise None.
     """
     value = _positive_log_survival_array(family, pars, np.asarray(log_x))
     return None if value is None else float(value)
@@ -109,6 +118,9 @@ def _log_survival(family: type[DistributionBase], pars: dict[str, float], frozen
         pars: Distribution parameter values in the family's natural coordinates.
         frozen: Frozen reference distribution supplying probability or density evaluations.
         x: Loss values at which to evaluate the calculation.
+
+    Returns:
+        Log survival probability at x.
     """
     shifted = x - pars.get("loc", 0.0)
     if shifted > 0:
@@ -142,6 +154,12 @@ def _integrate_log_interval(
         stop: Upper endpoint of the integration interval; may be infinite.
         width: Local loss scale used to normalise integration increments.
         log_start_sf: Log survival probability at the lower integration endpoint.
+
+    Returns:
+        Conditional survival integral over the interval, normalised at start.
+
+    Raises:
+        ArithmeticError: If conditional survival quadrature fails to converge.
     """
     if stop == start:
         return 0.0
@@ -156,6 +174,9 @@ def _integrate_log_interval(
 
         Args:
             u: Probability for an inverse CDF or dimensionless integration coordinate.
+
+        Returns:
+            Rescaled conditional survival integrand including the Jacobian.
         """
         if u == 0:
             return 1.0
@@ -207,6 +228,9 @@ def _integrate_unresolved(
         upper: Upper endpoint of the distribution's support.
         levels: Sorted distinct attachment levels.
         values: Mean excess results, updated in place for unresolved attachments.
+
+    Raises:
+        ArithmeticError: If numerical integration of an unresolved attachment fails.
     """
     previous_start: float | None = None
     previous_excess = 0.0
@@ -269,6 +293,9 @@ def _integrate_unresolved(
                     start: Lower endpoint of the integration interval.
                     local_scale: Local tail scale used to normalise integration increments.
                     log_start_sf: Log survival probability at the lower integration endpoint.
+
+                Returns:
+                    Scaled excess times the conditional density at the transformed loss.
                 """
                 x = start + local_scale * u
                 return float(u * np.exp(float(frozen.logpdf(x)) - log_start_sf))
