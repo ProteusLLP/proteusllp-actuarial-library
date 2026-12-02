@@ -5,7 +5,7 @@ from __future__ import annotations
 import typing as t
 
 import numpy as np
-from scipy import stats
+from scipy import special, stats
 
 from .._fitting_initial import (
     _gpd_initial,
@@ -398,19 +398,63 @@ def _fit_exponential(
         x: Loss values at which to evaluate the calculation.
         censored: Indicators that observations are right-censored at their recorded values.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        threshold: Left-truncation threshold used in the conditional likelihood.
+
+    Returns:
+        FitResult with the analytical scale estimate, fixed zero location, conditional
+        log-likelihood and information criteria.
+
+    Raises:
+        ValueError: If the weighted uncensored count is nonpositive or nonfinite, the scale
+            is not identifiable or representable, or the fitted log-likelihood is nonfinite.
     """
-    events = float(np.sum(weights[~censored]))
-    total = float(np.sum(weights * (x - threshold)))
-    if events <= 0 or total <= 0:
-        raise ValueError("Exponential scale is not identifiable")
-    scale = total / events
+    with np.errstate(over="ignore"):
+        events = float(np.sum(weights[~censored]))
+    if not np.isfinite(events) or events <= 0:
+        raise ValueError("Exponential uncensored weight must be positive and finite")
+    excess = x if threshold == 0 else x - threshold
+    with np.errstate(over="ignore", under="ignore"):
+        total = float(np.sum(weights * excess))
+        scale = total / events
+    tiny = np.finfo(float).tiny
+    if np.isfinite(total) and total >= tiny * x.size and np.isfinite(scale) and scale >= tiny:
+        # At the analytical optimum, total exposure / scale equals the event
+        # weight. This also avoids overflowing the individual likelihood terms.
+        with np.errstate(over="ignore", invalid="ignore"):
+            ll = float(events * (-np.log(scale) - 1.0))
+    else:
+        # Use log sums when exposure accumulation is nonfinite or close enough
+        # to underflow that rounding individual products could affect the sum.
+        with np.errstate(divide="ignore"):
+            log_exposure = float(special.logsumexp(np.log(weights) + np.log(excess)))
+        if not np.isfinite(log_exposure):
+            raise ValueError("Exponential scale is not identifiable")
+        log_optimum = log_exposure - np.log(events)
+        with np.errstate(over="ignore", under="ignore"):
+            scale = float(np.exp(log_optimum))
+        if not np.isfinite(scale) or scale <= 0:
+            raise ValueError("Exponential scale must be positive and finite")
+        # Evaluate exposure / scale in event-weight units, accounting for the
+        # rounded scale without rebuilding the unrepresentable exposure sum.
+        log_scale = np.log(scale)
+        with np.errstate(over="ignore", invalid="ignore"):
+            ll = float(events * (-log_scale - np.exp(log_optimum - log_scale)))
+    if not np.isfinite(ll):
+        raise ValueError("Exponential log-likelihood is not finite at the fitted scale")
     params = {"scale": scale, "loc": 0.0}
-    ll = float(-events * np.log(scale) - total / scale)
     aic = 2 - 2 * ll
-    sample_size = float(np.sum(weights))
+    with np.errstate(over="ignore"):
+        sample_size = float(np.sum(weights))
     freq = bool(np.all(weights == np.floor(weights)))
-    aicc = aic + 4 / (sample_size - 2) if freq and sample_size > 2 else np.nan
+    aicc = np.nan
+    if freq and sample_size > 2:
+        if np.isfinite(sample_size):
+            correction = 4 / (sample_size - 2)
+        else:
+            with np.errstate(under="ignore"):
+                inverse_sample_size = float(np.exp(-special.logsumexp(np.log(weights))))
+            correction = 4 * inverse_sample_size / (1 - 2 * inverse_sample_size)
+        aicc = aic + correction
     return FitResult(
         n_parameters=1,
         distribution=distribution(**params),
