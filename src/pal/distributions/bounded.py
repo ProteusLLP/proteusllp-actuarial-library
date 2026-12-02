@@ -583,10 +583,14 @@ class Uniform(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Cumulative probabilities, with zero below the support and one above it.
         """
         a, b = self._params.values()
         if self._date_unit is None:
-            return (x - a) / (b - a)
+            self._validate_probability_inputs(x)
+            return t.cast(ReturnType, np.clip((x - a) / (b - a), 0.0, 1.0))
         source = x.values if isinstance(x, StochasticScalar) else x
         ticks = (
             np.asarray(asnumpy(source), dtype=f"datetime64[{self._date_unit}]") - self._date_start
