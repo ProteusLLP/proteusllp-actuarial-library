@@ -50,6 +50,10 @@ def _minimize(
 
         Args:
             raw: Trial vector in unconstrained coordinates.
+
+        Returns:
+            The finite objective value, or a penalty of 1e100 if evaluation is nonfinite
+            or raises ArithmeticError or ValueError.
         """
         try:
             value = objective(raw)
@@ -63,6 +67,9 @@ def _minimize(
         Args:
             start: Feasible starting parameter vector.
             selected: Method to execute.
+
+        Returns:
+            SciPy optimisation result for the selected method and starting point.
         """
         chosen_options = settings if selected is method else simplex_options
         return optimize.minimize(
@@ -79,6 +86,10 @@ def _minimize(
         Args:
             result: Result of one numerical optimisation.
             selected: Method that produced the result.
+
+        Returns:
+            Whether the result converged with a finite, unpenalised objective and, for
+            L-BFGS-B, a finite gradient satisfying the stationarity tolerance.
         """
         if not result.success or not np.isfinite(result.fun) or result.fun >= 1e100:
             return False
@@ -124,6 +135,10 @@ def _boundary_warnings(parameters: dict[str, float], observations: np.ndarray, t
         parameters: Distribution parameters in their natural coordinates.
         observations: Recorded observations used in the fitting calculation.
         threshold: Left-truncation threshold used in the conditional likelihood.
+
+    Returns:
+        Diagnostic messages for nonfinite estimates, limiting shapes or extreme parameter
+        scales; an empty tuple when none of these conditions is detected.
     """
     scale = max(float(np.median(np.abs(observations))), abs(threshold), np.finfo(float).tiny)
     messages = []
@@ -162,6 +177,10 @@ def _with_uncertainty(
         censored: Indicators that observations are right-censored at their recorded values.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
         threshold_specified: Whether a reporting threshold was supplied to the fit.
+
+    Returns:
+        The original fit when uncertainty is disabled, or a copy with joint observed-information
+        uncertainty attached and the point estimates and fitting diagnostics retained.
     """
     method = UncertaintyMethod(uncertainty_method)
     if method is UncertaintyMethod.NONE:

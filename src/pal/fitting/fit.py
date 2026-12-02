@@ -150,6 +150,9 @@ def fit_distribution(
 
                 Args:
                     p: Trial parameter vector in the optimiser's transformed coordinates.
+
+                Returns:
+                    Natural LogNormal parameters mu and positive sigma.
                 """
                 return {"mu": float(p[0]), "sigma": float(np.exp(p[1]))}
         elif family is _distributions.Gamma:
@@ -162,6 +165,9 @@ def fit_distribution(
 
                 Args:
                     p: Trial parameter vector in the optimiser's transformed coordinates.
+
+                Returns:
+                    Positive Gamma parameters alpha and theta.
                 """
                 return {"alpha": float(np.exp(p[0])), "theta": float(np.exp(p[1]))}
         else:
@@ -175,6 +181,10 @@ def fit_distribution(
 
                 Args:
                     p: Trial parameter vector in the optimiser's transformed coordinates.
+
+                Returns:
+                    GPD shape and positive scale with location fixed at the threshold and shape
+                    constrained to retain the observed support.
                 """
                 scale = float(np.exp(p[1]))
                 shape = _support_shape(float(p[0]), scale, 0.0, largest) if scale > 0 else np.nan
@@ -185,6 +195,9 @@ def fit_distribution(
 
             Args:
                 p: Trial parameter vector in the optimiser's transformed coordinates.
+
+            Returns:
+                Negative conditional log-likelihood, or a penalty of 1e100 for a nonfinite trial likelihood.
             """
             with np.errstate(over="ignore", invalid="ignore", divide="ignore", under="ignore"):
                 ll = _log_likelihood(family, transform(p), x, c, w, threshold)
@@ -198,6 +211,9 @@ def fit_distribution(
 
                 Args:
                     params: Natural GPD parameters.
+
+                Returns:
+                    Support-safe shape and log-scale coordinates for the supplied natural GPD parameters.
                 """
                 shape = _shape_coordinate(params["shape"], params["scale"], 0.0, largest)
                 return np.array([shape, np.log(params["scale"])])
@@ -210,6 +226,10 @@ def fit_distribution(
 
                 Args:
                     params: Natural severity parameters.
+
+                Returns:
+                    Optimisation coordinates in the family's parameter order, retaining a linear
+                    LogNormal mu coordinate and taking logarithms of positive parameters.
                 """
                 return _initial_coordinates(params, free_names, linear=("mu",))
 
