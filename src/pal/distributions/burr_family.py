@@ -45,12 +45,6 @@ class Burr(DistributionBase):
 
     where :math:`c` is the power parameter, :math:`k` is the shape parameter,
     :math:`\sigma` is the scale parameter, and :math:`\mu` is the location parameter.
-
-    Parameters:
-        power: The power parameter :math:`c`.
-        shape: The shape parameter :math:`k`.
-        scale: The scale parameter :math:`\sigma`.
-        loc: The location parameter :math:`\mu`.
     """
 
     @classmethod
@@ -104,6 +98,9 @@ class Burr(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Burr conditional mean excess at each threshold.
         """
         return mean_excess(self, threshold)
 
@@ -128,20 +125,27 @@ class Burr(DistributionBase):
         """Evaluate the selected probability kernel while preserving stochastic coupling.
 
         Args:
+            x: Value at which to evaluate the probability or density.
             index: Index selecting log density, log survival or log CDF from the probability kernel.
             logarithmic: Whether to return the logarithm rather than the probability or density.
-            x: Value at which to evaluate the probability or density.
+
+        Returns:
+            Selected probability or density, in ordinary or logarithmic form, preserving
+            stochastic coupling.
         """
 
-        def evaluate(x, power, shape, scale, loc):
+        def evaluate(x: t.Any, power: t.Any, shape: t.Any, scale: t.Any, loc: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
-                loc: Location shift applied to the distribution.
-                power: Positive exponent of the scaled loss.
-                scale: Positive scale parameter of the distribution.
-                shape: Shape parameter of the distribution.
                 x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+                power: Positive exponent of the scaled loss.
+                shape: Shape parameter of the distribution.
+                scale: Positive scale parameter of the distribution.
+                loc: Location shift applied to the distribution.
+
+            Returns:
+                Selected probability kernel on the active array backend.
             """
             result = _burr_terms(x, power, shape, scale, loc, module=xp)[index]
             return result if logarithmic else xp.exp(result)
@@ -154,6 +158,9 @@ class Burr(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Burr cumulative probabilities at x.
         """
         return self._probability_terms(x, 2, logarithmic=False)
 
@@ -162,6 +169,9 @@ class Burr(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Burr survival probabilities at x.
         """
         return self._probability_terms(x, 1, logarithmic=False)
 
@@ -170,6 +180,9 @@ class Burr(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Burr log survival probabilities at x.
         """
         return self._probability_terms(x, 1, logarithmic=True)
 
@@ -178,6 +191,9 @@ class Burr(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Burr probability densities at x.
         """
         return self._probability_terms(x, 0, logarithmic=False)
 
@@ -186,6 +202,9 @@ class Burr(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Burr log probability densities at x.
         """
         return self._probability_terms(x, 0, logarithmic=True)
 
@@ -195,17 +214,23 @@ class Burr(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Burr quantiles at u.
         """
 
-        def evaluate(u, power, shape, scale, loc):
+        def evaluate(u: t.Any, power: t.Any, shape: t.Any, scale: t.Any, loc: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
-                loc: Location shift applied to the distribution.
-                power: Positive exponent of the scaled loss.
-                scale: Positive scale parameter of the distribution.
-                shape: Shape parameter of the distribution.
                 u: Resolved cumulative probability or array of probabilities.
+                power: Positive exponent of the scaled loss.
+                shape: Shape parameter of the distribution.
+                scale: Positive scale parameter of the distribution.
+                loc: Location shift applied to the distribution.
+
+            Returns:
+                Burr quantiles on the active array backend.
             """
             u, power, shape, scale, loc = (xp.asarray(v) for v in (u, power, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
@@ -245,12 +270,6 @@ class GeneralizedBetaPrime(DistributionBase):
 
     Burr XII is the special case p=1, and the log-logistic distribution
     has p=q=1. The upper-tail power exponent is aq.
-
-    Parameters:
-        a: Positive power parameter.
-        b: Positive scale parameter.
-        p: Positive first beta shape parameter.
-        q: Positive second beta shape parameter.
     """
 
     @classmethod
@@ -304,6 +323,9 @@ class GeneralizedBetaPrime(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Generalized beta prime conditional mean excess at each attachment.
         """
         return mean_excess(self, threshold)
 
@@ -321,6 +343,9 @@ class GeneralizedBetaPrime(DistributionBase):
             b: Positive scale of the loss.
             p: Positive lower-tail beta shape parameter.
             q: Upper-tail beta-prime shape parameter.
+
+        Raises:
+            ValueError: If a, b, p or q contains a nonpositive or nonfinite value.
         """
         for name, value in (("a", a), ("b", b), ("p", p), ("q", q)):
             raw = value.values if isinstance(value, StochasticScalar) else value
@@ -335,6 +360,9 @@ class GeneralizedBetaPrime(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Generalized beta prime cumulative probabilities at x.
         """
         a, b, p, q = self._params.values()
         # Avoid division by zero outside the positive support. Evaluate the
@@ -353,6 +381,9 @@ class GeneralizedBetaPrime(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Generalized beta prime severity quantiles at u.
         """
         a, b, p, q = self._params.values()
         # Invert the smaller beta tail to retain accuracy for high severity quantiles.
@@ -372,6 +403,9 @@ class GeneralizedBetaPrime(DistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Stochastic scalar of generalized beta prime draws.
         """
         a, b, p, q = self._param_values
         return StochasticScalar(_sample_generalized_beta_prime(rng, n_sims, a, b, p, q))
@@ -388,11 +422,6 @@ class LogLogistic(DistributionBase):
 
     where :math:`\alpha` is the shape parameter, :math:`\sigma` is the scale parameter,
     and :math:`\mu` is the location parameter.
-
-    Parameters:
-        shape: Shape parameter :math:`\alpha`.
-        scale: Scale parameter :math:`\sigma`.
-        loc: Location parameter :math:`\mu` (default 0.0).
     """
 
     @classmethod
@@ -446,6 +475,9 @@ class LogLogistic(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Log-logistic conditional mean excess at each threshold.
         """
         return mean_excess(self, threshold)
 
@@ -468,19 +500,26 @@ class LogLogistic(DistributionBase):
         """Evaluate the selected probability kernel while preserving stochastic coupling.
 
         Args:
+            x: Value at which to evaluate the probability or density.
             index: Index selecting log density, log survival or log CDF from the probability kernel.
             logarithmic: Whether to return the logarithm rather than the probability or density.
-            x: Value at which to evaluate the probability or density.
+
+        Returns:
+            Selected probability or density, in ordinary or logarithmic form, preserving
+            stochastic coupling.
         """
 
-        def evaluate(x, shape, scale, loc):
+        def evaluate(x: t.Any, shape: t.Any, scale: t.Any, loc: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
-                loc: Location shift applied to the distribution.
-                scale: Positive scale parameter of the distribution.
-                shape: Shape parameter of the distribution.
                 x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+                shape: Shape parameter of the distribution.
+                scale: Positive scale parameter of the distribution.
+                loc: Location shift applied to the distribution.
+
+            Returns:
+                Selected probability kernel on the active array backend.
             """
             result = _burr_terms(x, shape, 1.0, scale, loc, module=xp)[index]
             return result if logarithmic else xp.exp(result)
@@ -493,6 +532,9 @@ class LogLogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Log-logistic cumulative probabilities at x.
         """
         return self._probability_terms(x, 2, logarithmic=False)
 
@@ -501,6 +543,9 @@ class LogLogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Log-logistic survival probabilities at x.
         """
         return self._probability_terms(x, 1, logarithmic=False)
 
@@ -509,6 +554,9 @@ class LogLogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Log-logistic log survival probabilities at x.
         """
         return self._probability_terms(x, 1, logarithmic=True)
 
@@ -517,6 +565,9 @@ class LogLogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Log-logistic probability densities at x.
         """
         return self._probability_terms(x, 0, logarithmic=False)
 
@@ -525,6 +576,9 @@ class LogLogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Log-logistic log probability densities at x.
         """
         return self._probability_terms(x, 0, logarithmic=True)
 
@@ -534,6 +588,9 @@ class LogLogistic(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Log-logistic quantiles at u.
         """
         shape, scale, loc = self._params.values()
         result = scale * ((u / (1 - u)) ** (1 / shape)) + loc
@@ -603,6 +660,9 @@ class Pareto(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Pareto conditional mean excess at each attachment.
         """
         return mean_excess(self, threshold)
 
@@ -621,6 +681,9 @@ class Pareto(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Pareto cumulative probabilities at x.
         """
         shape, scale = self._params.values()
         return 1 - (x / scale) ** (-shape)
@@ -631,6 +694,9 @@ class Pareto(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Pareto quantiles at u.
         """
         shape, scale = self._params.values()
         return (1 - u) ** (-1 / shape) * scale
@@ -648,11 +714,6 @@ class Paralogistic(DistributionBase):
 
     where :math:`\alpha > 0` is the shape parameter, :math:`\sigma > 0` is the
     scale parameter, and :math:`\mu` is the location parameter.
-
-    Parameters:
-        shape: Shape parameter :math:`\alpha`.
-        scale: Scale parameter :math:`\sigma`.
-        loc: Location parameter :math:`\mu` (default 0).
     """
 
     @classmethod
@@ -706,6 +767,9 @@ class Paralogistic(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Paralogistic conditional mean excess at each threshold.
         """
         return mean_excess(self, threshold)
 
@@ -728,19 +792,26 @@ class Paralogistic(DistributionBase):
         """Evaluate the selected probability kernel while preserving stochastic coupling.
 
         Args:
+            x: Value at which to evaluate the probability or density.
             index: Index selecting log density, log survival or log CDF from the probability kernel.
             logarithmic: Whether to return the logarithm rather than the probability or density.
-            x: Value at which to evaluate the probability or density.
+
+        Returns:
+            Selected probability or density, in ordinary or logarithmic form, preserving
+            stochastic coupling.
         """
 
-        def evaluate(x, shape, scale, loc):
+        def evaluate(x: t.Any, shape: t.Any, scale: t.Any, loc: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
-                loc: Location shift applied to the distribution.
-                scale: Positive scale parameter of the distribution.
-                shape: Shape parameter of the distribution.
                 x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+                shape: Shape parameter of the distribution.
+                scale: Positive scale parameter of the distribution.
+                loc: Location shift applied to the distribution.
+
+            Returns:
+                Selected probability kernel on the active array backend.
             """
             result = _burr_terms(x, shape, shape, scale, loc, module=xp)[index]
             return result if logarithmic else xp.exp(result)
@@ -753,6 +824,9 @@ class Paralogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Paralogistic cumulative probabilities at x.
         """
         return self._probability_terms(x, 2, logarithmic=False)
 
@@ -761,6 +835,9 @@ class Paralogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Paralogistic survival probabilities at x.
         """
         return self._probability_terms(x, 1, logarithmic=False)
 
@@ -769,6 +846,9 @@ class Paralogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Paralogistic log survival probabilities at x.
         """
         return self._probability_terms(x, 1, logarithmic=True)
 
@@ -777,6 +857,9 @@ class Paralogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Paralogistic probability densities at x.
         """
         return self._probability_terms(x, 0, logarithmic=False)
 
@@ -785,6 +868,9 @@ class Paralogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Paralogistic log probability densities at x.
         """
         return self._probability_terms(x, 0, logarithmic=True)
 
@@ -794,6 +880,9 @@ class Paralogistic(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Paralogistic quantiles at u.
         """
         shape, scale, loc = self._params.values()
         return loc + scale * (((1 - u) ** (-1 / shape)) - 1) ** (1 / shape)
@@ -812,12 +901,6 @@ class InverseBurr(DistributionBase):
     where :math:`\tau > 0` is the power parameter, :math:`\alpha > 0` is the shape
     parameter, :math:`\sigma > 0` is the scale parameter, and :math:`\mu` is the
     location parameter.
-
-    Parameters:
-        power: Power parameter :math:`\tau`.
-        shape: Shape parameter :math:`\alpha`.
-        scale: Scale parameter :math:`\sigma`.
-        loc: Location parameter :math:`\mu`.
     """
 
     @classmethod
@@ -871,6 +954,9 @@ class InverseBurr(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Inverse Burr conditional mean excess at each threshold.
         """
         return mean_excess(self, threshold)
 
@@ -899,20 +985,27 @@ class InverseBurr(DistributionBase):
         """Evaluate the selected probability kernel while preserving stochastic coupling.
 
         Args:
+            x: Value at which to evaluate the probability or density.
             index: Index selecting log density, log survival or log CDF from the probability kernel.
             logarithmic: Whether to return the logarithm rather than the probability or density.
-            x: Value at which to evaluate the probability or density.
+
+        Returns:
+            Selected probability or density, in ordinary or logarithmic form, preserving
+            stochastic coupling.
         """
 
-        def evaluate(x, power, shape, scale, loc):
+        def evaluate(x: t.Any, power: t.Any, shape: t.Any, scale: t.Any, loc: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
-                loc: Location shift applied to the distribution.
-                power: Positive exponent of the scaled loss.
-                scale: Positive scale parameter of the distribution.
-                shape: Shape parameter of the distribution.
                 x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+                power: Positive exponent of the scaled loss.
+                shape: Shape parameter of the distribution.
+                scale: Positive scale parameter of the distribution.
+                loc: Location shift applied to the distribution.
+
+            Returns:
+                Selected probability kernel on the active array backend.
             """
             result = _burr_terms(x, power, shape, scale, loc, inverse=True, module=xp)[index]
             return result if logarithmic else xp.exp(result)
@@ -925,6 +1018,9 @@ class InverseBurr(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse Burr cumulative probabilities at x.
         """
         return self._probability_terms(x, 2, logarithmic=False)
 
@@ -933,6 +1029,9 @@ class InverseBurr(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse Burr survival probabilities at x.
         """
         return self._probability_terms(x, 1, logarithmic=False)
 
@@ -941,6 +1040,9 @@ class InverseBurr(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse Burr log survival probabilities at x.
         """
         return self._probability_terms(x, 1, logarithmic=True)
 
@@ -949,6 +1051,9 @@ class InverseBurr(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse Burr probability densities at x.
         """
         return self._probability_terms(x, 0, logarithmic=False)
 
@@ -957,6 +1062,9 @@ class InverseBurr(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse Burr log probability densities at x.
         """
         return self._probability_terms(x, 0, logarithmic=True)
 
@@ -966,6 +1074,9 @@ class InverseBurr(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Inverse Burr quantiles at u.
         """
         # Transform quantile u using shape parameter
         u_transformed = np.float_power(u, (-1 / self._shape))
@@ -1046,6 +1157,9 @@ class InverseParalogistic(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Inverse paralogistic conditional mean excess at each threshold.
         """
         return mean_excess(self, threshold)
 
@@ -1068,19 +1182,26 @@ class InverseParalogistic(DistributionBase):
         """Evaluate the selected probability kernel while preserving stochastic coupling.
 
         Args:
+            x: Value at which to evaluate the probability or density.
             index: Index selecting log density, log survival or log CDF from the probability kernel.
             logarithmic: Whether to return the logarithm rather than the probability or density.
-            x: Value at which to evaluate the probability or density.
+
+        Returns:
+            Selected probability or density, in ordinary or logarithmic form, preserving
+            stochastic coupling.
         """
 
-        def evaluate(x, shape, scale, loc):
+        def evaluate(x: t.Any, shape: t.Any, scale: t.Any, loc: t.Any) -> t.Any:
             """Evaluate the distribution formula using the resolved parameter values.
 
             Args:
-                loc: Location shift applied to the distribution.
-                scale: Positive scale parameter of the distribution.
-                shape: Shape parameter of the distribution.
                 x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+                shape: Shape parameter of the distribution.
+                scale: Positive scale parameter of the distribution.
+                loc: Location shift applied to the distribution.
+
+            Returns:
+                Selected probability kernel on the active array backend.
             """
             result = _burr_terms(x, shape, shape, scale, loc, inverse=True, module=xp)[index]
             return result if logarithmic else xp.exp(result)
@@ -1093,6 +1214,9 @@ class InverseParalogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse paralogistic cumulative probabilities at x.
         """
         return self._probability_terms(x, 2, logarithmic=False)
 
@@ -1101,6 +1225,9 @@ class InverseParalogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse paralogistic survival probabilities at x.
         """
         return self._probability_terms(x, 1, logarithmic=False)
 
@@ -1109,6 +1236,9 @@ class InverseParalogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse paralogistic log survival probabilities at x.
         """
         return self._probability_terms(x, 1, logarithmic=True)
 
@@ -1117,6 +1247,9 @@ class InverseParalogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse paralogistic probability densities at x.
         """
         return self._probability_terms(x, 0, logarithmic=False)
 
@@ -1125,6 +1258,9 @@ class InverseParalogistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Inverse paralogistic log probability densities at x.
         """
         return self._probability_terms(x, 0, logarithmic=True)
 
@@ -1134,6 +1270,9 @@ class InverseParalogistic(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Inverse paralogistic quantiles at u.
         """
         params = tuple(self._params.values())
         shape_val = params[0]
