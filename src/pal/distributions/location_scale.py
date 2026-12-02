@@ -106,6 +106,9 @@ class Normal(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Normal mean excess for each attachment.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -124,6 +127,9 @@ class Normal(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Normal cumulative probabilities at x.
         """
         self._validate_probability_inputs(x)
         mu, sigma = self._params.values()
@@ -136,6 +142,9 @@ class Normal(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Normal quantiles at u.
         """
         self._validate_probability_inputs(u)
         mu, sigma = self._params.values()
@@ -207,6 +216,9 @@ class Logistic(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Logistic mean excess for each attachment.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -225,6 +237,9 @@ class Logistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Logistic cumulative probabilities at x.
         """
         self._validate_probability_inputs(x)
         mu, sigma = self._params.values()
@@ -236,6 +251,9 @@ class Logistic(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Logistic quantiles at u.
         """
         self._validate_probability_inputs(u)
         mu, sigma = self._params.values()
@@ -310,6 +328,9 @@ class LogNormal(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Log-normal mean excess for each attachment.
         """
         return mean_excess(self, threshold)
 
@@ -328,6 +349,9 @@ class LogNormal(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Log-normal cumulative probabilities at x.
         """
         self._validate_probability_inputs(x)
         mu, sigma = self._params.values()
@@ -340,6 +364,9 @@ class LogNormal(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Log-normal quantiles at u.
         """
         self._validate_probability_inputs(u)
         mu, sigma = self._params.values()
@@ -368,10 +395,8 @@ class StudentsT(DistributionBase):
     The Student's t distribution has heavier tails than the normal distribution,
     making it useful for modeling extreme events in financial and operational risk.
 
-    Parameters:
-        nu: Degrees of freedom :math:`\nu`.
-        mu: Location parameter :math:`\mu` (default 0).
-        sigma: Scale parameter :math:`\sigma` (default 1).
+    The degrees of freedom nu must be positive. Location mu defaults to zero
+    and scale sigma defaults to one.
     """
 
     @classmethod
@@ -424,6 +449,9 @@ class StudentsT(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Student's t mean excess for each attachment.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -448,6 +476,9 @@ class StudentsT(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Student's t cumulative probabilities at x.
         """
         nu, mu, sigma = self._params.values()
         z = (x - mu) / sigma
@@ -465,6 +496,9 @@ class StudentsT(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Student's t quantiles at u.
         """
         nu, mu, sigma = self._params.values()
 
@@ -489,6 +523,9 @@ class StudentsT(DistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Stochastic scalar of Student's t draws.
         """
         nu, mu, sigma = self._param_values
         return StochasticScalar(_sample_students_t(rng, n_sims, nu, mu, sigma))

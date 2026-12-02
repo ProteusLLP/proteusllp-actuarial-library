@@ -35,6 +35,13 @@ def _check(matrix: t.Any) -> t.Any:
 
     Args:
         matrix: Matrix to validate, complete or use in the correlation calculation.
+
+    Returns:
+        Symmetrised correlation matrix with unit diagonal.
+
+    Raises:
+        ValueError: If the matrix is smaller than 2x2, nonsquare, nonfinite or
+            has out-of-range correlations.
     """
     values = xp.asarray(matrix, dtype=float)
     if values.ndim != 2 or values.shape[0] != values.shape[1] or values.shape[0] < 2:
@@ -56,6 +63,12 @@ def _distance(matrix: np.ndarray, metric: str) -> np.ndarray:
     Args:
         matrix: Matrix to validate, complete or use in the correlation calculation.
         metric: Distance metric used to compare correlation profiles.
+
+    Returns:
+        Condensed array of nonnegative pairwise dissimilarities.
+
+    Raises:
+        ValueError: If metric is not correlation, euclidean or cosine.
     """
     if metric == "correlation":
         values = 1.0 - np.abs(matrix)
@@ -80,6 +93,12 @@ def _tree(matrix: t.Any, method: str, metric: str, optimal_ordering: bool) -> np
         method: Algorithm selected for the correlation or clustering calculation.
         metric: Distance metric used to compare correlation profiles.
         optimal_ordering: Whether to minimise adjacent leaf distances in the dendrogram.
+
+    Returns:
+        SciPy hierarchical linkage matrix.
+
+    Raises:
+        ValueError: If method is not a supported linkage algorithm.
     """
     if method not in ("ward", "complete", "average", "single"):
         raise ValueError("method must be 'ward', 'complete', 'average', or 'single'.")
@@ -107,11 +126,18 @@ def cluster_corr(
 
     Args:
         correlation_matrix: Correlation matrix with one row and column per variable.
-        correlation_threshold: Correlation threshold used when cutting the clustering tree.
-        distance_threshold: Maximum linkage distance at which clusters are joined.
         method: Algorithm selected for the correlation or clustering calculation.
         metric: Distance metric used to compare correlation profiles.
         optimal_ordering: Whether to minimise adjacent leaf distances in the dendrogram.
+        distance_threshold: Maximum linkage distance at which clusters are joined.
+        correlation_threshold: Correlation threshold used when cutting the clustering tree.
+
+    Returns:
+        ClusteringResult containing the reordered matrix, linkage and permutation,
+        with cluster labels when a threshold is supplied.
+
+    Raises:
+        ValueError: If either supplied threshold is nonfinite.
     """
     matrix = _check(correlation_matrix)
     if distance_threshold is not None and not np.isfinite(distance_threshold):
@@ -143,9 +169,15 @@ def analyze_threshold_ranges(
 
     Args:
         correlation_matrix: Correlation matrix with one row and column per variable.
-        method: Algorithm selected for the correlation or clustering calculation.
         metric: Distance metric used to compare correlation profiles.
+        method: Algorithm selected for the correlation or clustering calculation.
         num_samples: Number of threshold levels to examine.
+
+    Returns:
+        Dictionary describing linkage distance ranges and sampled cluster cuts.
+
+    Raises:
+        ValueError: If num_samples is not positive.
     """
     if num_samples < 1:
         raise ValueError("num_samples must be positive.")
@@ -175,6 +207,9 @@ def extract_clusters(linkage_matrix: t.Any, n_clusters: int) -> tuple[list[int],
     Args:
         linkage_matrix: Hierarchical clustering linkage matrix.
         n_clusters: Requested number of clusters.
+
+    Returns:
+        Cluster label for each variable and a mapping from labels to variable indices.
     """
     labels = [int(x) for x in fcluster(asnumpy(linkage_matrix), n_clusters, criterion="maxclust")]
     groups: dict[int, list[int]] = {}
@@ -190,8 +225,14 @@ def compute_cluster_statistics(
     """Summarise within-cluster and between-cluster absolute correlations.
 
     Args:
-        cluster_assignments: Cluster label associated with each variable.
         correlation_matrix: Correlation matrix with one row and column per variable.
+        cluster_assignments: Cluster label associated with each variable.
+
+    Returns:
+        Dictionary of correlation statistics keyed by cluster label.
+
+    Raises:
+        ValueError: If the number of cluster assignments differs from the matrix dimension.
     """
     matrix = asnumpy(correlation_matrix)
     if len(cluster_assignments) != len(matrix):

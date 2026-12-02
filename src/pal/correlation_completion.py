@@ -20,6 +20,13 @@ def _prepare(matrix: t.Any) -> np.ndarray:
 
     Args:
         matrix: Matrix to validate, complete or use in the correlation calculation.
+
+    Returns:
+        Host matrix with symmetric observations and missing entries retained.
+
+    Raises:
+        ValueError: If the matrix is empty or nonsquare, its diagonal is not
+            finite and positive, or specified correlations are nonfinite.
     """
     raw = asnumpy(matrix, dtype=float).copy()
     if raw.ndim != 2 or raw.shape[0] != raw.shape[1] or raw.shape[0] == 0:
@@ -38,6 +45,13 @@ def _complete_sparse_cpu(source: np.ndarray) -> np.ndarray:
 
     Args:
         source: Original matrix values or input data used in the completion calculation.
+
+    Returns:
+        Symmetric positive-definite completion on the host.
+
+    Raises:
+        ValueError: If a fully specified matrix is not positive definite or the
+            solver cannot find a positive-definite completion.
     """
     n = len(source)
     rows, cols = np.where(np.tril(np.isfinite(source)))
@@ -56,6 +70,9 @@ def _complete_sparse_cpu(source: np.ndarray) -> np.ndarray:
 
         Args:
             x: Trial coefficients used to reconstruct missing correlation entries.
+
+        Returns:
+            Scaled residual vector and its Jacobian for the trial precision coefficients.
         """
         precision = np.zeros((n, n))
         precision[rows, cols] = x
@@ -89,6 +106,12 @@ def _complete_dense_cpu(source: np.ndarray) -> np.ndarray:
 
     Args:
         source: Original matrix values or input data used in the completion calculation.
+
+    Returns:
+        Completed covariance matrix on the host.
+
+    Raises:
+        ValueError: If a fully specified matrix is not positive definite.
     """
     from .correlation import near_corr
 
@@ -117,6 +140,9 @@ def _complete_dense_cpu(source: np.ndarray) -> np.ndarray:
 
         Args:
             x: Trial coefficients used to reconstruct missing correlation entries.
+
+        Returns:
+            Residual vector and Jacobian for the trial missing covariance entries.
         """
         matrix = base.copy()
         matrix[rows, cols] = x
@@ -145,6 +171,13 @@ def _complete(matrix: t.Any, method: str) -> t.Any:
     Args:
         matrix: Matrix to validate, complete or use in the correlation calculation.
         method: Algorithm used to complete the missing correlation entries.
+
+    Returns:
+        Completed matrix on the active backend.
+
+    Raises:
+        ValueError: If the completion method is unknown or no positive-definite
+            completion preserving the specified entries is found.
     """
     source = _prepare(matrix)
     if method not in ("auto", "sparse", "dense"):
@@ -171,6 +204,9 @@ def complete_corr(incomplete_matrix: t.Any, method: str = "auto") -> t.Any:
     Args:
         incomplete_matrix: Correlation matrix containing missing entries.
         method: Algorithm used to complete the missing correlation entries.
+
+    Returns:
+        Maximum-determinant completion on the active backend.
     """
     return _complete(incomplete_matrix, method.lower())
 
@@ -180,6 +216,9 @@ def complete_corr_sparse(incomplete_matrix: t.Any) -> t.Any:
 
     Args:
         incomplete_matrix: Correlation matrix containing missing entries.
+
+    Returns:
+        Completed matrix from the sparse precision-matrix method.
     """
     return _complete(incomplete_matrix, "sparse")
 
@@ -189,6 +228,9 @@ def complete_corr_dense(incomplete_matrix: t.Any) -> t.Any:
 
     Args:
         incomplete_matrix: Correlation matrix containing missing entries.
+
+    Returns:
+        Completed matrix from the dense covariance-matrix method.
     """
     return _complete(incomplete_matrix, "dense")
 

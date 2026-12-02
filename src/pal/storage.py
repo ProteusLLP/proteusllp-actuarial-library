@@ -36,6 +36,13 @@ def open_file(
         location: Local path or remote storage URL.
         mode: File access mode.
         storage_options: Options passed to the storage filesystem.
+
+    Yields:
+        An open binary stream, owned by the caller when already supplied.
+
+    Raises:
+        TypeError: If location is not a supported path or file-like object.
+        ValueError: If storage_options are supplied with an already-open file.
     """
     if isinstance(location, (str, os.PathLike)):
         with fsspec.open(os.fspath(location), mode=mode, **dict(storage_options or {})) as stream:
@@ -52,8 +59,14 @@ def file_extension(location: StorageLocation, format: str | None = None) -> str:
     """Identify CSV/Parquet snapshots from the suffix or an optional format.
 
     Args:
-        format: Serialization format of the variable.
         location: Local path or remote storage URL.
+        format: Serialization format of the variable.
+
+    Returns:
+        Lowercase snapshot extension, csv or parquet.
+
+    Raises:
+        ValueError: If the path or supplied format does not identify CSV or Parquet.
     """
     if format is not None:
         extension = "." + format.lower().lstrip(".")

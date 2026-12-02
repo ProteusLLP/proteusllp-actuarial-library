@@ -83,6 +83,10 @@ class MM1Copula(Copula):
                 the lower diagonal of this matrix is used.
             theta: Mixing parameter. Controls the overall dependence level.
                 Must be greater than one.
+
+        Raises:
+            ValueError: If delta_matrix is not square, contains a parameter below one,
+                or theta is below one.
         """
         self.dimension = len(delta_matrix)
         for i in range(1, self.dimension):
@@ -101,6 +105,9 @@ class MM1Copula(Copula):
         Args:
             i: Index of the first variable.
             j: Index of the second variable.
+
+        Returns:
+            PairSpec describing the selected MM1 bivariate margin.
         """
         return PairSpec("mm1", float(self.theta), float(self.delta_matrix[max(i, j)][min(i, j)]), self.dimension)
 
@@ -109,6 +116,9 @@ class MM1Copula(Copula):
 
         Args:
             points: Array with one row per point and one column per dimension.
+
+        Returns:
+            Joint cumulative probability for each input point.
         """
         dimension = points.shape[1]
         # log of (-ln u_i)^theta / (d - 1) for each margin.
@@ -125,6 +135,9 @@ class MM1Copula(Copula):
 
         Args:
             unnormalised_samples: Latent copula samples before transformation to uniform margins.
+
+        Returns:
+            Uniform margins obtained from the latent max-mixture samples.
         """
         return np.exp(-((-np.log(unnormalised_samples)) ** (1 / self.theta)))
 
@@ -134,6 +147,9 @@ class MM1Copula(Copula):
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Array of latent multivariate max-mixture samples.
         """
         n = self.dimension
         theta = self.theta
@@ -227,6 +243,9 @@ class PlackettCopula(_SingleParameterCopula):
 
         Args:
             delta: Copula parameter (must be > 0).
+
+        Raises:
+            ValueError: If delta is not strictly positive.
         """
         if delta <= 0:
             raise ValueError("Delta must be in the range (0, inf)")
@@ -239,6 +258,12 @@ class PlackettCopula(_SingleParameterCopula):
         Args:
             parameter: Value of delta.
             dimension: Number of variables, which must be two if given.
+
+        Returns:
+            Bivariate Plackett copula with the specified parameter.
+
+        Raises:
+            ValueError: If the requested dimension is not two.
         """
         if dimension not in (None, 2):
             raise ValueError("The Plackett copula is bivariate")
@@ -250,6 +275,9 @@ class PlackettCopula(_SingleParameterCopula):
         Args:
             i: Index of the first variable.
             j: Index of the second variable.
+
+        Returns:
+            PairSpec containing the Plackett parameter.
         """
         return PairSpec("plackett", float(self.delta))
 
@@ -258,6 +286,9 @@ class PlackettCopula(_SingleParameterCopula):
 
         Args:
             points: Array with one row per point and one column per dimension.
+
+        Returns:
+            Joint cumulative probability for each bivariate point.
         """
         return PairCopula("plackett", self.delta)._cdf_unrotated(points[:, 0], points[:, 1])
 
