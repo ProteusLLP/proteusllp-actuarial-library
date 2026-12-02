@@ -26,6 +26,59 @@ _KIND = "Kind"
 _COUNT = "N Simulations"
 
 
+def _claim_simulation_indices(series: pd.Series) -> np.ndarray:
+    """Parse claim scenario indices without truncation or integer overflow.
+
+    Args:
+        series: Simulation indices of rows containing claims.
+
+    Returns:
+        Nonnegative int64 indices in the original row order.
+
+    Raises:
+        ValueError: If an index is nonfinite, fractional, negative or outside
+            the int64 range, or cannot be interpreted as an integer.
+    """
+    values = series.to_numpy()
+    maximum = np.iinfo(np.int64).max
+    message = "Claim simulation indices must be finite nonnegative integers within the int64 range"
+    if values.dtype.kind == "c":
+        raise ValueError(message)
+    if values.dtype.kind in "iub":
+        invalid = np.any(values < 0)
+        if values.dtype.kind == "u":
+            invalid = invalid or np.any(values > np.uint64(maximum))
+        if invalid:
+            raise ValueError(message)
+        return values.astype(np.int64, copy=False)
+    if values.dtype.kind == "f":
+        # Preserve wider floating types while avoiding a float16/32 overflow
+        # when comparing to the int64 upper bound.
+        values = values.astype(np.result_type(values.dtype, np.float64), copy=False)
+        if (
+            not np.all(np.isfinite(values))
+            or np.any(values < 0)
+            or np.any(values >= 2.0**63)
+            or np.any(values != np.floor(values))
+        ):
+            raise ValueError(message)
+        return values.astype(np.int64)
+
+    # Nullable pandas columns and strings use object arrays. Parse integer
+    # strings exactly, and check other numbers before narrowing their type.
+    result = np.empty(len(values), dtype=np.int64)
+    for position, value in enumerate(values):
+        try:
+            index = int(value)
+            exact = isinstance(value, (str, bytes)) or value == index
+            if not exact or index < 0 or index > maximum:
+                raise ValueError(message)
+        except (TypeError, ValueError, OverflowError) as error:
+            raise ValueError(message) from error
+        result[position] = index
+    return result
+
+
 def _leaves(
     value: t.Any,
     path: tuple[tuple[str, str], ...] = (),
@@ -398,10 +451,11 @@ def from_dataframe(
             if simulation_column is None or event_column not in group:
                 raise ValueError("Frequency-severity input requires simulation and event columns")
             claims = group.loc[group[event_column].notna()]
-            if claims[[simulation_column, event_column]].duplicated().any():
-                raise ValueError("Event IDs must be unique within each simulation")
             if claims[simulation_column].isna().any():
                 raise ValueError("Claim rows must have a simulation ID")
+            claims = claims.assign(**{simulation_column: _claim_simulation_indices(claims[simulation_column])})
+            if claims[[simulation_column, event_column]].duplicated().any():
+                raise ValueError("Event IDs must be unique within each simulation")
             # Exported PAL event IDs give a global order. External data often
             # numbers claims separately within each simulation.
             sort_columns = (
@@ -409,8 +463,6 @@ def from_dataframe(
             )
             ordered = claims.sort_values(sort_columns, kind="stable")
             indices = ordered[simulation_column].to_numpy(dtype=np.int64)
-            if (indices < 0).any():
-                raise ValueError("Simulation indices must be nonnegative")
             observed = int(indices.max()) + 1 if len(indices) else 0
             total = n_sims if n_sims is not None else (stored_n_sims if stored_n_sims is not None else observed)
             if total < observed:
