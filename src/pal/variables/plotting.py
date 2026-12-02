@@ -35,8 +35,9 @@ class _PlottingMixin(t.Generic[T]):
         Returns:
             A Plotly figure.
 
-        Raises:
-            TypeError: If the variable does not contain numeric or ``StochasticScalar`` values.
+        Notes:
+            The underlying plotting validation raises TypeError for components that
+            are neither numeric nor stochastic scalars.
         """
         items = self._stochastic_scalar_items()
         fig = go.Figure(layout=go.Layout(title=title))
@@ -85,8 +86,11 @@ class _PlottingMixin(t.Generic[T]):
             A Plotly figure.
 
         Raises:
-            TypeError: If the variable does not contain numeric or ``StochasticScalar`` values.
-            ValueError: If the whisker percentiles are outside 0 to 100 or out of order.
+            ValueError: If whisker percentiles are outside 0 to 100 or out of order.
+
+        Notes:
+            The underlying plotting validation raises TypeError for components that
+            are neither numeric nor stochastic scalars.
         """
         if not 0 <= lower_percentile <= upper_percentile <= 100:
             raise ValueError("Whisker percentiles must satisfy 0 <= lower_percentile <= upper_percentile <= 100.")
@@ -187,8 +191,11 @@ class _PlottingMixin(t.Generic[T]):
             A Plotly figure.
 
         Raises:
-            TypeError: If the variable does not contain numeric or ``StochasticScalar`` values.
             ValueError: If the percentiles are invalid for a fan plot.
+
+        Notes:
+            The underlying plotting validation raises TypeError for components that
+            are neither numeric nor stochastic scalars.
         """
         percentile_values = tuple(percentiles)
         if (
@@ -221,6 +228,9 @@ class _PlottingMixin(t.Generic[T]):
 
             Args:
                 index: Index or slice selecting entries.
+
+            Returns:
+                Hexadecimal fill color for the specified band.
             """
             band_center = index + 0.5
             center = pair_count / 2
@@ -238,6 +248,9 @@ class _PlottingMixin(t.Generic[T]):
 
             Args:
                 color: Plot color to use for the selected series or band.
+
+            Returns:
+                RGBA fill color with partial opacity.
             """
             return f"rgba({int(color[1:3], 16)}, {int(color[3:5], 16)}, {int(color[5:7], 16)}, 0.56)"
 
@@ -319,8 +332,11 @@ class _PlottingMixin(t.Generic[T]):
         """Show and return a percentile fan plot for the contained variables.
 
         Args:
-            percentiles: Percentile levels to display in the fan plot.
             title: Title of the plot.
+            percentiles: Percentile levels to display in the fan plot.
+
+        Returns:
+            Displayed Plotly percentile fan figure.
         """
         fig = self.percentile_fan_plot(title=title, percentiles=percentiles)
         if os.getenv("PAL_SUPPRESS_PLOTS", "").lower() != "true":
@@ -337,8 +353,9 @@ class _PlottingMixin(t.Generic[T]):
         Returns:
             A Plotly figure.
 
-        Raises:
-            TypeError: If the variable does not contain numeric or ``StochasticScalar`` values.
+        Notes:
+            The underlying plotting validation raises TypeError for components that
+            are neither numeric nor stochastic scalars.
         """
         items = self._stochastic_scalar_items()
         fig = go.Figure(layout=go.Layout(title=title))
@@ -409,7 +426,15 @@ class _PlottingMixin(t.Generic[T]):
         return self._pair_scatter(use_ranks=False, frames=frames, title=title)
 
     def _stochastic_scalar_items(self) -> list[tuple[str, StochasticScalar]]:
-        """Return top-level stochastic values, treating numeric values as constants."""
+        """Return top-level stochastic values, treating numeric values as constants.
+
+        Returns:
+            List of component labels and stochastic scalars, converting numeric constants
+            to scalars.
+
+        Raises:
+            TypeError: If a component is neither numeric nor a stochastic scalar.
+        """
         items: list[tuple[str, StochasticScalar]] = []
         for label, value in self.values.items():
             if isinstance(value, StochasticScalar):
@@ -428,9 +453,15 @@ class _PlottingMixin(t.Generic[T]):
         """Build a pairwise rank or value scatter figure.
 
         Args:
-            frames: Data frames to combine into the result.
-            title: Title of the plot.
             use_ranks: Whether to plot or calculate using ranks rather than raw values.
+            frames: Whether to use animated frames to select component pairs.
+            title: Title of the plot.
+
+        Returns:
+            Plotly figure for the component pairs, with animation frames when requested.
+
+        Raises:
+            ValueError: If fewer than two variables are available.
         """
         items = self._stochastic_scalar_items()
         if len(items) < 2:
@@ -443,6 +474,9 @@ class _PlottingMixin(t.Generic[T]):
 
             Args:
                 label: Label used to identify a plotted or indexed item.
+
+            Returns:
+                Component label, prefixed with Rank when ranks are plotted.
             """
             return f"Rank - {label}" if use_ranks else label
 
@@ -452,6 +486,9 @@ class _PlottingMixin(t.Generic[T]):
             Args:
                 i: Index of the first plotted component.
                 j: Index of the second plotted component.
+
+            Returns:
+                WebGL scatter trace for the requested component pair.
             """
             label_x, value_x = items[i]
             label_y, value_y = items[j]

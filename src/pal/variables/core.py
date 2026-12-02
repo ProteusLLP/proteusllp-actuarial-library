@@ -73,6 +73,9 @@ def _format_number(val: int | float) -> str:
 
     Args:
         val: Value to format or assign.
+
+    Returns:
+        Formatted string with magnitude-dependent precision.
     """
     if isinstance(val, int) or abs(val) >= 100:
         return f"{val:,.0f}"
@@ -85,8 +88,11 @@ def _resample_freqsev(value: FreqSevSims, indices: StochasticScalar) -> FreqSevS
     """Select complete frequency-severity simulations using positional indices.
 
     Args:
-        indices: Selected simulation positions.
         value: Value to convert, compare or assign.
+        indices: Selected simulation positions.
+
+    Returns:
+        Frequency-severity object containing the claims of the selected simulations.
     """
     source_counts = xp.bincount(value.sim_index, minlength=value.n_sims)
     source_starts = xp.cumsum(source_counts) - source_counts
@@ -185,7 +191,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
                 support PAL variable operations.
 
         Raises:
-            TypeError: If values is not a mapping type.
+            TypeError: If values is not a mapping.
+            ValueError: If dimension names repeat within the hierarchy or stochastic
+                simulation counts do not match.
         """
         self.dim_name: str = dim_name
         # The mapping mutability contract is tracked in
@@ -222,7 +230,11 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
                         raise ValueError("Number of simulations do not match.")
 
     def __len__(self) -> int:
-        """Return the number of elements in the variable."""
+        """Return the number of elements in the variable.
+
+        Returns:
+            Number of top-level dimension entries.
+        """
         return len(self.values)
 
     def __array__(self, dtype: t.Any = None, copy: bool | None = None) -> npt.NDArray[t.Any]:
@@ -307,6 +319,14 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
             Args:
                 *items: Named dimension entries used to construct the variable.
                 **kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
+
+            Returns:
+                Recursively constructed variable containing the ufunc results, or the
+                result of applying the ufunc to leaf operands.
+
+            Raises:
+                TypeError: If no compatible variable is present or dimension structures
+                    cannot be aligned.
             """
             # If none of the items is a ProteusVariable (i.e. a container), then
             # assume they are leaf nodes (e.g., numbers or stochastic types) and
@@ -391,7 +411,11 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
             kwargs: Keyword arguments to pass to the function.
 
         Returns:
-            A new ProteusVariable with the function applied to its values.
+            Function result, either a variable preserving its dimension structure or
+            a scalar or array according to the requested operation.
+
+        Raises:
+            NotImplementedError: If the array function is not supported.
         """
         # Special handling for mean() to preserve ProteusVariable structure
         if func.__name__ == "mean" and len(args) == 1 and args[0] is self:
@@ -490,13 +514,24 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
         )
 
     def __bool__(self) -> bool:
-        """Evaluate the truth value according to the variable's semantics."""
+        """Evaluate the truth value according to the variable's semantics.
+
+        Returns:
+            Never returns a truth value.
+
+        Raises:
+            ValueError: Always, because the truth value of a variable is ambiguous.
+        """
         raise ValueError(
             "ProteusVariable does not have a single truth value. Use explicit checks on its values instead."
         )
 
     def __iter__(self) -> t.Iterator[T]:
-        """Iterate over the values in the variable."""
+        """Iterate over the values in the variable.
+
+        Returns:
+            Iterator over top-level dimension values in insertion order.
+        """
         return iter(self.values.values())
 
     def __contains__(self, value: object) -> bool:
@@ -506,6 +541,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             value: Value to convert, compare or assign.
+
+        Returns:
+            True if a top-level value compares equal to the supplied value.
         """
         return value in self.values.values()
 
@@ -513,11 +551,18 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
         """Return a reverse iterator over the values.
 
         Required for Sequence protocol compatibility.
+
+        Returns:
+            Iterator over top-level values in reverse insertion order.
         """
         return reversed(list(self.values.values()))
 
     def __repr__(self) -> str:
-        """Return a developer-facing representation of the object."""
+        """Return a developer-facing representation of the object.
+
+        Returns:
+            String representation of the dimension hierarchy and its entries.
+        """
         lines = [f"ProteusVariable ({self.dim_name}):"]
         max_key_len = max(len(k) for k in self.values)
         for key, val in self.values.items():
@@ -536,6 +581,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing self plus other, evaluated recursively.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a + b))
 
@@ -544,6 +592,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing other plus self, evaluated recursively.
         """
         return self.__add__(other)
 
@@ -552,6 +603,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing self minus other, evaluated recursively.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a - b))
 
@@ -560,6 +614,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing other minus self, evaluated recursively.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: b - a))
 
@@ -568,6 +625,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing the elementwise product of self and other.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a * b))
 
@@ -576,6 +636,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing the elementwise product of other and self.
         """
         return self.__mul__(other)
 
@@ -584,6 +647,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing self divided by other, evaluated recursively.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a / b))
 
@@ -592,6 +658,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing other divided by self, evaluated recursively.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: b / a))
 
@@ -600,6 +669,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing self raised to the power other, evaluated recursively.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a**b))
 
@@ -608,11 +680,18 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing other raised to the power self, evaluated recursively.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: b**a))
 
     def __neg__(self) -> Self:
-        """Return the negation of the variable."""
+        """Return the negation of the variable.
+
+        Returns:
+            Variable containing the negated leaf values.
+        """
         return t.cast(Self, self._binary_operation(self, lambda a, _: -a))
 
     # Comparison operations
@@ -621,6 +700,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise less-than comparisons.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a < b))
 
@@ -629,6 +711,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise comparisons testing other less than or equal to self.
         """
         return self.__ge__(other)
 
@@ -637,6 +722,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise less-than-or-equal comparisons.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a <= b))
 
@@ -645,6 +733,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise comparisons testing other strictly less than self.
         """
         return self.__gt__(other)
 
@@ -653,6 +744,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise greater-than comparisons.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a > b))
 
@@ -661,6 +755,10 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise comparisons testing other greater than or equal to
+            self.
         """
         return self.__le__(other)
 
@@ -669,6 +767,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise greater-than-or-equal comparisons.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a >= b))
 
@@ -677,6 +778,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise comparisons testing other strictly greater than self.
         """
         return self.__lt__(other)
 
@@ -686,6 +790,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to compare with this variable.
+
+        Returns:
+            Variable of elementwise equality comparisons.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a == b))
 
@@ -694,6 +801,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to compare with this variable.
+
+        Returns:
+            Variable of elementwise inequality comparisons.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a != b))
 
@@ -705,6 +815,18 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             selector: Stochastic selector identifying the dimension entry for each simulation or event.
+
+        Returns:
+            Stochastic scalar or frequency-severity object containing the selected
+            simulation or event values.
+
+        Raises:
+            IndexError: If a positional selector is out of range.
+            KeyError: If a named selector does not exist.
+            TypeError: If selectors or leaf types or dtypes are incompatible, or nested
+                selection is requested.
+            ValueError: If the variable is empty or simulation counts or event indices do
+                not match.
         """
         if not self.values:
             raise ValueError("Cannot select from an empty ProteusVariable")
@@ -841,6 +963,13 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             key: Key identifying a member of the variable.
+
+        Returns:
+            Selected dimension entry, or stochastic values selected per simulation or
+            event.
+
+        Raises:
+            TypeError: If key is not an integer, string or supported stochastic selector.
         """
         if isinstance(key, (StochasticScalar, FreqSevSims)):
             return self._stochastic_getitem(key)
@@ -858,6 +987,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
         Args:
             key: Key identifying a member of the variable.
             value: Value to convert, compare or assign.
+
+        Raises:
+            TypeError: If key is neither an integer nor a string.
         """
         if isinstance(key, int):
             dict_key = list(self.values.keys())[key]
@@ -874,6 +1006,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             value: Value to convert, compare or assign.
+
+        Returns:
+            Number of top-level values equal to the supplied value.
         """
         return list(self.values.values()).count(value)
 
@@ -883,10 +1018,12 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
         Required for Sequence protocol compatibility.
 
         Args:
+            value: Value to convert, compare or assign.
             start: First position included in the selection.
             stop: Exclusive end position of the selection.
-            value: Value to convert, compare or assign.
 
+        Returns:
+            Position of the first matching value in the requested range.
 
         Raises:
             ValueError: If value is not found.
@@ -921,6 +1058,10 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             n_sims: Number of simulations on the scenario axis.
+
+        Returns:
+            Upsampled variable with coupling groups preserved, or self if already large
+            enough.
         """
         if self.n_sims == n_sims:
             return self
@@ -934,8 +1075,14 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
         """Expand the variable to the requested simulation count.
 
         Args:
-            group_indices: Indices identifying the members of each group.
             n_sims: Number of simulations on the scenario axis.
+            group_indices: Indices identifying the members of each group.
+
+        Returns:
+            New variable with stochastic leaves expanded to n_sims.
+
+        Raises:
+            ValueError: If a stochastic leaf has no simulation count.
         """
         new_values: dict[str, t.Any] = {}
 
@@ -965,7 +1112,11 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
         return ProteusVariable(dim_name=self.dim_name, values=new_values)  # type: ignore[arg-type, return-value]
 
     def sum(self) -> T:
-        """Return the sum across the outer dimension."""
+        """Return the sum across the outer dimension.
+
+        Returns:
+            Sum of the top-level values.
+        """
         return sum(self)  # type: ignore[arg-type]
 
     def validate_freqsev_consistency(self, _is_nested: bool = False) -> tuple[bool, str, npt.NDArray[t.Any] | None]:
@@ -1115,6 +1266,13 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Args:
             correlation_type: Correlation statistic to calculate.
+
+        Returns:
+            Pairwise correlation matrix in top-level dimension order.
+
+        Raises:
+            ValueError: If the requested correlation statistic is unsupported.
+            TypeError: If the first entry has no values attribute.
         """
         # validate type
         correlation_type = correlation_type.lower()
@@ -1154,8 +1312,14 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
         """Apply the binary operation recursively to aligned dimension entries.
 
         Args:
-            operation: Binary operation to apply to matching leaves.
             other: Scalar or variable operand to combine with this variable.
+            operation: Binary operation to apply to matching leaves.
+
+        Returns:
+            Variable containing the recursively combined dimension entries.
+
+        Raises:
+            ValueError: If variable dimensions do not match.
         """
         if isinstance(other, ProteusVariable):
             if self.dimensions != other.dimensions:
@@ -1182,8 +1346,15 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
         """Helper method to get value at simulation for a single element.
 
         Args:
-            sim_no: Index of the simulation to extract.
             x: Input value or array to evaluate.
+            sim_no: Index of the simulation to extract.
+
+        Returns:
+            Selected simulation value, resampled stochastic object or recursively
+            selected variable.
+
+        Raises:
+            TypeError: If the input value type does not support simulation selection.
         """
         if isinstance(x, ProteusVariable):
             # Type ignore: Private helper method with runtime type checks ensures
