@@ -133,7 +133,12 @@ class FitResult(t.Generic[_T]):
         Args:
             observations: Recorded observations used in the fitting calculation.
             censored: Indicators that observations are right-censored at their recorded values.
-            weights: Nonnegative observation weights; zero-weight observations are excluded.
+            weights: Original nonnegative integer frequency weights used for fitting;
+                zero-weight observations are excluded.
+
+        Returns:
+            Joint observed-information uncertainty estimate, with covariance, marginal intervals
+            and methods for drawing coupled parameters and distributions.
         """
         from ..fitting_uncertainty import asymptotic_parameter_uncertainty
 

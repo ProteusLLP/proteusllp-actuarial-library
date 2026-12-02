@@ -47,6 +47,10 @@ def fit_remaining(
 
     Returns:
         FitResult containing the fitted distribution, parameters and likelihood diagnostics.
+
+    Raises:
+        ValueError: If the distribution family is unsupported, or censoring or truncation is
+            supplied for a family that does not support it.
     """
     if UncertaintyMethod(uncertainty_method) is not UncertaintyMethod.NONE:
         fitted = fit_remaining(

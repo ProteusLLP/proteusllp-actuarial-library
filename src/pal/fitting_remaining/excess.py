@@ -209,6 +209,15 @@ def mean_excess_remaining(
     Args:
         distribution: PAL distribution instance with fixed scalar parameters.
         threshold: One or more attachment levels; exceedances are strictly above each level.
+
+    Returns:
+        Conditional mean excess for each threshold, as a scalar or an array matching the
+        threshold shape. Nonfinite thresholds and thresholds at or above a finite upper
+        endpoint produce NaN; a divergent conditional mean produces infinity.
+
+    Raises:
+        ValueError: If the family has no supported numeric mean excess or a parameter is stochastic.
+        TypeError: If the distribution has date-valued parameters.
     """
     from .. import distributions as _distributions
 
