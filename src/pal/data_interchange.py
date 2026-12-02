@@ -33,8 +33,11 @@ def _leaves(
     """Collect leaf variables and their dimension paths.
 
     Args:
-        path: Ordered dimension keys identifying a leaf.
         value: Input value to convert or inspect.
+        path: Ordered dimension keys identifying a leaf.
+
+    Yields:
+        Pairs of ordered dimension-name/label paths and their leaf values.
     """
     if isinstance(value, ProteusVariable):
         for label, child in value.values.items():
@@ -50,8 +53,16 @@ def _dimension_names(
     """Determine the dimension names present in the variable hierarchy.
 
     Args:
-        dimension_columns: Columns identifying the successive variable dimensions.
         leaves: Leaf variables and their associated dimension paths.
+        dimension_columns: Columns identifying the successive variable dimensions.
+
+    Returns:
+        Distinct column names, one per hierarchy depth, inferred from the leaves
+        or taken from dimension_columns.
+
+    Raises:
+        ValueError: If supplied names do not match hierarchy depth, inferred names
+            differ within a level, or dimension names are not distinct.
     """
     depth = max(len(path) for path, _ in leaves)
     if dimension_columns is not None:
@@ -92,14 +103,22 @@ def to_dataframe(
     simulations, through an ordinary 'N Simulations' column.
 
     Args:
-        dimension_columns: Columns identifying the successive variable dimensions.
-        event_column: Column identifying individual events in a simulation.
-        kind_column: Column identifying the kind of PAL leaf stored in each row.
-        layout: Tabular representation used to organise the data.
-        n_sims_column: Column containing the declared number of simulations.
-        simulation_column: Column containing the simulation index.
-        values_column: Column containing numerical or categorical values.
         variable: PAL variable to convert or serialize.
+        layout: Tabular representation used to organise the data.
+        dimension_columns: Columns identifying the successive variable dimensions.
+        simulation_column: Column containing the simulation index.
+        event_column: Column identifying individual events in a simulation.
+        values_column: Column containing numerical or categorical values.
+        kind_column: Column identifying the kind of PAL leaf stored in each row.
+        n_sims_column: Column containing the declared number of simulations.
+
+    Returns:
+        A pandas table in the selected layout, with simulation IDs and any
+        event or simulation-count metadata needed by long-form extracts.
+
+    Raises:
+        ValueError: If the variable is empty, the layout is unknown or incompatible
+            with the leaves, or control and dimension column names overlap.
     """
     if layout not in ("auto", "wide", "long", "multiindex"):
         raise ValueError("layout must be 'auto', 'wide', 'multiindex' or 'long'")
@@ -194,16 +213,26 @@ def _nested_variable(values: dict[tuple[str, ...], t.Any], dimension_columns: Se
     """Reconstruct a heterogeneous hierarchy from its ordered leaf paths.
 
     Args:
-        dimension_columns: Columns identifying the successive variable dimensions.
         values: Values to convert or process in their existing order.
+        dimension_columns: Columns identifying the successive variable dimensions.
+
+    Returns:
+        A ProteusVariable hierarchy with the supplied dimension names and leaves.
     """
 
     def build(prefix: tuple[str, ...], level: int) -> ProteusVariable[t.Any]:
         """Reconstruct the nested variable at the current hierarchy level.
 
         Args:
-            level: Current hierarchy depth in the nested variable.
             prefix: Dimension path of the current subtree.
+            level: Current hierarchy depth in the nested variable.
+
+        Returns:
+            The subtree rooted at prefix, with children in their first-seen order.
+
+        Raises:
+            ValueError: If a path ends before the current level or a label would
+                identify both a leaf and a nested variable.
         """
         children: dict[str, t.Any] = {}
         for path, leaf in values.items():
@@ -233,8 +262,11 @@ def _couple_imported(variable: ProteusVariable[t.Any], *, couple: bool) -> Prote
     marginal samples that will be re-coupled by a subsequent copula.
 
     Args:
-        couple: Whether to couple restored stochastic leaves to maintain simulation alignment.
         variable: PAL variable to convert or serialize.
+        couple: Whether to couple restored stochastic leaves to maintain simulation alignment.
+
+    Returns:
+        The same variable, with its stochastic leaves coupled when requested.
     """
     if couple:
         leaves = [value for _, value in _leaves(variable) if isinstance(value, ProteusStochasticVariable)]
@@ -253,10 +285,19 @@ def _multiindex_import(
     """Reconstruct PAL variables from a multi-index data frame.
 
     Args:
-        couple: Whether to couple restored stochastic leaves to maintain simulation alignment.
-        dimension_columns: Columns identifying the successive variable dimensions.
         frame: Data frame containing the records to convert.
         simulation_column: Column containing the simulation index.
+        dimension_columns: Columns identifying the successive variable dimensions.
+        couple: Whether to couple restored stochastic leaves to maintain simulation alignment.
+
+    Returns:
+        A nested variable whose stochastic leaves follow sorted simulation IDs,
+        with shared coupling when requested.
+
+    Raises:
+        ValueError: If simulation IDs are missing or repeated, header-level names
+            are missing or have the wrong count, value paths repeat, or no value
+            columns are present.
     """
     if simulation_column is None:
         raise ValueError("MultiIndex stochastic data requires a simulation index")
@@ -303,16 +344,31 @@ def from_dataframe(
     coupling-group boundaries require pal.serialization.load().
 
     Args:
-        couple: Whether to couple restored stochastic leaves to maintain simulation alignment.
-        dim_name: Name to assign to the outermost variable dimension.
-        dimension_columns: Columns identifying the successive variable dimensions.
-        event_column: Column identifying individual events in a simulation.
         frame: Data frame containing the records to convert.
+        dim_name: Outer dimension name for wide input, or an existing dimension
+            column to select for long input.
+        values_column: Long-form value column; absence of this column selects wide input.
+        simulation_column: Simulation ID column, or None for deterministic input. MultiIndex
+            input uses its row index and requires a non-None value here.
+        dimension_columns: Successive dimension columns in long input, or names overriding
+            MultiIndex header levels. For wide input, the first name sets the
+            outer dimension when dim_name is not supplied.
+        event_column: Column identifying individual events in a simulation.
         kind_column: Column identifying the kind of PAL leaf stored in each row.
-        n_sims: Number of simulations represented by the data or requested draws.
         n_sims_column: Column containing the declared number of simulations.
-        simulation_column: Column containing the simulation index.
-        values_column: Column containing numerical or categorical values.
+        n_sims: Total simulation count for frequency-severity leaves, overriding
+            stored counts and including simulations with no claims.
+        couple: Whether to couple restored stochastic leaves to maintain simulation alignment.
+
+    Returns:
+        A reconstructed variable hierarchy, preserving the joint scenario axis
+        when couple is True. Claim leaves retain the declared simulation count.
+
+    Raises:
+        ValueError: If the table is a PAL snapshot, required columns or valid
+            dimension paths are missing, leaf kinds or simulation counts conflict,
+            simulation/event IDs are invalid or inconsistent, or declared counts
+            cannot accommodate the observations.
     """
     if "_pal_schema" in frame or "_pal_path" in frame:
         raise ValueError("PAL snapshots must be loaded through pal.serialization.load()")

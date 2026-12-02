@@ -17,6 +17,13 @@ def stochastic_array(values: t.Any) -> npt.NDArray[t.Any]:
 
     Args:
         values: Values to convert or process in their existing order.
+
+    Returns:
+        An array on the active backend for numerical values, or a host NumPy
+        array for supported strings and dates.
+
+    Raises:
+        TypeError: If an object array has no consistent supported value type.
     """
     if isinstance(values, np.ndarray):
         candidate = values
@@ -55,6 +62,9 @@ def host_values(values: t.Any) -> bool:
 
     Args:
         values: Values to convert or process in their existing order.
+
+    Returns:
+        True if the input requires host storage, otherwise False.
     """
     if isinstance(values, np.ndarray):
         return values.dtype.kind in "USMmO"

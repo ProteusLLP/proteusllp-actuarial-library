@@ -47,12 +47,6 @@ class Multinomial(MultivariateDistributionBase):
         \operatorname{E}[X]=np, \qquad
         \operatorname{Cov}(X)=n\left(\operatorname{diag}(p)-pp^\mathsf{T}\right).
 
-    Parameters:
-        n: Non-negative integer number of trials.
-        p: Category probabilities, which must sum to one.
-        component_names: Optional names for the categories.
-        dim_name: Name of the category dimension.
-
     Attributes:
         n: Number of trials per multinomial draw.
     """
@@ -68,10 +62,14 @@ class Multinomial(MultivariateDistributionBase):
         """Initialize a multinomial distribution.
 
         Args:
-            component_names: Names of the simulated components, in their parameter-vector order.
-            dim_name: Name of the dimension indexing the simulated components.
             n: Number of trials per simulated count vector.
             p: Vector of category probabilities, in component order.
+            component_names: Names of the simulated components, in their parameter-vector order.
+            dim_name: Name of the dimension indexing the simulated components.
+
+        Raises:
+            ValueError: If n contains negative or noninteger values, or p contains invalid
+                probabilities or does not sum to one.
         """
         raw_n = n.values if isinstance(n, StochasticScalar) else n
         backend_n = xp.asarray(to_backend(raw_n), dtype=float)
@@ -100,11 +98,14 @@ class Multinomial(MultivariateDistributionBase):
         return (self.n, *self.p)
 
     def _generate_matrix(self, n_sims: int, rng: RandomGenerator) -> t.Any:
-        """Generate a simulation-by-component matrix of joint draws.
+        """Generate joint draws with components in rows and simulations in columns.
 
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Array of count vectors with categories in rows and simulations in columns.
         """
         backend = np if _is_numpy_rng(rng) else xp
         if isinstance(self.n, StochasticScalar):
@@ -134,6 +135,13 @@ class Multinomial(MultivariateDistributionBase):
 
         Args:
             x: Vector or matrix of evaluation points, according to the distribution.
+
+        Returns:
+            Joint log probability mass as a scalar or a coupled stochastic scalar.
+
+        Raises:
+            ValueError: If observations and stochastic parameters have incompatible simulation
+                counts.
         """
         observations, stochastic_inputs = _observation_matrix(x, self.dimension)
         parameter_n_sims = _parameter_n_sims(self._parameters) or 1
@@ -159,6 +167,9 @@ class Multinomial(MultivariateDistributionBase):
 
         Args:
             x: Vector or matrix of evaluation points, according to the distribution.
+
+        Returns:
+            Joint probability mass as a scalar or a coupled stochastic scalar.
         """
         result = self.logpmf(x)
         if isinstance(result, StochasticScalar):
@@ -170,6 +181,9 @@ class Multinomial(MultivariateDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Joint log probability mass, as returned by logpmf.
         """
         return self.logpmf(x)
 
@@ -178,6 +192,9 @@ class Multinomial(MultivariateDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Joint probability mass, as returned by pmf.
         """
         return self.pmf(x)
 
@@ -195,11 +212,6 @@ class Dirichlet(MultivariateDistributionBase):
         \qquad \alpha_0=\sum_{i=1}^d\alpha_i,
 
     for positive components satisfying :math:`\sum_i x_i=1`.
-
-    Parameters:
-        alpha: Positive concentration parameter for each component.
-        component_names: Optional names for the components.
-        dim_name: Name of the component dimension.
     """
 
     def __init__(
@@ -229,11 +241,14 @@ class Dirichlet(MultivariateDistributionBase):
         return tuple(self.alpha)
 
     def _generate_matrix(self, n_sims: int, rng: RandomGenerator) -> t.Any:
-        """Generate a simulation-by-component matrix of joint draws.
+        """Generate joint draws with components in rows and simulations in columns.
 
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Array of simplex draws with components in rows and simulations in columns.
         """
         alpha = _parameter_matrix(self.alpha, n_sims, rng)
         gamma = _draw_scenarios(rng, "gamma", alpha, 1.0, scenario_axis=1)
@@ -244,6 +259,14 @@ class Dirichlet(MultivariateDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Joint log density as a scalar for a fixed observation or a coupled stochastic
+            scalar for simulation-indexed inputs.
+
+        Raises:
+            ValueError: If observations and stochastic parameters have incompatible simulation
+                counts.
         """
         observations, stochastic_inputs = _observation_matrix(x, self.dimension)
         n_sims = max(observations.shape[1], _parameter_n_sims(self.alpha) or 1)
@@ -273,11 +296,6 @@ class InvertedDirichlet(MultivariateDistributionBase):
 
     It can be generated by dividing the first :math:`d` independent gamma
     variables by the final gamma variable.
-
-    Parameters:
-        alpha: Positive parameters. The final value controls the common denominator.
-        component_names: Optional names for the generated components.
-        dim_name: Name of the component dimension.
 
     References:
         Tiao, G. G. and Guttman, I. (1965). The Inverted Dirichlet
@@ -313,11 +331,14 @@ class InvertedDirichlet(MultivariateDistributionBase):
         return tuple(self.alpha)
 
     def _generate_matrix(self, n_sims: int, rng: RandomGenerator) -> t.Any:
-        """Generate a simulation-by-component matrix of joint draws.
+        """Generate joint draws with components in rows and simulations in columns.
 
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Array of positive component draws with simulations in columns.
         """
         alpha = _parameter_matrix(self.alpha, n_sims, rng)
         gamma = _draw_scenarios(rng, "gamma", alpha, 1.0, scenario_axis=1)
@@ -328,6 +349,14 @@ class InvertedDirichlet(MultivariateDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Joint log density as a scalar for a fixed observation or a coupled stochastic
+            scalar for simulation-indexed inputs.
+
+        Raises:
+            ValueError: If observations and stochastic parameters have incompatible simulation
+                counts.
         """
         observations, stochastic_inputs = _observation_matrix(x, self.dimension)
         n_sims = max(observations.shape[1], _parameter_n_sims(self.alpha) or 1)
@@ -359,12 +388,6 @@ class GeneralizedDirichlet(MultivariateDistributionBase):
     Dirichlet distribution. The generated result includes the final remainder,
     so its :math:`d+1` components sum to one.
 
-    Parameters:
-        alpha: First positive beta shape for each stick-breaking step.
-        beta: Second positive beta shape for each stick-breaking step.
-        component_names: Optional names for all generated components, including the remainder.
-        dim_name: Name of the component dimension.
-
     References:
         Connor, R. J. and Mosimann, J. E. (1969). Concepts of Independence for
         Proportions with a Generalization of the Dirichlet Distribution.
@@ -386,6 +409,9 @@ class GeneralizedDirichlet(MultivariateDistributionBase):
             beta: Second beta-shape vector for the successive stick-breaking proportions.
             component_names: Names of the simulated components, in their parameter-vector order.
             dim_name: Name of the dimension indexing the simulated components.
+
+        Raises:
+            ValueError: If alpha and beta have different lengths.
         """
         self.alpha, _ = _validate_positive_parameter_vector(alpha, "alpha")
         self.beta, _ = _validate_positive_parameter_vector(beta, "beta")
@@ -399,11 +425,15 @@ class GeneralizedDirichlet(MultivariateDistributionBase):
         return (*self.alpha, *self.beta)
 
     def _generate_matrix(self, n_sims: int, rng: RandomGenerator) -> t.Any:
-        """Generate a simulation-by-component matrix of joint draws.
+        """Generate joint draws with components in rows and simulations in columns.
 
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Array of simplex draws, including the remainder component, with simulations in
+            columns.
         """
         alpha = _parameter_matrix(self.alpha, n_sims, rng)
         beta = _parameter_matrix(self.beta, n_sims, rng)
@@ -423,6 +453,14 @@ class GeneralizedDirichlet(MultivariateDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Joint log density as a scalar for a fixed observation or a coupled stochastic
+            scalar for simulation-indexed inputs.
+
+        Raises:
+            ValueError: If observations and stochastic parameters have incompatible simulation
+                counts.
         """
         observations, stochastic_inputs = _observation_matrix(x, self.dimension)
         parameter_n_sims = _parameter_n_sims(self._parameters) or 1
@@ -468,12 +506,6 @@ class InvertedGeneralizedDirichlet(MultivariateDistributionBase):
     with :math:`\beta_{d+1}=0`. It reduces to an inverted Dirichlet when
     :math:`\gamma_i=0` for :math:`i<d`.
 
-    Parameters:
-        alpha: First positive beta-prime shape for each component.
-        beta: Second positive beta-prime shape for each component.
-        component_names: Optional names for the generated components.
-        dim_name: Name of the component dimension.
-
     References:
         Lingappaiah, G. S. (1976). On the Generalized Inverted Dirichlet
         Distribution. Demonstratio Mathematica 9(2), 423--433.
@@ -494,6 +526,9 @@ class InvertedGeneralizedDirichlet(MultivariateDistributionBase):
             beta: Second shape or scale parameter of the distribution.
             component_names: Names of the simulated components, in their parameter-vector order.
             dim_name: Name of the dimension indexing the simulated components.
+
+        Raises:
+            ValueError: If alpha and beta have different lengths.
         """
         self.alpha, parameter_names = _validate_positive_parameter_vector(alpha, "alpha")
         self.beta, _ = _validate_positive_parameter_vector(beta, "beta")
@@ -511,11 +546,14 @@ class InvertedGeneralizedDirichlet(MultivariateDistributionBase):
         return (*self.alpha, *self.beta)
 
     def _generate_matrix(self, n_sims: int, rng: RandomGenerator) -> t.Any:
-        """Generate a simulation-by-component matrix of joint draws.
+        """Generate joint draws with components in rows and simulations in columns.
 
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Array of positive component draws with simulations in columns.
         """
         alpha = _parameter_matrix(self.alpha, n_sims, rng)
         beta = _parameter_matrix(self.beta, n_sims, rng)
@@ -536,6 +574,14 @@ class InvertedGeneralizedDirichlet(MultivariateDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Joint log density as a scalar for a fixed observation or a coupled stochastic
+            scalar for simulation-indexed inputs.
+
+        Raises:
+            ValueError: If observations and stochastic parameters have incompatible simulation
+                counts.
         """
         observations, stochastic_inputs = _observation_matrix(x, self.dimension)
         parameter_n_sims = _parameter_n_sims(self._parameters) or 1

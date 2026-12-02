@@ -40,6 +40,10 @@ def _closed_form(family: type[DistributionBase], pars: dict[str, float], ds: np.
         family: PAL distribution class selecting the mathematical parameterisation.
         pars: Distribution parameter values in the family's natural coordinates.
         ds: Attachment levels, in the original loss units.
+
+    Returns:
+        Array of positive finite analytical mean excess values, with NaN for
+        unsupported or unresolved entries.
     """
     formulas: dict[type[DistributionBase], t.Callable[..., np.ndarray]] = {
         dist.Pareto: _pareto_excess,
@@ -81,6 +85,10 @@ def severity_mean_excess(distribution: DistributionBase, threshold: float | np.n
     Returns:
         Mean residual loss for each threshold. Infinite means produce infinity,
         and thresholds beyond a finite upper endpoint return NaN.
+
+    Raises:
+        ValueError: If the distribution family is unsupported or its parameters
+            are stochastic.
 
     Notes:
         Vectorised analytical expressions are used where available. Other

@@ -20,8 +20,15 @@ def _row_weights(weights: t.Any, size: int) -> t.Any:
     """Validate and normalise a positive vector of row/column weights.
 
     Args:
-        size: Number of rows and columns in the correlation matrix.
         weights: Weights applied to the correlation repair objective.
+        size: Number of rows and columns in the correlation matrix.
+
+    Returns:
+        A positive backend weight vector normalised to have mean one.
+
+    Raises:
+        ValueError: If the vector has the wrong shape or contains nonfinite or
+            nonpositive weights.
     """
     vector = xp.asarray(weights, dtype=xp.float64)
     if vector.ndim != 1 or vector.shape != (size,):
@@ -56,11 +63,17 @@ def weighted_nearest_correlation(
 
     Args:
         matrix: Matrix to validate, complete or use in the correlation calculation.
-        max_iterations: Maximum number of iterations of the repair algorithm.
-        minimum_eigenvalue: Minimum permissible eigenvalue of the repaired correlation matrix.
-        pattern: Optional pattern of fixed, missing or weighted matrix entries.
-        tolerance: Numerical tolerance used to assess convergence.
         weights: Weights applied to the correlation repair objective.
+        pattern: Optional pattern of fixed, missing or weighted matrix entries.
+        minimum_eigenvalue: Minimum permissible eigenvalue of the repaired correlation matrix.
+        tolerance: Numerical tolerance used to assess convergence.
+        max_iterations: Maximum number of iterations of the repair algorithm.
+
+    Returns:
+        The repaired symmetric correlation matrix on the active backend.
+
+    Raises:
+        RuntimeError: If the algorithm does not converge within max_iterations.
     """
     source = xp.asarray(matrix, dtype=xp.float64)
     n = source.shape[0]

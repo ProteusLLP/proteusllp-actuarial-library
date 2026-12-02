@@ -47,6 +47,10 @@ class StochasticScalar(ProteusStochasticVariable):
         Args:
             values: An array-like sequence of values that describe the distribution
                 for the scalar variable.
+
+        Raises:
+            TypeError: If values cannot be represented as a supported array.
+            ValueError: If values is not one-dimensional.
         """
         super().__init__()
 
@@ -74,7 +78,11 @@ class StochasticScalar(ProteusStochasticVariable):
         self.n_sims = len(array)
 
     def __repr__(self) -> str:
-        """Return a developer-facing representation of the object."""
+        """Return a developer-facing representation of the object.
+
+        Returns:
+            String representation of the scalar and its simulation count.
+        """
         try:
             return f"{type(self).__name__}(values={self.values}, n_sims={self.n_sims})"
         except AttributeError:
@@ -96,10 +104,21 @@ class StochasticScalar(ProteusStochasticVariable):
         calculation and write.
 
         Args:
+            ufunc: NumPy universal function to apply.
+            method: Method of the universal function to invoke.
             *inputs: Input operands supplied to the NumPy universal function.
             **kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
-            method: Method of the universal function to invoke.
-            ufunc: NumPy universal function to apply.
+
+        Returns:
+            Operation result, retaining scenario coupling for elementwise operations or
+            returning the supplied output destination when applicable.
+
+        Raises:
+            NotImplementedError: If in-place ufunc.at is requested.
+            TypeError: If the mask, dispatch arguments, output destination or casting is
+                unsupported.
+            ValueError: If the output count, shape, simulation count or mask is
+                incompatible with the operation.
         """
         other_variable = next(
             (
@@ -165,6 +184,9 @@ class StochasticScalar(ProteusStochasticVariable):
 
             Args:
                 value: Value to convert, compare or assign.
+
+            Returns:
+                Operand unwrapped and converted to the backend used by the operation.
             """
             if isinstance(value, StochasticScalar):
                 return asnumpy(value.values) if is_host else value.values
@@ -262,10 +284,21 @@ class StochasticScalar(ProteusStochasticVariable):
         even if the final array happens to have `n_sims` entries.
 
         Args:
+            func: Array function to dispatch.
             _: Types participating in NumPy dispatch; unused by PAL's implementation.
             args: Positional arguments supplied by the caller or NumPy dispatch.
-            func: Array function to dispatch.
             kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
+
+        Returns:
+            Array-function result, preserving coupling for supported elementwise
+            operations or returning the supplied output destination.
+
+        Raises:
+            NotImplementedError: If an unsupported raw mutation is requested.
+            TypeError: If output arguments are duplicated or the destination type or
+                casting is invalid.
+            ValueError: If a mutation, scenario axis, simulation count or output shape is
+                incompatible with the operation.
         """
         if func in (np.copyto, np.put, np.putmask, np.place):
             raise NotImplementedError("Use a controlled stochastic operation instead of raw NumPy mutation")
@@ -309,6 +342,10 @@ class StochasticScalar(ProteusStochasticVariable):
 
             Args:
                 value: Value to convert, compare or assign.
+
+            Returns:
+                Operand unwrapped and placed on the backend used by the dispatched
+                function.
             """
             if isinstance(value, StochasticScalar):
                 return asnumpy(value.values) if is_host else value.values
@@ -378,6 +415,10 @@ class StochasticScalar(ProteusStochasticVariable):
         Returns:
             The stored entry for a numeric position, or a StochasticScalar for
             stochastic positional or boolean indexing.
+
+        Raises:
+            TypeError: If the index is not a supported numeric position or stochastic
+                selector.
         """
         # Entry dtype is not a class parameter, and GPU scalars retain their
         # backend representation. Match the iterator's Any element type rather
@@ -409,11 +450,19 @@ class StochasticScalar(ProteusStochasticVariable):
         )
 
     def __len__(self) -> int:
-        """Return the number of simulations."""
+        """Return the number of simulations.
+
+        Returns:
+            Number of stored simulation values.
+        """
         return len(self.values)
 
     def __iter__(self) -> t.Iterator[t.Any]:
-        """Iterate over the values."""
+        """Iterate over the values.
+
+        Returns:
+            Iterator over the stored simulation values.
+        """
         return iter(self.values)
 
     # ===================
@@ -433,7 +482,11 @@ class StochasticScalar(ProteusStochasticVariable):
     # ===================
 
     def tolist(self) -> list[t.Any]:
-        """Convert the values to a Python list."""
+        """Convert the values to a Python list.
+
+        Returns:
+            Simulation values converted to a Python list.
+        """
         return self.values.tolist()
 
     def mean(
@@ -448,8 +501,12 @@ class StochasticScalar(ProteusStochasticVariable):
         Args:
             axis: Axis along which to perform the reduction.
             dtype: Requested data type for the converted or reduced array.
-            keepdims: Whether to retain the reduced axes with length one.
             out: Optional destination for the reduction result.
+            keepdims: Whether to retain the reduced axes with length one.
+
+        Returns:
+            Mean over the selected axis, with reduced results converted to scalars where
+            appropriate.
         """
         result = xp.mean(self.values, axis=axis, dtype=dtype, out=out, keepdims=keepdims)
         return self._wrap_reduction_result(result)
@@ -466,8 +523,12 @@ class StochasticScalar(ProteusStochasticVariable):
         Args:
             axis: Axis along which to perform the reduction.
             dtype: Requested data type for the converted or reduced array.
-            keepdims: Whether to retain the reduced axes with length one.
             out: Optional destination for the reduction result.
+            keepdims: Whether to retain the reduced axes with length one.
+
+        Returns:
+            Sum over the selected axis, with reduced results converted to scalars where
+            appropriate.
         """
         result = xp.sum(self.values, axis=axis, dtype=dtype, out=out, keepdims=keepdims)
         return self._wrap_reduction_result(result)
@@ -484,10 +545,14 @@ class StochasticScalar(ProteusStochasticVariable):
 
         Args:
             axis: Axis along which to perform the reduction.
-            ddof: Degrees-of-freedom adjustment used in the variance estimate.
             dtype: Requested data type for the converted or reduced array.
-            keepdims: Whether to retain the reduced axes with length one.
             out: Optional destination for the reduction result.
+            ddof: Degrees-of-freedom adjustment used in the variance estimate.
+            keepdims: Whether to retain the reduced axes with length one.
+
+        Returns:
+            Standard deviation over the selected axis, using the specified
+            degrees-of-freedom adjustment.
         """
         result = xp.std(self.values, axis=axis, dtype=dtype, out=out, ddof=ddof, keepdims=keepdims)
         return self._wrap_reduction_result(result)
@@ -504,10 +569,14 @@ class StochasticScalar(ProteusStochasticVariable):
 
         Args:
             axis: Axis along which to perform the reduction.
-            ddof: Degrees-of-freedom adjustment used in the variance estimate.
             dtype: Requested data type for the converted or reduced array.
-            keepdims: Whether to retain the reduced axes with length one.
             out: Optional destination for the reduction result.
+            ddof: Degrees-of-freedom adjustment used in the variance estimate.
+            keepdims: Whether to retain the reduced axes with length one.
+
+        Returns:
+            Variance over the selected axis, using the specified degrees-of-freedom
+            adjustment.
         """
         result = xp.var(self.values, axis=axis, dtype=dtype, out=out, ddof=ddof, keepdims=keepdims)
         return self._wrap_reduction_result(result)
@@ -542,6 +611,10 @@ class StochasticScalar(ProteusStochasticVariable):
 
         Args:
             n_sims: Number of simulations on the scenario axis.
+
+        Returns:
+            Scalar with repeated simulation values up to n_sims, or self if already large
+            enough.
         """
         if n_sims == self.n_sims:
             return self
@@ -640,6 +713,10 @@ class StochasticScalar(ProteusStochasticVariable):
 
         Args:
             result: Numerical result to wrap with simulation metadata.
+
+        Returns:
+            Scalar, detached stochastic scalar or array, according to the reduction
+            result.
         """
         scalar_result = scalar_or_array(result)
         if scalar_result is not result:
@@ -658,8 +735,11 @@ class StochasticScalar(ProteusStochasticVariable):
         output has an incompatible simulation axis.
 
         Args:
-            inputs: Input operands supplied to the NumPy universal function.
             result_array: Array of result values before stochastic wrapping.
+            inputs: Input operands supplied to the NumPy universal function.
+
+        Returns:
+            Wrapped scenario-valued result leaves, coupled to their stochastic inputs.
         """
 
         def prepare(value: t.Any) -> t.Any:
@@ -667,6 +747,13 @@ class StochasticScalar(ProteusStochasticVariable):
 
             Args:
                 value: Value to convert, compare or assign.
+
+            Returns:
+                Scalar, unchanged non-scenario array or wrapped stochastic scalar.
+
+            Raises:
+                ValueError: If a scenario-valued result has an incompatible simulation
+                    count.
             """
             scalar_result = scalar_or_array(value)
             if scalar_result is not value:

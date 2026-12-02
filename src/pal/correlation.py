@@ -41,8 +41,11 @@ def _positive_semidefinite_projection(matrix: t.Any, eigenvalue_floor: float) ->
     """Project a symmetric matrix onto matrices with bounded eigenvalues.
 
     Args:
-        eigenvalue_floor: Lower bound imposed on the matrix eigenvalues.
         matrix: Matrix to validate, complete or use in the correlation calculation.
+        eigenvalue_floor: Lower bound imposed on the matrix eigenvalues.
+
+    Returns:
+        The projected matrix with eigenvalues bounded below by the floor.
     """
     eigenvalues, eigenvectors = xp.linalg.eigh((matrix + matrix.T) * 0.5)
     return (eigenvectors * xp.maximum(eigenvalues, eigenvalue_floor)) @ eigenvectors.T
@@ -54,6 +57,9 @@ def _spectral_repair(matrix: t.Any, minimum_eigenvalue: float) -> t.Any:
     Args:
         matrix: Matrix to validate, complete or use in the correlation calculation.
         minimum_eigenvalue: Minimum permissible eigenvalue of the repaired correlation matrix.
+
+    Returns:
+        A symmetric unit-diagonal matrix satisfying the specified eigenvalue floor.
     """
     # A positive floor avoids division by zero for negative-definite input.
     positive = _positive_semidefinite_projection(matrix, float(xp.finfo(xp.float64).eps))
@@ -218,9 +224,9 @@ def near_corr(
     Returns:
         Nearest correlation matrix on the active NumPy or CuPy backend.
 
-    Raises:
-        ValueError: Invalid matrix or pattern.
-        RuntimeError: The algorithm does not converge.
+    Notes:
+        The underlying repair may raise ValueError for invalid inputs or
+        RuntimeError if the algorithm does not converge.
     """
     return nearest_correlation(
         matrix,
@@ -238,6 +244,9 @@ def is_psd(matrix: npt.ArrayLike) -> bool:
 
     Args:
         matrix: Matrix to validate, complete or use in the correlation calculation.
+
+    Returns:
+        True if the input is finite, square, symmetric and positive semidefinite.
     """
     values = xp.asarray(matrix, dtype=float)
     if values.ndim != 2 or values.shape[0] != values.shape[1] or values.shape[0] == 0:

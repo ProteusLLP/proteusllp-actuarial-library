@@ -30,6 +30,9 @@ class ArchimedeanCopula(Copula, ABC):
 
         Args:
             t: Argument of the inverse Archimedean generator.
+
+        Returns:
+            Inverse generator evaluated at t.
         """
         pass
 
@@ -40,6 +43,9 @@ class ArchimedeanCopula(Copula, ABC):
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            One latent mixing variable per simulation.
         """
         pass
 
@@ -53,6 +59,9 @@ class ArchimedeanCopula(Copula, ABC):
 
         Args:
             unnormalised_samples: Latent copula samples before transformation to uniform margins.
+
+        Returns:
+            Uniform margins clipped to the open unit interval.
         """
         return _open_unit(self.generator_inv(-unnormalised_samples))
 
@@ -64,6 +73,9 @@ class ArchimedeanCopula(Copula, ABC):
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Named variable containing coupled uniform stochastic scalars.
         """
         return self._generate_base(n_sims, rng)
 
@@ -75,6 +87,14 @@ class ArchimedeanCopula(Copula, ABC):
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Array of latent log-uniform ratios with variables in rows and simulations in
+            columns.
+
+        Raises:
+            RuntimeError: If no random generator or copula dimension is configured.
+            AssertionError: If the latent sampler returns an unexpected shape.
         """
         if n_sims is None:
             n_sims = config.n_sims
@@ -146,6 +166,9 @@ class ClaytonCopula(ArchimedeanCopula, _SingleParameterCopula):
             theta: Copula parameter (must be >= 0). When theta=0, represents
                    the independence copula.
             dimension: Number of variables. (Optional)
+
+        Raises:
+            ValueError: If theta is negative.
         """
         if theta < 0:
             raise ValueError("Theta cannot be negative")
@@ -160,6 +183,9 @@ class ClaytonCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             parameter: Value of theta.
             dimension: Number of variables.
+
+        Returns:
+            Clayton copula with the supplied parameter and dimension.
         """
         return cls(parameter, dimension)
 
@@ -169,6 +195,9 @@ class ClaytonCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             i: Index of the first variable.
             j: Index of the second variable.
+
+        Returns:
+            PairSpec containing the common Clayton dependence parameter.
         """
         return PairSpec("clayton", float(self.theta))
 
@@ -177,6 +206,9 @@ class ClaytonCopula(ArchimedeanCopula, _SingleParameterCopula):
 
         Args:
             points: Array with one row per point and one column per dimension.
+
+        Returns:
+            Clayton joint cumulative probabilities for the supplied points.
         """
         if self.theta == 0:
             return np.prod(points, axis=1)
@@ -195,6 +227,12 @@ class ClaytonCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Latent samples, represented as log-uniform coordinates for theta above one.
+
+        Raises:
+            RuntimeError: If no random generator or copula dimension is configured.
         """
         if self.theta <= 1:
             return super()._generate_unnormalised(n_sims, rng)
@@ -226,6 +264,9 @@ class ClaytonCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             unnormalised_samples: Log-uniform samples for theta above one, or
                 the usual latent ratios otherwise.
+
+        Returns:
+            Uniform margins on the active backend.
         """
         if self.theta <= 1:
             return super()._transform_to_uniform(unnormalised_samples)
@@ -273,11 +314,11 @@ def levy_stable(
 ) -> npt.NDArray[np.floating]:
     """Simulate samples from a Lévy stable distribution using Chambers-Mallows-Stuck.
 
-    Parameters:
-        alpha (float): Stability parameter in (0, 2].
-        beta (float): Skewness parameter in [-1, 1].
-        size (int or tuple of ints): Output shape.
-        rng (RandomGenerator): Random number generator.
+    Args:
+        alpha: Stability parameter in (0, 2].
+        beta: Skewness parameter in [-1, 1].
+        size: Output shape.
+        rng: Random number generator.
 
     Returns:
         np.ndarray: Samples from the Lévy stable distribution.
@@ -343,6 +384,9 @@ class GumbelCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             theta: Copula parameter (must be >= 1).
             dimension: Number of variables.
+
+        Raises:
+            ValueError: If theta is below one.
         """
         if theta < 1:
             raise ValueError("Theta must be at least 1")
@@ -357,6 +401,9 @@ class GumbelCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             parameter: Value of theta.
             dimension: Number of variables.
+
+        Returns:
+            Gumbel copula with the supplied parameter and dimension.
         """
         return cls(parameter, dimension)
 
@@ -366,6 +413,9 @@ class GumbelCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             i: Index of the first variable.
             j: Index of the second variable.
+
+        Returns:
+            PairSpec containing the common Gumbel dependence parameter.
         """
         return PairSpec("gumbel", float(self.theta))
 
@@ -374,6 +424,9 @@ class GumbelCopula(ArchimedeanCopula, _SingleParameterCopula):
 
         Args:
             points: Array with one row per point and one column per dimension.
+
+        Returns:
+            Gumbel joint cumulative probabilities for the supplied points.
         """
         # C = exp(-(sum (-ln u_i)^theta)^(1/theta)).
         total = _logsumexp(self.theta * np.log(-np.log(points)), axis=1)
@@ -384,6 +437,9 @@ class GumbelCopula(ArchimedeanCopula, _SingleParameterCopula):
 
         Args:
             t: Argument of the inverse Archimedean generator.
+
+        Returns:
+            Inverse Gumbel generator evaluated at t.
         """
         return np.exp(-(t ** (1 / self.theta)))
 
@@ -393,6 +449,9 @@ class GumbelCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Positive stable mixing variables, or ones in the independence case.
         """
         if self.theta == 1:
             return np.ones(n_sims)
@@ -461,6 +520,9 @@ class FrankCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             parameter: Value of theta.
             dimension: Number of variables.
+
+        Returns:
+            Frank copula with the supplied parameter and dimension.
         """
         return cls(parameter, dimension)
 
@@ -470,6 +532,9 @@ class FrankCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             i: Index of the first variable.
             j: Index of the second variable.
+
+        Returns:
+            PairSpec containing the common Frank dependence parameter.
         """
         return PairSpec("frank", float(self.theta))
 
@@ -478,6 +543,9 @@ class FrankCopula(ArchimedeanCopula, _SingleParameterCopula):
 
         Args:
             points: Array with one row per point and one column per dimension.
+
+        Returns:
+            Frank joint cumulative probabilities for the supplied points.
         """
         if self.theta == 0:
             return np.prod(points, axis=1)
@@ -498,6 +566,9 @@ class FrankCopula(ArchimedeanCopula, _SingleParameterCopula):
 
         Args:
             t: Argument of the inverse Archimedean generator.
+
+        Returns:
+            Inverse Frank generator evaluated at t.
         """
         theta = self.theta
         with errstate(divide="ignore", invalid="ignore", over="ignore"):
@@ -516,6 +587,9 @@ class FrankCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Logarithmic-series mixing variables for positive theta.
         """
         if self.theta <= _LOGSERIES_NUMPY_MAX_THETA:
             return rng.logseries(1 - np.exp(-self.theta), size=n_sims).astype(np.float64)
@@ -534,6 +608,13 @@ class FrankCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Latent ratios for positive theta, or uniform margins for nonpositive theta.
+
+        Raises:
+            RuntimeError: If the copula dimension is not configured.
+            ValueError: If theta is negative and the dimension is not two.
         """
         if self.theta > 0:
             return super()._generate_unnormalised(n_sims, rng)
@@ -563,6 +644,9 @@ class FrankCopula(ArchimedeanCopula, _SingleParameterCopula):
 
         Args:
             unnormalised_samples: Latent samples when theta is positive, otherwise uniform samples.
+
+        Returns:
+            Uniform margins on the active backend.
         """
         if self.theta > 0:
             return super()._transform_to_uniform(unnormalised_samples)
@@ -612,6 +696,9 @@ class JoeCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             theta: Copula parameter (must be >= 1).
             dimension: Number of variables.
+
+        Raises:
+            ValueError: If theta is below one.
         """
         if theta < 1:
             raise ValueError("Theta must be in the range [1, inf)")
@@ -626,6 +713,9 @@ class JoeCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             parameter: Value of theta.
             dimension: Number of variables.
+
+        Returns:
+            Joe copula with the supplied parameter and dimension.
         """
         return cls(parameter, dimension)
 
@@ -635,6 +725,9 @@ class JoeCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             i: Index of the first variable.
             j: Index of the second variable.
+
+        Returns:
+            PairSpec containing the common Joe dependence parameter.
         """
         return PairSpec("joe", float(self.theta))
 
@@ -643,6 +736,9 @@ class JoeCopula(ArchimedeanCopula, _SingleParameterCopula):
 
         Args:
             points: Array with one row per point and one column per dimension.
+
+        Returns:
+            Joe joint cumulative probabilities for the supplied points.
         """
         # With e_i = 1 - (1 - u_i)^theta the copula is 1 - (1 - prod e_i)^(1/theta). Both
         # 1 - (1 - u)^theta and the final 1 - x are taken without cancellation, which
@@ -655,6 +751,9 @@ class JoeCopula(ArchimedeanCopula, _SingleParameterCopula):
 
         Args:
             t: Argument of the inverse Archimedean generator.
+
+        Returns:
+            Inverse Joe generator evaluated at t.
         """
         # 1 - (1 - e^-t)^(1/theta) evaluated through logarithms keeps the
         # relative precision of a small result and of 1 - u near one.
@@ -667,6 +766,9 @@ class JoeCopula(ArchimedeanCopula, _SingleParameterCopula):
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Sibuya mixing variables, or ones in the independence case.
         """
         if self.theta == 1:
             # Sibuya(1) is degenerate at one. The general sampler draws
@@ -704,6 +806,9 @@ def _logseries_from_log_complement(
         theta: Positive value of -log(1 - p).
         size: Output shape.
         rng: Random number generator.
+
+    Returns:
+        Logarithmic-series draws with the requested output shape.
     """
     w = rng.uniform(size=size)
     s = rng.uniform(size=size)
@@ -723,10 +828,10 @@ def _logseries_from_log_complement(
 def _sibuya_gen(alpha: float, size: int | tuple[int, ...], rng: RandomGenerator) -> npt.NDArray[np.floating]:
     """Generate samples from a Sibuya distribution.
 
-    Parameters:
-        alpha (float): Parameter for the Sibuya distribution.
-        size (int or tuple): Output shape.
-        rng (RandomGenerator): Random number generator.
+    Args:
+        alpha: Parameter for the Sibuya distribution.
+        size: Output shape.
+        rng: Random number generator.
 
     Returns:
         np.ndarray: Samples from a Sibuya distribution.

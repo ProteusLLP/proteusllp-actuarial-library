@@ -23,6 +23,9 @@ def exp(x: t.Any) -> t.Any:
 
     Args:
         x: Numerical input or first operand, including PAL stochastic values.
+
+    Returns:
+        Elementwise exponential, preserving PAL dispatch.
     """
     return np.exp(x)
 
@@ -32,6 +35,9 @@ def sum(x: t.Any) -> t.Any:
 
     Args:
         x: Numerical input or first operand, including PAL stochastic values.
+
+    Returns:
+        Sum of the input values.
     """
     return np.sum(x)
 
@@ -45,6 +51,9 @@ def mean(x: t.Any) -> t.Any:
 
     Args:
         x: Numerical input or first operand, including PAL stochastic values.
+
+    Returns:
+        Arithmetic mean of the input values.
     """
     return np.mean(x)  # type: ignore[reportUnknownVariableType]
 
@@ -54,6 +63,9 @@ def std(x: t.Any) -> t.Any:
 
     Args:
         x: Numerical input or first operand, including PAL stochastic values.
+
+    Returns:
+        Population standard deviation of the input values.
     """
     return np.std(x)
 
@@ -63,6 +75,9 @@ def var(x: t.Any) -> t.Any:
 
     Args:
         x: Numerical input or first operand, including PAL stochastic values.
+
+    Returns:
+        Population variance of the input values.
     """
     return np.var(x)
 
@@ -71,8 +86,11 @@ def percentile(x: t.Any, q: t.Any) -> t.Any:
     """Percentile function that works with PAL types.
 
     Args:
-        q: Probability level of the quantile.
         x: Numerical input or first operand, including PAL stochastic values.
+        q: Probability level of the quantile.
+
+    Returns:
+        Requested percentile or percentiles, using NumPy's 0–100 scale.
     """
     return np.percentile(x, q)  # type: ignore[reportUnknownVariableType]
 
@@ -82,6 +100,9 @@ def min(x: t.Any) -> t.Any:
 
     Args:
         x: Numerical input or first operand, including PAL stochastic values.
+
+    Returns:
+        Minimum of the input values.
     """
     return np.min(x)
 
@@ -91,6 +112,9 @@ def max(x: t.Any) -> t.Any:
 
     Args:
         x: Numerical input or first operand, including PAL stochastic values.
+
+    Returns:
+        Maximum of the input values.
     """
     return np.max(x)
 
@@ -102,6 +126,9 @@ def where(condition: t.Any, x: t.Any, y: t.Any) -> t.Any:
         condition: Boolean condition selecting between the two alternatives.
         x: Numerical input or first operand, including PAL stochastic values.
         y: Second operand or alternative value.
+
+    Returns:
+        Values from x where condition is true, otherwise from y.
     """
     return np.where(condition, x, y)  # pyright: ignore[reportUnknownVariableType]
 
@@ -144,6 +171,9 @@ def minimum(x: t.Any, y: t.Any) -> t.Any:
     Args:
         x: Numerical input or first operand, including PAL stochastic values.
         y: Second operand or alternative value.
+
+    Returns:
+        Elementwise minimum of x and y.
     """
     return np.minimum(x, y)
 
@@ -154,6 +184,9 @@ def maximum(x: t.Any, y: t.Any) -> t.Any:
     Args:
         x: Numerical input or first operand, including PAL stochastic values.
         y: Second operand or alternative value.
+
+    Returns:
+        Elementwise maximum of x and y.
     """
     return np.maximum(x, y)
 
@@ -166,6 +199,9 @@ def cumsum(x: t.Any) -> t.Any:
 
     Args:
         x: Numerical input or first operand, including PAL stochastic values.
+
+    Returns:
+        Cumulative sums, preserving PAL type and its applicable axis.
     """
     if isinstance(x, list) and len(x) > 0 and hasattr(x[0], "values"):  # type: ignore[reportUnknownMemberType]
         return np.cumsum(  # type: ignore[reportUnknownVariableType]
@@ -180,6 +216,9 @@ def floor(x: t.Any) -> t.Any:
 
     Args:
         x: Numerical input or first operand, including PAL stochastic values.
+
+    Returns:
+        Elementwise values rounded down to the nearest integer.
     """
     return np.floor(x)
 
@@ -189,5 +228,8 @@ def all(x: t.Any) -> bool:
 
     Args:
         x: Numerical input or first operand, including PAL stochastic values.
+
+    Returns:
+        True if every input element is truthy, otherwise False.
     """
     return bool(np.all(x))

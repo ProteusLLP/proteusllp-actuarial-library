@@ -43,6 +43,9 @@ def _upper_gamma_small(s: float, log_z: np.ndarray) -> np.ndarray:
         s: Shape in (-20, 0].
         log_z: Finite nonpositive logarithms of Gamma coordinates.
 
+    Returns:
+        Array of scaled upper incomplete Gamma values.
+
     Notes:
         Start at a shape in (-1, 0]. Expand exp(-t) on [z, 1],
         integrating each term exactly, and add Gamma(base, 1).

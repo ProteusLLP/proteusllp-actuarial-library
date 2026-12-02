@@ -30,11 +30,22 @@ def _fit_continuous(
 
     Args:
         cls: PAL distribution class to instantiate at the estimated parameters.
-        observations: Observed values used in the likelihood or empirical estimate.
+        observations: Recorded observations used in the fitting calculation.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
         censored: Indicators that observations are right-censored at their recorded values.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        threshold: Optional left-truncation level; None means no truncation.
         options: Method-specific fitting or optimiser options.
+
+    Returns:
+        FitResult with natural parameter estimates, the weighted conditional likelihood
+        and analytical or numerical fitting diagnostics.
+
+    Raises:
+        ValueError: If observations or censoring are invalid, the truncation threshold or
+            family support is violated, the sample is constant, the family is unsupported,
+            or starting values are supplied for the analytical Normal fit.
+        TypeError: If unsupported family-specific fitting options remain.
+        RuntimeError: If numerical optimisation cannot obtain a finite likelihood.
     """
     from .. import distributions as _distributions
 
@@ -102,6 +113,9 @@ def _fit_continuous(
 
             Args:
                 raw: Trial parameters in unconstrained optimisation coordinates.
+
+            Returns:
+                Beta alpha and beta decoded from logarithms, together with the fixed scale and location.
             """
             return {"alpha": float(np.exp(raw[0])), "beta": float(np.exp(raw[1])), "scale": scale, "loc": loc}
 
@@ -110,6 +124,9 @@ def _fit_continuous(
 
             Args:
                 p: Distribution parameter values in their natural coordinates.
+
+            Returns:
+                SciPy Beta reference using the trial shapes and the fixed location and scale.
             """
             return stats.beta(a=p["alpha"], b=p["beta"], loc=loc, scale=scale)
 
@@ -125,6 +142,10 @@ def _fit_continuous(
 
             Args:
                 raw: Trial parameters in unconstrained optimisation coordinates.
+
+            Returns:
+                Natural mu and sigma for the selected Normal or Logistic family, with sigma
+                decoded from its logarithm.
             """
             return {"mu": float(raw[0]), "sigma": float(np.exp(raw[1]))}
 
@@ -133,6 +154,9 @@ def _fit_continuous(
 
             Args:
                 p: Distribution parameter values in their natural coordinates.
+
+            Returns:
+                SciPy Normal or Logistic reference using the trial location and scale.
             """
             rv = stats.norm if family is _distributions.Normal else stats.logistic
             return rv(loc=p["mu"], scale=p["sigma"])
@@ -151,6 +175,9 @@ def _fit_continuous(
 
             Args:
                 raw: Trial parameters in unconstrained optimisation coordinates.
+
+            Returns:
+                Student t nu, mu and sigma, with nu and sigma decoded from logarithms.
             """
             return {"nu": float(np.exp(raw[0])), "mu": float(raw[1]), "sigma": float(np.exp(raw[2]))}
 
@@ -159,6 +186,9 @@ def _fit_continuous(
 
             Args:
                 p: Distribution parameter values in their natural coordinates.
+
+            Returns:
+                SciPy Student t reference using the trial degrees of freedom, location and scale.
             """
             return stats.t(df=p["nu"], loc=p["mu"], scale=p["sigma"])
 
@@ -176,6 +206,9 @@ def _fit_continuous(
 
             Args:
                 raw: Trial parameters in unconstrained optimisation coordinates.
+
+            Returns:
+                Noncentral chi-square df decoded from its logarithm and nonc from a squared coordinate.
             """
             return {"df": float(np.exp(raw[0])), "nonc": float(raw[1] ** 2)}
 
@@ -184,6 +217,9 @@ def _fit_continuous(
 
             Args:
                 p: Distribution parameter values in their natural coordinates.
+
+            Returns:
+                SciPy noncentral chi-square reference using the trial df and nonc.
             """
             return stats.ncx2(df=p["df"], nc=p["nonc"])
 
@@ -192,6 +228,10 @@ def _fit_continuous(
 
         Args:
             p: Distribution parameter values in their natural coordinates.
+
+        Returns:
+            Weighted log-likelihood including right-censoring and optional left truncation,
+            or negative infinity if its value is nonfinite.
         """
         rv = frozen(p)
         value = np.zeros(len(x), dtype=float)
@@ -209,6 +249,9 @@ def _fit_continuous(
 
         Args:
             raw: Trial parameters in unconstrained optimisation coordinates.
+
+        Returns:
+            Negative conditional log-likelihood, or a penalty of 1e100 for a nonfinite trial likelihood.
         """
         with np.errstate(all="ignore"):
             ll = log_likelihood(params(raw))
@@ -251,9 +294,20 @@ def _fit_discrete(
 
     Args:
         cls: PAL distribution class to instantiate at the estimated parameters.
-        observations: Observed values used in the likelihood or empirical estimate.
+        observations: Recorded observations used in the fitting calculation.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
         options: Method-specific fitting or optimiser options.
+
+    Returns:
+        FitResult containing the estimated count distribution and weighted likelihood,
+        with analytical, profile or integer-search diagnostics for the selected family.
+
+    Raises:
+        ValueError: If fixed experiment sizes or observed counts are incompatible, no feasible
+            HyperGeometric population count exists, or Negative Binomial counts are all zero
+            or insufficiently overdispersed for a finite-size estimate.
+        TypeError: If unsupported fitting options remain.
+        RuntimeError: If Negative Binomial size optimisation fails.
     """
     from .. import distributions as _distributions
 
@@ -288,6 +342,10 @@ def _fit_discrete(
 
             Args:
                 log_n: Logarithm of the candidate negative binomial size.
+
+            Returns:
+                Negative weighted log-likelihood at the candidate size, with success probability
+                profiled as size divided by size plus the observed mean.
             """
             n_value = float(np.exp(log_n))
             p_value = n_value / (n_value + mu)
@@ -327,6 +385,9 @@ def _fit_discrete(
 
             Args:
                 successes: Candidate number of successful items in the population.
+
+            Returns:
+                Negative weighted HyperGeometric log-likelihood for the candidate population success count.
             """
             return -float(np.dot(w, stats.hypergeom.logpmf(x, population, successes, draws)))
 
@@ -363,9 +424,19 @@ def _fit_mbbefd(
 
     Args:
         cls: PAL distribution class to instantiate at the estimated parameters.
-        observations: Observed values used in the likelihood or empirical estimate.
+        observations: Recorded observations used in the fitting calculation.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
         options: Method-specific fitting or optimiser options.
+
+    Returns:
+        FitResult for the MBBEFD interior-density and total-loss-atom likelihood, with
+        estimated g and b and numerical optimisation diagnostics.
+
+    Raises:
+        ValueError: If losses are nonfinite or outside (0, 1], or interior and total-loss
+            observations are not both present.
+        TypeError: If unsupported fitting options remain.
+        RuntimeError: If numerical optimisation cannot obtain a finite MBBEFD likelihood.
     """
     optimizer = options.pop("optimizer", OptimizerMethod.L_BFGS_B)
     optimizer_options = options.pop("optimizer_options", None)
@@ -386,6 +457,9 @@ def _fit_mbbefd(
 
         Args:
             raw: Trial parameters in unconstrained optimisation coordinates.
+
+        Returns:
+            The g and b parameters decoded from logarithmic coordinates for g minus one and b.
         """
         return 1.0 + float(np.exp(raw[0])), float(np.exp(raw[1]))
 
@@ -394,7 +468,11 @@ def _fit_mbbefd(
 
         Args:
             g: MBBEFD inverse probability of a total loss.
-            b: Scale or second transformed coordinate, according to the kernel.
+            b: MBBEFD shape parameter b in natural coordinates.
+
+        Returns:
+            Weighted log-likelihood combining the interior density and the atom at one, or
+            negative infinity for a nonpositive or nonfinite interior density.
         """
         logb = float(np.log(b))
         if abs(logb) < 1e-7:
@@ -414,6 +492,9 @@ def _fit_mbbefd(
 
         Args:
             raw: Trial parameters in unconstrained optimisation coordinates.
+
+        Returns:
+            Negative mixed log-likelihood, or a penalty of 1e100 for a nonfinite trial likelihood.
         """
         with np.errstate(all="ignore"):
             value = likelihood(*params(raw))
@@ -432,6 +513,9 @@ def _fit_mbbefd(
 
         Args:
             raw: Trial optimiser coordinates.
+
+        Returns:
+            Natural MBBEFD parameter mapping with keys g and b.
         """
         g, b = params(raw)
         return {"g": g, "b": b}
@@ -441,6 +525,9 @@ def _fit_mbbefd(
 
         Args:
             natural: MBBEFD g and b parameters.
+
+        Returns:
+            Logarithms of g minus one and b, in that order.
         """
         return _initial_coordinates({"g": natural["g"] - 1, "b": natural["b"]}, ("g", "b"))
 
@@ -474,9 +561,18 @@ def _fit_uniform(
 
     Args:
         cls: PAL distribution class to instantiate at the estimated parameters.
-        observations: Observed values used in the likelihood or empirical estimate.
+        observations: Recorded observations used in the fitting calculation.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
         options: Method-specific fitting or optimiser options.
+
+    Returns:
+        FitResult with the retained sample endpoints and weighted uniform log-likelihood,
+        using numeric, inclusive-date or timestamp interval units as appropriate.
+
+    Raises:
+        ValueError: If dates contain NaT, numeric observations are nonfinite or constant,
+            or timestamp observations do not span a positive interval.
+        TypeError: If unsupported fitting options are supplied.
     """
     if options:
         raise TypeError(f"Unexpected Uniform fit options: {sorted(options)}")
@@ -524,9 +620,18 @@ def _fit_categorical(
 
     Args:
         cls: PAL distribution class to instantiate at the estimated parameters.
-        observations: Observed values used in the likelihood or empirical estimate.
+        observations: Recorded observations used in the fitting calculation.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
         options: Method-specific fitting or optimiser options.
+
+    Returns:
+        FitResult with weighted category probabilities and multinomial log-likelihood,
+        preserving supplied label order or, by default, order of first appearance.
+
+    Raises:
+        ValueError: If supplied labels are empty or duplicated, or an observed label is absent
+            from the supplied label list.
+        TypeError: If unsupported fitting options are supplied or category labels are unhashable.
     """
     observed, w = _input(observations, weights, dtype=object)
     given = options.pop("values", None)

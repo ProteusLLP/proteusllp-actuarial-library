@@ -88,23 +88,43 @@ class DistributionGeneratorBase:
         self.this_distribution = distribution
 
     def mean(self) -> ReturnType:
-        """Return the wrapped distribution's mean."""
+        """Return the wrapped distribution's mean.
+
+        Returns:
+            Population mean of the wrapped distribution.
+        """
         return self.this_distribution.mean()
 
     def variance(self) -> ReturnType:
-        """Return the wrapped distribution's variance."""
+        """Return the wrapped distribution's variance.
+
+        Returns:
+            Population variance of the wrapped distribution.
+        """
         return self.this_distribution.variance()
 
     def sd(self) -> ReturnType:
-        """Return the wrapped distribution's sd."""
+        """Return the wrapped distribution's sd.
+
+        Returns:
+            Population standard deviation of the wrapped distribution.
+        """
         return self.this_distribution.sd()
 
     def skewness(self) -> ReturnType:
-        """Return the wrapped distribution's skewness."""
+        """Return the wrapped distribution's skewness.
+
+        Returns:
+            Population skewness of the wrapped distribution.
+        """
         return self.this_distribution.skewness()
 
     def kurtosis(self) -> ReturnType:
-        """Return the wrapped distribution's kurtosis."""
+        """Return the wrapped distribution's kurtosis.
+
+        Returns:
+            Pearson kurtosis of the wrapped distribution.
+        """
         return self.this_distribution.kurtosis()
 
     def lev(self, limit: float | np.ndarray) -> float | np.ndarray:
@@ -112,6 +132,9 @@ class DistributionGeneratorBase:
 
         Args:
             limit: Policy limit or array of limits in the same units as the loss.
+
+        Returns:
+            Expected capped loss at each supplied limit.
         """
         return self.this_distribution.lev(limit)
 
@@ -120,6 +143,9 @@ class DistributionGeneratorBase:
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Cumulative probabilities from the wrapped distribution.
         """
         return self.this_distribution.cdf(x)
 
@@ -128,6 +154,9 @@ class DistributionGeneratorBase:
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Quantiles from the wrapped distribution.
         """
         return self.this_distribution.invcdf(u)
 
@@ -141,6 +170,9 @@ class DistributionGeneratorBase:
         Args:
             n_sims: Number of simulations. Uses config.n_sims if None.
             rng: Random number generator. Uses config.rng if None.
+
+        Returns:
+            Generated stochastic scalar from the wrapped distribution.
         """
         return self.this_distribution.generate(n_sims, rng)
 
@@ -154,6 +186,9 @@ class DiscreteDistributionGenerator(DistributionGeneratorBase):
         Args:
             distribution_name: Name of the discrete distribution.
             parameters: Distribution parameters.
+
+        Raises:
+            ValueError: If the requested discrete distribution name is unsupported.
         """
         distribution_name = distribution_name.lower()
         if distribution_name not in AVAILABLE_DISCRETE_DISTRIBUTIONS:
@@ -173,6 +208,9 @@ class ContinuousDistributionGenerator(DistributionGeneratorBase):
         Args:
             distribution_name: Name of the continuous distribution.
             parameters: Distribution parameters.
+
+        Raises:
+            ValueError: If the requested continuous distribution name is unsupported.
         """
         distribution_name = distribution_name.lower()
         if distribution_name not in AVAILABLE_CONTINUOUS_DISTRIBUTIONS:

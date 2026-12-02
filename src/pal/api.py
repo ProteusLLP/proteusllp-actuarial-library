@@ -53,7 +53,11 @@ _PUBLIC_OBJECTS = {"config": {"config"}, "maths": {"asnumpy"}}
 
 
 def modules() -> list[str]:
-    """Return the PAL modules included in runtime API discovery."""
+    """Return the PAL modules included in runtime API discovery.
+
+    Returns:
+        Fully qualified names of modules included in API discovery.
+    """
     return [f"pal.{name}" for name in _PUBLIC_MODULES]
 
 
@@ -62,6 +66,9 @@ def _module(name: str) -> t.Any:
 
     Args:
         name: Name of the module, member or API object to resolve.
+
+    Returns:
+        The imported PAL module object.
     """
     return importlib.import_module(f"pal.{name}")
 
@@ -73,6 +80,9 @@ def _is_public_member(module_name: str, name: str, obj: t.Any) -> bool:
         module_name: Qualified name of the PAL module to inspect.
         name: Name of the module, member or API object to resolve.
         obj: Python object to inspect for API metadata.
+
+    Returns:
+        True if the member belongs in the public index, otherwise False.
     """
     if name.startswith("_"):
         return False
@@ -99,6 +109,9 @@ def _kind(obj: t.Any) -> str:
 
     Args:
         obj: Python object to inspect for API metadata.
+
+    Returns:
+        One of class, function or object.
     """
     if inspect.isclass(obj):
         return "class"
@@ -112,6 +125,9 @@ def _safe_signature(obj: t.Any) -> str | None:
 
     Args:
         obj: Python object to inspect for API metadata.
+
+    Returns:
+        The signature as text, or None if it cannot be inspected.
     """
     try:
         return str(inspect.signature(obj))
@@ -124,6 +140,9 @@ def _summary(obj: t.Any) -> str:
 
     Args:
         obj: Python object to inspect for API metadata.
+
+    Returns:
+        First nonempty docstring line, or an empty string when undocumented.
     """
     doc = inspect.getdoc(obj) or ""
     if not doc:
@@ -138,6 +157,9 @@ def _entry(module_name: str, name: str, obj: t.Any) -> dict[str, t.Any]:
         module_name: Qualified name of the PAL module to inspect.
         name: Name of the module, member or API object to resolve.
         obj: Python object to inspect for API metadata.
+
+    Returns:
+        A dictionary with the object's name, kind, signature and summary.
     """
     return {
         "name": name,
@@ -156,6 +178,12 @@ def catalog(module: str | None = None) -> list[dict[str, t.Any]]:
         module: Optional module name such as ``"distributions"`` or
             ``"pal.distributions"``. If omitted, all discoverable public
             modules are included.
+
+    Returns:
+        List of metadata dictionaries for the requested public modules.
+
+    Raises:
+        ValueError: If the module is not in the public API catalogue.
     """
     if module is None:
         module_names = _PUBLIC_MODULES
@@ -181,6 +209,12 @@ def _resolve_name(name: str) -> tuple[str, str, t.Any]:
 
     Args:
         name: Name of the module, member or API object to resolve.
+
+    Returns:
+        Module name, member name and resolved Python object.
+
+    Raises:
+        ValueError: If the name is unknown, ambiguous or not part of the public API.
     """
     normalised = name.removeprefix("pal.")
 
@@ -214,6 +248,9 @@ def _parameters(obj: t.Any) -> list[dict[str, t.Any]]:
 
     Args:
         obj: Python object to inspect for API metadata.
+
+    Returns:
+        Parameter metadata dictionaries, or an empty list if inspection fails.
     """
     try:
         signature = inspect.signature(obj)
@@ -240,6 +277,9 @@ def _methods(obj: t.Any) -> list[dict[str, t.Any]]:
 
     Args:
         obj: Python object to inspect for API metadata.
+
+    Returns:
+        Metadata for the public methods of a class, or an empty list for other objects.
     """
     if not inspect.isclass(obj):
         return []
@@ -267,6 +307,12 @@ def describe(obj_or_name: t.Any) -> dict[str, t.Any]:
 
     Args:
         obj_or_name: Python object or its qualified PAL name.
+
+    Returns:
+        Metadata dictionary including signature, documentation, parameters and methods.
+
+    Raises:
+        ValueError: If the supplied object is not part of the discoverable public API.
     """
     if isinstance(obj_or_name, str):
         module_name, name, obj = _resolve_name(obj_or_name)
@@ -368,8 +414,14 @@ def recipes(query: str | None = None, limit: int = 20) -> list[dict[str, t.Any]]
     query lists all recipes. Retrieve a full, runnable source with recipe(id).
 
     Args:
-        limit: Maximum number of matching entries to return.
         query: Text to search in the API index.
+        limit: Maximum number of matching entries to return.
+
+    Returns:
+        Matching recipe metadata ordered by relevance, up to the requested limit.
+
+    Raises:
+        ValueError: If limit is less than one.
     """
     if limit < 1:
         raise ValueError("limit must be at least 1")
@@ -398,6 +450,12 @@ def recipe(identifier: str) -> dict[str, t.Any]:
 
     Args:
         identifier: Qualified API or recipe identifier.
+
+    Returns:
+        Recipe metadata and packaged Python source.
+
+    Raises:
+        ValueError: If the recipe identifier is unknown.
     """
     key = identifier.strip().lower()
     for item in _RECIPE_INDEX:
@@ -416,8 +474,14 @@ def search(query: str, limit: int = 20) -> list[dict[str, t.Any]]:
     names, signatures, summaries, full docstrings and public method names.
 
     Args:
-        limit: Maximum number of matching entries to return.
         query: Text to search in the API index.
+        limit: Maximum number of matching entries to return.
+
+    Returns:
+        Matching public API entries ranked by relevance, up to the requested limit.
+
+    Raises:
+        ValueError: If limit is less than one.
     """
     if limit < 1:
         raise ValueError("limit must be at least 1")

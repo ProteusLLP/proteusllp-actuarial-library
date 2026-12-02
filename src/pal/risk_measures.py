@@ -82,11 +82,18 @@ class RiskMeasureResult:
             variable: Component to allocate. When all
                 components are passed individually, their
                 allocated values sum to ``self.value``.
+
+        Returns:
+            Weighted expectation of the scalar, or component allocations for a variable.
         """
         return np.mean(variable * self._weights)  # type: ignore[arg-type]
 
     def __repr__(self) -> str:
-        """Return a developer-facing representation of the risk measure result."""
+        """Return a developer-facing representation of the risk measure result.
+
+        Returns:
+            String representation containing the computed risk-measure value.
+        """
         return f"RiskMeasureResult(value={self._value:.6f})"
 
 
@@ -106,6 +113,9 @@ def _spectral_risk_measure(
         weight_fn: Maps uniform percentiles to unnormalized weights.
         risk_profile_type: Whether the profile represents losses
             or profits.
+
+    Returns:
+        RiskMeasureResult containing the spectral value and simulation weights.
     """
     ranks = risk_profile.ranks
     n_sims = risk_profile.n_sims
@@ -176,6 +186,9 @@ def proportional_hazards_transform(
             Lower values give more weight to tail losses.
         risk_profile_type: Whether the profile represents losses
             or profits.
+
+    Returns:
+        Proportional-hazards risk measure and its allocation weights.
     """
     return _spectral_risk_measure(
         risk_profile,
@@ -247,6 +260,9 @@ def wang_transform(
             to tail losses. alpha = 0 gives the expected value.
         risk_profile_type: Whether the profile represents losses
             or profits.
+
+    Returns:
+        Wang-transformed risk measure and its allocation weights.
     """
     standard_normal = distributions.Normal(0, 1)
 
@@ -313,6 +329,12 @@ def tvar(
             99% TVaR.
         risk_profile_type: Whether the profile represents losses
             or profits.
+
+    Returns:
+        Tail value at risk and allocation weights at the specified percentile.
+
+    Raises:
+        ValueError: If percentile is outside the range from 0 to 100.
     """
     if not (0 <= percentile <= 100):
         raise ValueError("percentile must be between 0 and 100")
@@ -360,6 +382,9 @@ def var(
         risk_profile: Stochastic risk profile.
         percentile: Percentile level (0-100), e.g. 99 for
             99% VaR.
+
+    Returns:
+        Value at risk and its allocation weights.
     """
     return svar(risk_profile, percentile, percentile)
 
@@ -418,6 +443,9 @@ def dual_power_transform(
             Higher values give more weight to tail losses.
         risk_profile_type: Whether the profile represents losses
             or profits.
+
+    Returns:
+        Dual-power risk measure and its allocation weights.
     """
     return _spectral_risk_measure(
         risk_profile,
@@ -479,6 +507,9 @@ def exponential_transform(
             expected value.
         risk_profile_type: Whether the profile represents losses
             or profits.
+
+    Returns:
+        Exponential-distortion risk measure and its allocation weights.
     """
     return _spectral_risk_measure(
         risk_profile,
@@ -528,6 +559,12 @@ def svar(
         upper: Upper percentile (0-100).
         risk_profile_type: Whether the profile represents losses
             or profits.
+
+    Returns:
+        Range-based value at risk and its allocation weights.
+
+    Raises:
+        ValueError: If the percentiles are not ordered within the range 0 to 100.
     """
     if not (0 <= lower <= upper <= 100):
         raise ValueError("Invalid percentiles: require 0 <= lower <= upper <= 100")
@@ -622,6 +659,9 @@ def standard_deviation_principle(
     Args:
         risk_profile: Stochastic risk profile.
         k: Loading factor (multiplier on standard deviation).
+
+    Returns:
+        Standard-deviation premium principle value and its allocation weights.
     """
     mean = float(np.mean(risk_profile.values))
     std = float(np.std(risk_profile.values))
@@ -701,6 +741,9 @@ def percentile_layer(
             (non-negative values).
         capital: Total capital to allocate (typically VaR at
             a chosen confidence level).
+
+    Returns:
+        Capital allocated by percentile layer and the per-simulation weights.
     """
     n = risk_profile.n_sims
     values = risk_profile.values

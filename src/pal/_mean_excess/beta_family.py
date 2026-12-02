@@ -23,6 +23,9 @@ def _burr_excess(ds: np.ndarray, power: float, shape: float, scale: float, loc: 
         shape: Shape parameter of the distribution, under PAL's parameterisation.
         scale: Positive distribution scale, in loss units.
         loc: Location shift applied to the unshifted distribution.
+
+    Returns:
+        Burr XII mean excess at each attachment, in original loss units.
     """
     x = ds - loc
     if power == 1:
@@ -56,6 +59,9 @@ def _loglogistic_excess(ds: np.ndarray, shape: float, scale: float, loc: float) 
         shape: Shape parameter of the distribution, under PAL's parameterisation.
         scale: Positive distribution scale, in loss units.
         loc: Location shift applied to the unshifted distribution.
+
+    Returns:
+        Log-logistic mean excess at each attachment.
     """
     return _burr_excess(ds, shape, 1.0, scale, loc)
 
@@ -68,6 +74,9 @@ def _paralogistic_excess(ds: np.ndarray, shape: float, scale: float, loc: float)
         shape: Shape parameter of the distribution, under PAL's parameterisation.
         scale: Positive distribution scale, in loss units.
         loc: Location shift applied to the unshifted distribution.
+
+    Returns:
+        Paralogistic mean excess at each attachment.
     """
     return _burr_excess(ds, shape, shape, scale, loc)
 
@@ -87,6 +96,9 @@ def _beta_fraction_coefficients(
         p: Lower-tail beta shape.
         shift: Reciprocal of the GB2 power, representing the first-moment shift.
         z: Complementary beta coordinate.
+
+    Returns:
+        The two continued-fraction corrections and their divided difference.
     """
     total = q + p
     shifted_q = q - shift
@@ -123,6 +135,9 @@ def _beta_prime_tail_excess(x: np.ndarray, log_power: np.ndarray, a: float, p: f
         a: Positive power parameter.
         p: Lower-tail beta shape.
         q: Upper-tail beta shape.
+
+    Returns:
+        Mean excess at the supplied positive losses, with NaN for unresolved entries.
     """
     z = special.expit(-log_power)
     shift = 1 / a
@@ -157,6 +172,9 @@ def _beta_prime_fraction_mask(log_power: np.ndarray, a: float, p: float, q: floa
         a: Positive power parameter.
         p: Lower-tail beta shape.
         q: Upper-tail beta shape.
+
+    Returns:
+        Boolean mask identifying entries suitable for the continued fraction.
     """
     z = special.expit(-log_power)
     w = special.expit(log_power)
@@ -174,6 +192,9 @@ def _beta_prime_excess(x: np.ndarray, a: float, b: float, p: float, q: float) ->
         b: Positive loss scale.
         p: Lower-tail beta shape parameter.
         q: Upper-tail beta shape parameter.
+
+    Returns:
+        Mean excess at each loss coordinate relative to location.
     """
     out = np.full(x.shape, np.nan, dtype=float)
     log_mean = np.log(b) + special.betaln(p + 1 / a, q - 1 / a) - special.betaln(p, q)
@@ -232,6 +253,12 @@ def _gb2_tail_excess(pars: dict[str, float], attachment: float) -> float:
     Args:
         pars: Distribution parameter values in the family's natural coordinates.
         attachment: Loss threshold defining the conditional excess.
+
+    Returns:
+        Scalar GB2 mean excess, or infinity for a divergent first moment.
+
+    Raises:
+        ArithmeticError: If the incomplete-beta tail ratio is invalid or fails to converge.
     """
     a, b, p, q = (pars[name] for name in ("a", "b", "p", "q"))
     if a * q <= 1:
@@ -281,6 +308,9 @@ def _gb2_excess(ds: np.ndarray, a: float, b: float, p: float, q: float) -> np.nd
         b: Positive loss scale.
         p: Lower-tail beta shape.
         q: Upper-tail beta shape.
+
+    Returns:
+        GB2 mean excess at each attachment, with numerical fallback where needed.
     """
     out = _beta_prime_excess(ds, a, b, p, q)
     pars = {"a": a, "b": b, "p": p, "q": q}
@@ -296,6 +326,9 @@ def _inverse_burr_excess(ds: np.ndarray, power: float, shape: float, scale: floa
         shape: Shape parameter of the distribution, under PAL's parameterisation.
         scale: Positive distribution scale, in loss units.
         loc: Location shift applied to the unshifted distribution.
+
+    Returns:
+        Inverse Burr mean excess at each attachment.
     """
     return _beta_prime_excess(ds - loc, power, scale, shape, 1.0)
 
@@ -308,5 +341,8 @@ def _inverse_paralogistic_excess(ds: np.ndarray, shape: float, scale: float, loc
         shape: Shape parameter of the distribution, under PAL's parameterisation.
         scale: Positive distribution scale, in loss units.
         loc: Location shift applied to the unshifted distribution.
+
+    Returns:
+        Inverse paralogistic mean excess at each attachment.
     """
     return _inverse_burr_excess(ds, shape, shape, scale, loc)

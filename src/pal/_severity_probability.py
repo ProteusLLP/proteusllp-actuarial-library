@@ -14,6 +14,9 @@ def _log_softplus(x: t.Any, module: t.Any) -> t.Any:
     Args:
         x: Loss values at which to evaluate the calculation.
         module: NumPy or CuPy namespace used to evaluate the array operations.
+
+    Returns:
+        Logarithm of softplus evaluated elementwise on the supplied backend.
     """
     return module.where(x < -36, x, module.log(module.logaddexp(0.0, x)))
 
@@ -24,6 +27,9 @@ def _log_survival_from_log_hazard(log_hazard: t.Any, module: t.Any) -> t.Any:
     Args:
         log_hazard: Logarithm of the negative log probability.
         module: NumPy or CuPy namespace used to evaluate the array operations.
+
+    Returns:
+        Log survival probabilities evaluated from log hazards on the supplied backend.
     """
     return module.where(
         log_hazard < -36,
@@ -52,6 +58,9 @@ def _burr_terms(
         loc: Location shift applied to the unshifted distribution.
         inverse: Whether to evaluate Burr III instead of Burr XII.
         module: NumPy or CuPy namespace used to evaluate the array operations.
+
+    Returns:
+        A tuple of log density, log survival and log CDF arrays, in that order.
     """
     x, power, shape, scale, loc = (module.asarray(v, dtype=float) for v in (x, power, shape, scale, loc))
     y = x - loc
@@ -104,6 +113,9 @@ def _inverse_weibull_terms(
         scale: Positive distribution scale, in loss units.
         loc: Location shift applied to the unshifted distribution.
         module: NumPy or CuPy namespace used to evaluate the array operations.
+
+    Returns:
+        A tuple of log density, log survival and log CDF arrays, in that order.
     """
     x, shape, scale, loc = (module.asarray(v, dtype=float) for v in (x, shape, scale, loc))
     y = x - loc
@@ -142,6 +154,9 @@ class _StableSeverityReference:
 
         Args:
             name: Attribute name to retrieve.
+
+        Returns:
+            The named attribute of the wrapped frozen reference distribution.
         """
         return getattr(self._frozen, name)
 
@@ -150,6 +165,9 @@ class _StableSeverityReference:
 
         Args:
             x: Loss values at which to evaluate the calculation.
+
+        Returns:
+            Log probability densities at x.
         """
         return self._terms(x)[0]
 
@@ -158,6 +176,9 @@ class _StableSeverityReference:
 
         Args:
             x: Loss values at which to evaluate the calculation.
+
+        Returns:
+            Log survival probabilities at x.
         """
         return self._terms(x)[1]
 
@@ -166,6 +187,9 @@ class _StableSeverityReference:
 
         Args:
             x: Loss values at which to evaluate the calculation.
+
+        Returns:
+            Log cumulative probabilities at x.
         """
         return self._terms(x)[2]
 
@@ -174,6 +198,9 @@ class _StableSeverityReference:
 
         Args:
             x: Loss values at which to evaluate the calculation.
+
+        Returns:
+            Probability densities at x.
         """
         return np.exp(self.logpdf(x))
 
@@ -182,6 +209,9 @@ class _StableSeverityReference:
 
         Args:
             x: Loss values at which to evaluate the calculation.
+
+        Returns:
+            Survival probabilities at x.
         """
         return np.exp(self.logsf(x))
 
@@ -190,6 +220,9 @@ class _StableSeverityReference:
 
         Args:
             x: Loss values at which to evaluate the calculation.
+
+        Returns:
+            Cumulative probabilities at x.
         """
         return np.exp(self.logcdf(x))
 
@@ -205,6 +238,9 @@ def _log_beta_probability(alpha: float, beta: float, log_x: np.ndarray, log_comp
         beta: Second beta shape parameter.
         log_x: Logarithm of the beta integration coordinate.
         log_complement: Logarithm of one minus the beta integration coordinate.
+
+    Returns:
+        Log regularised lower incomplete beta probabilities.
     """
     if beta == 1:
         log_hazard = np.log(alpha) + np.where(log_complement < -36, log_complement, np.log(-log_x))
@@ -233,6 +269,9 @@ def _inverse_gaussian_log_tails(x: np.ndarray, mu: float, lam: float) -> tuple[n
         x: Positive losses.
         mu: Inverse-Gaussian mean.
         lam: Inverse-Gaussian shape.
+
+    Returns:
+        The two normal coordinates, their scaling root, and the two log tail probabilities.
     """
     root = np.sqrt(lam) / np.sqrt(x)
     scaled = np.sqrt(lam) * np.sqrt(x) / mu
@@ -250,6 +289,9 @@ def _log_gamma1p(a: float) -> float:
 
     Args:
         a: Gamma shape increment above one.
+
+    Returns:
+        The value of log Gamma(1 + a).
     """
     if a < 1e-5:
         return float(a * (-np.euler_gamma + a * (np.pi**2 / 12 - a * special.zeta(3) / 3)))
@@ -262,6 +304,9 @@ def _log_gamma_lower_probability(a: float, log_z: np.ndarray) -> np.ndarray:
     Args:
         a: Gamma shape parameter.
         log_z: Logarithm of the unit-scale gamma evaluation point.
+
+    Returns:
+        Log regularised lower incomplete Gamma probabilities, bounded above by zero.
     """
     z = np.exp(log_z)
     out = np.asarray(np.log(special.gammainc(a, z)))

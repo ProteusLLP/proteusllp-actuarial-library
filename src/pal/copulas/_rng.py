@@ -15,6 +15,9 @@ def _host_rng_arg(value: t.Any) -> t.Any:
 
     Args:
         value: Value to convert, compare or assign.
+
+    Returns:
+        Host arrays or recursively converted containers, with other values unchanged.
     """
     if isinstance(value, np.ndarray):
         return asnumpy(value)
@@ -41,6 +44,9 @@ class _BackendGenerator:
 
         Args:
             name: Name of the delegated random-generator operation.
+
+        Returns:
+            The delegated generator attribute or a backend-aware sampling callable.
         """
         # CuPy's RandomState follows NumPy's legacy ``randint`` spelling.
         # Present the modern Generator spelling used by PAL's copula code.
@@ -57,6 +63,9 @@ class _BackendGenerator:
             Args:
                 *args: Positional arguments supplied by the caller or NumPy dispatch.
                 **kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
+
+            Returns:
+                Samples from the wrapped generator as arrays on the active backend.
             """
             if type(self._generator).__module__.startswith("numpy"):
                 args = tuple(_host_rng_arg(arg) for arg in args)
@@ -71,6 +80,9 @@ def _backend_rng(generator: RandomGenerator | _BackendGenerator) -> RandomGenera
 
     Args:
         generator: Random generator whose methods are wrapped for backend compatibility.
+
+    Returns:
+        The original backend-producing generator or an adapter for it.
     """
     if isinstance(generator, (_BackendGenerator, RandomizedQMCGenerator)):
         return generator
