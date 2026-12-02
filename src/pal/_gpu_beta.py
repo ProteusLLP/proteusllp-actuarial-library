@@ -730,6 +730,10 @@ def _coerce_device_array(value: t.Any) -> t.Any:
 
     Args:
         value: Scalar or device array to pass to the beta kernels.
+
+    Returns:
+        The device array promoted to float64, or the original value if it is
+        already float64 or is not a device array.
     """
     if isinstance(value, cp.ndarray) and value.dtype != cp.float64:
         return value.astype(cp.float64)
@@ -743,6 +747,9 @@ def _scalar_log_beta(a: float, b: float) -> float:
     Args:
         a: First positive beta shape parameter.
         b: Second positive beta shape parameter.
+
+    Returns:
+        The natural logarithm of B(a, b) as a host float.
     """
     return float(betaln(a, b))
 
@@ -757,6 +764,10 @@ def _scalar_kernels(a: float, b: float) -> tuple[t.Any, ...]:
     Args:
         a: First positive beta shape parameter.
         b: Second positive beta shape parameter.
+
+    Returns:
+        The cached CDF and inverse-CDF elementwise kernels, in that order,
+        specialized for the supplied host scalar shapes.
     """
     key = hashlib.sha256(f"{a.hex()},{b.hex()}".encode()).hexdigest()[:16]
     constants = f"const double a={a:.17e}, b={b:.17e}, log_beta={_scalar_log_beta(a, b):.17e};"
@@ -779,6 +790,9 @@ def betainc(a: t.Any, b: t.Any, x: t.Any) -> t.Any:
         a: First positive beta shape parameter, scalar or device array.
         b: Second positive beta shape parameter, scalar or device array.
         x: Evaluation points in the interval from zero to one.
+
+    Returns:
+        A device array of regularized beta probabilities, broadcast over the inputs.
     """
     a = _coerce_device_array(a)
     b = _coerce_device_array(b)
@@ -805,6 +819,10 @@ def betaincinv(a: t.Any, b: t.Any, p: t.Any) -> t.Any:
         a: First positive beta shape parameter, scalar or device array.
         b: Second positive beta shape parameter, scalar or device array.
         p: Cumulative probabilities in the interval from zero to one.
+
+    Returns:
+        A device array of beta quantiles, broadcast over the input probabilities
+        and shape parameters.
     """
     a = _coerce_device_array(a)
     b = _coerce_device_array(b)
