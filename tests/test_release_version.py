@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from setuptools_scm import get_version
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "prepare_release_version.py"
 release_environment = runpy.run_path(str(SCRIPT))["release_environment"]
@@ -61,7 +62,6 @@ def test_invalid_tag_cannot_modify_ci_environment(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(("tag", "expected"), [("V0.4.3", "0.4.3"), ("v0.4.4", "0.4.4")])
 def test_selected_tag_controls_scm_with_two_tags_on_one_commit(tmp_path, monkeypatch, tag, expected):
-    scm = pytest.importorskip("setuptools_scm")
     git = shutil.which("git")
     if git is None:
         pytest.skip("git is required for the release-version fixture")
@@ -87,4 +87,4 @@ def test_selected_tag_controls_scm_with_two_tags_on_one_commit(tmp_path, monkeyp
     for name, value in release_environment(tag).items():
         monkeypatch.setenv(name, value)
     for distribution in ("proteusllp-actuarial-library", "proteus-actuarial-library"):
-        assert scm.get_version(root=str(tmp_path), dist_name=distribution) == expected
+        assert get_version(root=str(tmp_path), dist_name=distribution) == expected
