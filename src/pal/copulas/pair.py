@@ -67,6 +67,9 @@ def _one_minus_sum(u: t.Any, v: t.Any) -> t.Any:
     Args:
         u: First margin.
         v: Second margin.
+
+    Returns:
+        Elementwise difference of one and the sum of the two margins.
     """
     return (1 - np.maximum(u, v)) - np.minimum(u, v)
 
@@ -108,7 +111,11 @@ class PairCopula:
     parameter2: float | None = None
 
     def __post_init__(self) -> None:
-        """Validate the family, dependence parameter and rotation."""
+        """Validate the family, dependence parameter and rotation.
+
+        Raises:
+            ValueError: If the family, rotation or dependence parameters are invalid.
+        """
         theta = self.parameter
         if not math.isfinite(theta):
             raise ValueError("Pair copula parameter must be finite")
@@ -139,7 +146,11 @@ class PairCopula:
 
     @classmethod
     def Independence(cls) -> PairCopula:  # noqa: N802
-        """Create an independent pair."""
+        """Create an independent pair.
+
+        Returns:
+            Independent bivariate copula.
+        """
         return cls()
 
     @classmethod
@@ -149,6 +160,9 @@ class PairCopula:
         Args:
             rho: Linear correlation, strictly between -1 and 1.
             rotation: Pair copula rotation in degrees.
+
+        Returns:
+            Gaussian pair with the specified correlation and rotation.
         """
         return cls("gaussian", rho, rotation)
 
@@ -160,6 +174,10 @@ class PairCopula:
             rho: Linear correlation, strictly between -1 and 1.
             dof: Positive degrees of freedom.
             rotation: Pair copula rotation in degrees.
+
+        Returns:
+            Student's t pair with the specified correlation, degrees of freedom and
+            rotation.
         """
         return cls("students_t", rho, rotation, dof)
 
@@ -170,6 +188,9 @@ class PairCopula:
         Args:
             theta: Nonnegative dependence parameter.
             rotation: Pair copula rotation in degrees.
+
+        Returns:
+            Clayton pair with the specified dependence parameter and rotation.
         """
         return cls("clayton", theta, rotation)
 
@@ -180,6 +201,9 @@ class PairCopula:
         Args:
             theta: Dependence parameter, at least one.
             rotation: Pair copula rotation in degrees.
+
+        Returns:
+            Gumbel pair with the specified dependence parameter and rotation.
         """
         return cls("gumbel", theta, rotation)
 
@@ -190,6 +214,9 @@ class PairCopula:
         Args:
             theta: Nonnegative dependence parameter.
             rotation: Pair copula rotation in degrees.
+
+        Returns:
+            Frank pair with the specified dependence parameter and rotation.
         """
         return cls("frank", theta, rotation)
 
@@ -200,6 +227,9 @@ class PairCopula:
         Args:
             theta: Dependence parameter, at least one.
             rotation: Pair copula rotation in degrees.
+
+        Returns:
+            Joe pair with the specified dependence parameter and rotation.
         """
         return cls("joe", theta, rotation)
 
@@ -210,6 +240,9 @@ class PairCopula:
         Args:
             theta: Positive dependence parameter.
             rotation: Pair copula rotation in degrees.
+
+        Returns:
+            Galambos pair with the specified dependence parameter and rotation.
         """
         return cls("galambos", theta, rotation)
 
@@ -220,6 +253,9 @@ class PairCopula:
         Args:
             delta: Positive odds-ratio parameter; one gives independence.
             rotation: Pair copula rotation in degrees.
+
+        Returns:
+            Plackett pair with the specified odds ratio and rotation.
         """
         return cls("plackett", delta, rotation)
 
@@ -237,6 +273,9 @@ class PairCopula:
         Args:
             lam: Positive Hüsler-Reiss parameter λ; smaller values give stronger dependence.
             rotation: Pair copula rotation in degrees.
+
+        Returns:
+            Hüsler-Reiss pair with the specified lambda and rotation.
         """
         return cls("husler_reiss", lam, rotation)
 
@@ -248,6 +287,10 @@ class PairCopula:
             rho: Correlation parameter, strictly between -1 and 1.
             nu: Positive degrees of freedom.
             rotation: Pair copula rotation in degrees.
+
+        Returns:
+            Extremal-t pair with the specified correlation, degrees of freedom and
+            rotation.
         """
         return cls("extremal_t", rho, rotation, nu)
 
@@ -259,6 +302,10 @@ class PairCopula:
             theta: Mixing parameter, at least one.
             delta: Pair dependence parameter, at least one.
             rotation: Pair copula rotation in degrees.
+
+        Returns:
+            MM1 pair with the specified mixing and pair dependence parameters and
+            rotation.
         """
         return cls("mm1", theta, rotation, delta)
 
@@ -287,8 +334,11 @@ class PairCopula:
             The pair copula with that rank correlation.
 
         Raises:
-            ValueError: If the family and rotation cannot attain the value.
-            NotImplementedError: If the family cannot be parameterised by Kendall's tau.
+            ValueError: If a nonzero Kendall's tau is requested for independence.
+
+        Notes:
+            Parameter inversion may raise ValueError for unattainable coefficients or
+            NotImplementedError for families without a Kendall's tau parameterization.
         """
         if family == "independence":
             if tau != 0:
@@ -302,6 +352,9 @@ class PairCopula:
 
         Args:
             measure: The measure to evaluate.
+
+        Returns:
+            Dependence measure of the unrotated pair.
         """
         return pair_measure(measure, PairSpec(self.family, self.parameter, self.parameter2))
 
@@ -310,6 +363,9 @@ class PairCopula:
 
         Args:
             measure: The measure to evaluate.
+
+        Returns:
+            Rank correlation with its sign adjusted for the rotation.
         """
         value = self._measure(measure)
         return -value if self.rotation in (90, 270) else value
@@ -418,6 +474,9 @@ class PairCopula:
         Args:
             u: First probability in the open unit interval.
             v: Second probability in the open unit interval.
+
+        Returns:
+            Joint cumulative probability after reflecting the first margin.
         """
         theta = self.parameter
         if self.family == "mm1":
@@ -442,6 +501,9 @@ class PairCopula:
         Args:
             u: First upper-tail probability.
             v: Second upper-tail probability.
+
+        Returns:
+            Joint upper-tail probability for the specified tail widths.
         """
         theta = self.parameter
         if self.family == "mm1":
@@ -486,6 +548,9 @@ class PairCopula:
         Args:
             u: First margin.
             v: Second margin.
+
+        Returns:
+            Unrotated joint cumulative probability at each pair of margins.
         """
         theta = self.parameter
         if self._independent:
@@ -526,6 +591,10 @@ class PairCopula:
             u: First margin in the open unit interval.
             v: Second margin in the open unit interval.
             inverse_parameter: Reciprocal odds ratio, between zero and one.
+
+        Returns:
+            Plackett joint cumulative probabilities evaluated using the reciprocal odds
+            ratio.
         """
         offset = _one_minus_sum(u, v) * inverse_parameter
         s = offset + u + v
@@ -546,6 +615,10 @@ class PairCopula:
 
         Args:
             first: Whether the first coordinate is the target.
+
+        Returns:
+            Two flags indicating reflection of the target and conditioning margins,
+            respectively.
         """
         reflect_first = self.rotation in (90, 180)
         reflect_second = self.rotation in (180, 270)
@@ -558,6 +631,10 @@ class PairCopula:
             value: Target uniform probabilities.
             given: Conditioning uniform probabilities.
             first: Whether the first coordinate is the target.
+
+        Returns:
+            Conditional cumulative probabilities for the target margin, adjusted for
+            rotation.
         """
         if self._independent:
             return value
@@ -573,6 +650,9 @@ class PairCopula:
         Args:
             u: Target uniform probabilities.
             v: Conditioning uniform probabilities.
+
+        Returns:
+            Unrotated conditional cumulative probabilities of u given v.
         """
         theta = self.parameter
         if self.family == "gaussian":
@@ -670,6 +750,10 @@ class PairCopula:
         Args:
             u: Target uniform probabilities.
             v: Conditioning uniform probabilities.
+
+        Returns:
+            Conditional cumulative probabilities and joint copula densities,
+            respectively.
         """
         log_scale, partial_a, partial_b, cross = self._extreme_value_terms(u, v)
         scale = np.exp(log_scale)
@@ -693,6 +777,10 @@ class PairCopula:
         Args:
             probability: Conditional uniform probabilities.
             given: Conditioning uniform probabilities.
+
+        Returns:
+            Target uniform quantiles corresponding to the supplied conditional
+            probabilities.
         """
         p = probability.ravel()
         v = given.ravel()
@@ -778,6 +866,9 @@ class PairCopula:
         Args:
             probability: Conditional uniform probabilities.
             given: Conditioning uniform probabilities.
+
+        Returns:
+            Joe conditional quantiles for the given conditioning margin.
         """
         theta = self.parameter
         k = 1 - 1 / theta
@@ -791,6 +882,9 @@ class PairCopula:
                 s: Logarithms of A = (1-u)^theta.
                 log_p: Logarithms of the conditional probabilities.
                 log_c: Logarithms of c = (1-B)/B.
+
+            Returns:
+                Newton correction to subtract from the current log-coordinate s.
             """
             # Share exponentials between f and f': log1p(e^z) and expit(z) are
             # both formed from exp(-|z|). log(1 - e^s) switches from log(-expm1)
@@ -819,7 +913,14 @@ class PairCopula:
         return -np.expm1(flat / theta).reshape(probability.shape)
 
     def _second_parameter(self) -> float:
-        """Return the validated second parameter of a two-parameter family."""
+        """Return the validated second parameter of a two-parameter family.
+
+        Returns:
+            Second dependence parameter as a scalar.
+
+        Raises:
+            ValueError: If the second parameter is absent.
+        """
         if self.parameter2 is None:
             raise ValueError("Pair copula requires a second parameter")
         return self.parameter2
@@ -831,6 +932,9 @@ class PairCopula:
             probability: Conditional uniform probabilities.
             given: Conditioning uniform probabilities.
             first: Whether the first coordinate is the target.
+
+        Returns:
+            Conditional quantiles of the target margin, adjusted for rotation.
         """
         if self._independent:
             return probability
