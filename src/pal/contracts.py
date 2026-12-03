@@ -205,6 +205,10 @@ class XoL:
         probability of attachment, the probability of vertical exhaustion and the
         probability of horizontal exhaustion.
 
+        Vertical exhaustion is the probability that at least one eligible claim
+        reaches the layer's upper endpoint in a simulation, before aggregate
+        limits or deductibles. Simulations with no claims count as non-exhausted.
+
         Args:
             gross_losses: Object representing the gross losses.
             aggregate_recoveries: Array of aggregate recoveries.
@@ -212,17 +216,15 @@ class XoL:
         mean = aggregate_recoveries.mean()
         sd = aggregate_recoveries.std()
         count = (aggregate_recoveries > 0).sum()
-        vertical_exhaust: FreqSevSims = np.maximum(gross_losses - self.limit + self.excess, 0)  # type: ignore[assignment]
-        aggregate_vertical_exhaust = vertical_exhaust.aggregate()
-
-        v_count = (aggregate_vertical_exhaust > 0).sum()
+        exhausted_simulations = gross_losses.sim_index[gross_losses.values >= self.excess + self.limit]
+        v_count = (xp.bincount(exhausted_simulations, minlength=gross_losses.n_sims) > 0).sum()
         h_count = (aggregate_recoveries >= self.aggregate_limit).sum()
 
         self.summary = {
             "mean": mean,
             "std": sd,
             "prob_attach": count / aggregate_recoveries.n_sims,
-            "prob_vert_exhaust": v_count / len(gross_losses.values),
+            "prob_vert_exhaust": v_count / gross_losses.n_sims,
             "prob_horizonal_exhaust": (
                 h_count / aggregate_recoveries.n_sims if self.aggregate_limit != np.inf else 0.0
             ),
