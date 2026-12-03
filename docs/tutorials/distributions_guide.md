@@ -77,7 +77,7 @@ fitted = Pareto.fit(losses, threshold=10.0, censored=censored)
 shape = fitted.parameters["shape"]
 tail_probability = 1.0 - fitted.distribution.cdf(50.0)
 print("Fitted Pareto shape:", shape)
-print(f"Probability above the policy limit: {tail_probability:.2%}")
+print("Probability above the policy limit (%):", 100 * (tail_probability))
 ```
 
 The reporting threshold conditions the likelihood on losses above that
