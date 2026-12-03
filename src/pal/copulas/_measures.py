@@ -326,27 +326,60 @@ def _plackett_rho(delta: float) -> float:
     return (delta + 1) / excess - 2 * delta * math.log(delta) / excess**2
 
 
-def _plackett_tau_integrand(v: float, u: float, delta: float) -> float:
-    """Evaluate the product of the partial derivatives of the Plackett copula.
+def _plackett_tau_integrand(x: float, inverse: float, excess: float) -> float:
+    """Integrate the Plackett Kendall's tau integrand along one diagonal coordinate.
 
     Args:
-        v: Second margin.
-        u: First margin.
-        delta: Plackett odds ratio.
+        x: Absolute value of u + v - 1, between zero and one.
+        inverse: Reciprocal of the odds ratio after reflection to positive dependence.
+        excess: One minus inverse, evaluated without cancellation near independence.
 
     Returns:
-        Product of the two first partial derivatives of the Plackett CDF.
+        Inner integral of tau (near independence), or its complement (strong dependence).
     """
-    s = 1 + (delta - 1) * (u + v)
-    # S^2 - 4 delta (delta - 1) u v rewritten as a sum of non-negative terms.
-    root = math.sqrt(1 + 2 * (delta - 1) * (u * (1 - v) + v * (1 - u)) + (delta - 1) ** 2 * (u - v) ** 2)
-    c_u = 0.5 * (1 - (s - 2 * delta * v) / root)
-    c_v = 0.5 * (1 - (s - 2 * delta * u) / root)
-    return c_u * c_v
+    length = 1 - x
+    x2 = x * x
+    # In diagonal coordinates y = |u - v|, the squared CDF discriminant,
+    # divided by delta**2, is a + excess*y**2. The domain is 0 <= y <= 1-x.
+    a = inverse * (length * (1 + x) + inverse * x2)
+    z2 = excess * length**2 / a
+    # j_k = integral_0^1 t**k / (1 + z2*t**2) dt. The recurrence
+    # from atan(sqrt(z2)) loses precision when z2 is small.
+    if z2 < 0.1:
+        j0 = j2 = j4 = 0.0
+        term = 1.0
+        for k in range(18):
+            j0 += term / (2 * k + 1)
+            j2 += term / (2 * k + 3)
+            j4 += term / (2 * k + 5)
+            term *= -z2
+    else:
+        z = math.sqrt(z2)
+        j0 = math.atan(z) / z
+        j2 = (1 - j0) / z2
+        j4 = (1 / 3 - j2) / z2
+    if inverse > 0.5:
+        # Subtract the independence integrand (whose integral is zero)
+        # before integration, rather than subtracting two nearly equal integrals.
+        return (
+            excess
+            * length
+            / a
+            * (inverse * x2 * length * (1 + x) * j0 + (1 + (1 + inverse) * x2) * length**2 * j2 - length**4 * j4)
+        )
+    # Integrate the complement for strong dependence. This has no narrow
+    # peak in the outer variable and avoids cancellation near perfect dependence.
+    return inverse * length / a * ((length * (1 + x) + 2 * inverse * x2) * j0 - length**2 * j2)
 
 
 def _plackett_tau(delta: float) -> float:
-    """Kendall's tau of the Plackett copula, 1 - 4 E[C_u C_v] over the unit square.
+    """Kendall's tau of the Plackett copula using one-dimensional quadrature.
+
+    In the coordinates x = u + v - 1, y = u - v, the odd terms in
+    1 - 4 C_u C_v integrate to zero. By reflection symmetry, tau is twice
+    the integral over 0 <= x <= 1, 0 <= y <= 1-x of
+    (y**2 - x**2/delta**2) divided by the scaled squared CDF discriminant.
+    The inner integral is elementary, leaving a single adaptive quadrature.
 
     Args:
         delta: Plackett odds ratio.
@@ -356,12 +389,19 @@ def _plackett_tau(delta: float) -> float:
     """
     if delta == 1:
         return 0.0
-    if delta < 1:
-        return -_plackett_tau(1 / delta)
-    result = scipy.integrate.dblquad(
-        _plackett_tau_integrand, 0.0, 1.0, 0.0, 1.0, args=(delta,), epsabs=1e-13, epsrel=1e-12
+    inverse = delta if delta < 1 else 1 / delta
+    # The complement is bounded by pi**2/2 * sqrt(inverse) *
+    # (1 + inverse) / sqrt(1 - inverse), below half an ulp here.
+    if inverse < 1e-34:
+        return -1.0 if delta < 1 else 1.0
+    excess = 1 - delta if delta < 1 else (delta - 1) / delta
+    integral = 2 * float(
+        scipy.integrate.quad(
+            _plackett_tau_integrand, 0.0, 1.0, args=(inverse, excess), epsabs=1e-14, epsrel=1e-12, limit=200
+        )[0]
     )
-    return 1 - 4 * float(result[0])
+    value = integral if inverse > 0.5 else 1 - integral
+    return -value if delta < 1 else value
 
 
 # ---------------------------------------------------------------------------
@@ -524,7 +564,17 @@ def _gamma_log_density(delta: float, shape: float) -> float:
     Returns:
         Log density relative to the peak at the supplied offset.
     """
-    return -shape * float(_expm1_minus_argument(numpy.array(delta)))
+    # This is the scalar hot path in the root finder for grid endpoints.
+    # Avoid allocating NumPy arrays for each scalar evaluation.
+    if abs(delta) >= 0.25:
+        # expm1 overflows only for a positive offset far beyond the density cut.
+        return -math.inf if delta > 709 else -shape * (math.expm1(delta) - delta)
+    term = delta
+    total = 0.0
+    for order in range(2, 24):
+        term *= delta / order
+        total += term
+    return -shape * total
 
 
 def _gamma_edge_gap(reach: float, direction: float, shape: float) -> float:
@@ -740,20 +790,32 @@ def _small_dof_moments(dof: float, count: int) -> numpy.ndarray[t.Any, t.Any]:
     )
     moments = numpy.empty(count)
     batch = max(1, _T_BATCH_ELEMENTS // nodes.shape[0])
-    for start in range(0, count, batch):
-        stop = min(count, start + batch)
-        q = numpy.arange(start, stop) + 0.5
-        log_integrand = log_kernel + loggamma(q - offset + 1j * nodes[:, None]) - gammaln(q)
-        integral = _T_MELLIN_STEP / (2 * math.pi) * (weights[:, None] * numpy.exp(log_integrand).real).sum(axis=0)
-        log_residue = (
-            gammaln(q - shape)
-            - gammaln(q)
+    # Advance the Gamma ratios by Gamma(z+1) = z Gamma(z), starting
+    # at q=1/2. This avoids a complex log-Gamma call for every node and
+    # order, and avoids subtracting large, nearly equal log-Gammas.
+    integrand_seed = numpy.exp(log_kernel + loggamma(0.5 + s) - gammaln(0.5))
+    residue_seed = math.exp(
+        float(
+            gammaln(0.5 - shape)
+            - gammaln(0.5)
             + 2 * gammaln(2 * shape)
             + gammaln(3 * shape)
             - 2 * gammaln(shape)
             - gammaln(4 * shape)
         )
-        moments[start:stop] = numpy.exp(log_residue) + integral
+    )
+    for start in range(0, count, batch):
+        stop = min(count, start + batch)
+        q = numpy.arange(start, stop) + 0.5
+        ratios = 1 + s / q[:-1]
+        numpy.cumprod(ratios, axis=1, out=ratios)
+        ratios *= integrand_seed
+        integrands = numpy.concatenate((integrand_seed, ratios), axis=1)
+        integral = _T_MELLIN_STEP / (2 * math.pi) * (weights[:, None] * integrands.real).sum(axis=0)
+        residue = residue_seed * numpy.concatenate((numpy.ones(1), numpy.cumprod(1 - shape / q[:-1])))
+        moments[start:stop] = residue + integral
+        integrand_seed = integrands[:, -1:] * (1 + s / q[-1])
+        residue_seed = float(residue[-1] * (1 - shape / q[-1]))
     moments.setflags(write=False)
     return moments
 
@@ -883,12 +945,9 @@ def _expansion_table(shape: float) -> _ExpansionTable:
     half_binomial = numpy.ones(count)
     for j in range(count - 1):
         half_binomial[j + 1] = half_binomial[j] * (0.5 + j) / (j + 1)
-    regular, singular = numpy.empty(count), numpy.empty(count)
-    for n in range(count):
-        convolved_regular = numpy.dot(regular_slope[: n + 1], half_binomial[n::-1])
-        convolved_singular = numpy.dot(singular_slope[: n + 1], half_binomial[n::-1])
-        regular[n] = 0.5 * convolved_regular / (n + 1)
-        singular[n] = 0.5 * convolved_singular / (exponent + n + 1)
+    orders = numpy.arange(1, count + 1)
+    regular = 0.5 * numpy.convolve(regular_slope, half_binomial)[:count] / orders
+    singular = 0.5 * numpy.convolve(singular_slope, half_binomial)[:count] / (exponent + orders)
     return _ExpansionTable(exponent, regular, singular, regular_slope, singular_slope)
 
 

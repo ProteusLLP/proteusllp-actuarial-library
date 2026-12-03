@@ -27,6 +27,7 @@ from pal.copulas._measures import (
     pair_parameter_matrix,
     student_t_spearman_rho_matrix,
 )
+from tests._reference_cache import reference_value, stored_float_reference
 from tests._student_t_reference import student_t_rho_quadrature
 
 SIX_OVER_PI = 6 / math.pi
@@ -62,14 +63,17 @@ def test_two_independent_betas_give_the_moments_of_the_gamma_construction(dof):
     moments = _student_t_moments(dof, 6)
     for n in (0, 1, 3):
         power = 2 * n + 1
-        assert _beta_expectation(dof, lambda b, s, power=power: _t_of(b, s) ** power) == pytest.approx(
-            moments[n], rel=1e-7
+        expected = reference_value(
+            "two-beta-moment", (dof, power), lambda: _beta_expectation(dof, lambda b, s: _t_of(b, s) ** power)
         )
+        assert expected == pytest.approx(moments[n], rel=1e-7)
 
 
 def test_the_arcsine_of_t_has_mean_pi_over_six_under_the_two_beta_representation():
     """The identity that makes rho_S = 1 at correlation one, checked on the independent representation."""
-    value = _beta_expectation(3.3, lambda b, s: math.asin(_t_of(b, s)))
+    value = reference_value(
+        "two-beta-arcsine", (3.3,), lambda: _beta_expectation(3.3, lambda b, s: math.asin(_t_of(b, s)))
+    )
     assert value == pytest.approx(math.pi / 6, abs=1e-8)
 
 
@@ -77,7 +81,10 @@ def test_the_arcsine_of_t_has_mean_pi_over_six_under_the_two_beta_representation
 @pytest.mark.parametrize("rho", [0.85, 0.95])
 def test_expansion_agrees_with_direct_integration_over_the_two_betas(dof, rho):
     """1 - rho_S = (6 / pi) E[arcsin T - arcsin(rho T)], integrated over B and S."""
-    direct = SIX_OVER_PI * _beta_expectation(dof, lambda b, s: math.asin(_t_of(b, s)) - math.asin(rho * _t_of(b, s)))
+    direct = SIX_OVER_PI * reference_value(
+        "two-beta-expansion", (dof, rho),
+        lambda: _beta_expectation(dof, lambda b, s: math.asin(_t_of(b, s)) - math.asin(rho * _t_of(b, s))),
+    )
     w = np.array([(1 - rho) * (1 + rho)])
     one_minus, _ = measures._student_t_expansion(dof, w)
     assert one_minus[0] == pytest.approx(direct, abs=2e-9)
@@ -97,9 +104,13 @@ def test_expansion_slope_matches_the_gauss_hypergeometric_closed_form(dof, w):
         return math.sqrt(c) * j * density
 
     pieces = (0.0, 1e-6, 1e-3, 0.1, 0.5, 0.9, 1.0)
-    expected = SIX_OVER_PI * sum(
-        scipy.integrate.quad(integrand, lo, hi, epsabs=1e-14, epsrel=1e-12, limit=200)[0]
-        for lo, hi in zip(pieces, pieces[1:], strict=False)
+    expected = reference_value(
+        "two-beta-slope",
+        (dof, w),
+        lambda: SIX_OVER_PI * sum(
+            scipy.integrate.quad(integrand, lo, hi, epsabs=1e-14, epsrel=1e-12, limit=200)[0]
+            for lo, hi in zip(pieces, pieces[1:], strict=False)
+        ),
     )
     _, slope = measures._student_t_expansion(dof, np.array([w]))
     assert slope[0] == pytest.approx(expected, rel=1e-9)
@@ -196,7 +207,10 @@ def test_expansion_table_leading_coefficients_and_caching():
     for gap in (1e-8, 1e-10):
         rho = 1 - gap
         assert (1 - _student_t_rho(rho, 2 * shape)) / gap == pytest.approx(table.regular_slope[0], rel=1e-3)
-    expected = SIX_OVER_PI * _beta_expectation(2 * shape, lambda b, s: math.sqrt(b * (1 - s) / (1 - b)))
+    expected = SIX_OVER_PI * reference_value(
+        "two-beta-leading-slope", (shape,),
+        lambda: _beta_expectation(2 * shape, lambda b, s: math.sqrt(b * (1 - s) / (1 - b))),
+    )
     assert table.regular_slope[0] == pytest.approx(expected, rel=1e-7)
     assert measures._expansion_table(3.0) is not table
 
@@ -351,9 +365,12 @@ def test_matrices_with_strong_and_weak_pairs_round_trip_for_odd_and_near_odd_dof
 @functools.lru_cache(maxsize=16)
 def _grid_moments(dof: float, count: int) -> np.ndarray:
     """Moments from the FFT grid, an independent computation that is practical down to dof of about 0.005."""
-    table = measures._new_moment_table(dof)
-    measures._extend_moment_table(table, count)
-    return table.moments[:count]
+    def calculate():
+        table = measures._new_moment_table(dof)
+        measures._extend_moment_table(table, count)
+        return table.moments[:count].tolist()
+
+    return np.asarray(reference_value("student-t-grid-moments", (dof, count), calculate))
 
 
 @pytest.mark.parametrize("dof", [0.19, 0.1, 0.04, 0.02, 0.01])
@@ -389,6 +406,7 @@ def test_small_dof_moments_are_read_only_shared_values_and_handle_many_at_once()
     assert many.shape == (1500,) and np.all(many > 0) and np.all(np.diff(many) < 0)
 
 
+@stored_float_reference
 def _first_order_coefficient(rho: float) -> float:
     """J(rho) / pi, with J from the two limiting configurations: two comparable Gamma variables.
 
