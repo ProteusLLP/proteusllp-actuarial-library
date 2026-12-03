@@ -10,8 +10,10 @@ import scipy.special
 from pal._maths import asnumpy
 from pal.copulas._measures import _spearman_from_grid
 from pal.copulas._numerics import _bivariate_t_cdf
+from tests._reference_cache import stored_float_reference
 
 
+@stored_float_reference
 def student_t_rho_quadrature(rho: float, dof: float) -> float:
     """Spearman's rho of the bivariate Student's t copula by quadrature of its CDF.
 

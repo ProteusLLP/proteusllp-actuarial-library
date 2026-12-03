@@ -1,0 +1,334 @@
+"""Small, strict CPU simulation of selected CuPy contracts for PAL tests.
+
+This is a test double, not a CUDA emulator. No NumPy fallback is provided for
+unlisted operations. Extend the lists only after checking the CuPy API.
+Run in a fresh interpreter with python -m tests._simulated_gpu.
+"""
+
+from __future__ import annotations
+
+import functools
+import os
+import sys
+import types
+import typing as t
+
+import numpy as np
+import pytest
+from numpy.lib.mixins import NDArrayOperatorsMixin
+from scipy import special
+
+# Metadata operations do not move device data.
+_METADATA = {"shape", "ndim", "size", "issubdtype", "can_cast", "result_type", "finfo", "iinfo"}
+_FUNCTIONS = set(
+    """
+    abs absolute add all allclose any arange argmax argmin argsort array_equal
+    bincount broadcast_arrays broadcast_to ceil clip concatenate copy copyto
+    cumsum divide empty empty_like equal exp expm1 floor full full_like
+    greater greater_equal isclose isfinite isinf isnan less less_equal log log1p
+    logical_and logical_not logical_or max maximum mean min minimum multiply
+    nan_to_num negative nonzero not_equal ones ones_like power prod repeat
+    reshape round around searchsorted sign sort sqrt square stack std subtract
+    sum take transpose true_divide unique var where zeros zeros_like
+    bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
+    diag diagonal eye moveaxis swapaxes matmul dot
+    """.split()
+)
+_METHODS = {
+    "astype",
+    "copy",
+    "flatten",
+    "ravel",
+    "reshape",
+    "transpose",
+    "swapaxes",
+    "sum",
+    "mean",
+    "min",
+    "max",
+    "std",
+    "var",
+    "all",
+    "any",
+    "argmin",
+    "argmax",
+    "argsort",
+    "sort",
+    "cumsum",
+    "nonzero",
+    "clip",
+    "repeat",
+    "take",
+}
+_SPECIAL = {
+    "ndtr",
+    "ndtri",
+    "erf",
+    "erfc",
+    "erfinv",
+    "erfcinv",
+    "gammainc",
+    "gammaincc",
+    "gammaincinv",
+    "gammainccinv",
+    "gammaln",
+    "gamma",
+    "betainc",
+    "betaincinv",
+    "betaln",
+    "digamma",
+    "log_ndtr",
+    "expit",
+    "logit",
+    "xlogy",
+    "xlog1py",
+    "stdtr",
+    "stdtrit",
+}
+_RNG = {
+    "uniform",
+    "normal",
+    "standard_normal",
+    "gamma",
+    "beta",
+    "exponential",
+    "poisson",
+    "binomial",
+    "negative_binomial",
+    "standard_t",
+    "chisquare",
+    "randint",
+    "random_sample",
+    "random",
+    "permutation",
+    "lognormal",
+    "multivariate_normal",
+    "choice",
+    "noncentral_chisquare",
+    "hypergeometric",
+    "multinomial",
+    "dirichlet",
+    "logseries",
+}
+_TRANSFERS: list[int] = []
+
+
+def _unwrap(value: t.Any, *, allow_host: bool = False) -> t.Any:
+    """Unwrap simulated arrays only inside a backend operation."""
+    if isinstance(value, DeviceArray):
+        return value._data
+    if isinstance(value, np.ndarray) and not allow_host:
+        raise TypeError("Mixed host/device arrays: transfer with cupy.asarray first")
+    if isinstance(value, tuple):
+        return tuple(_unwrap(item, allow_host=allow_host) for item in value)
+    if isinstance(value, list):
+        return [_unwrap(item, allow_host=allow_host) for item in value]
+    if isinstance(value, dict):
+        return {key: _unwrap(item, allow_host=allow_host) for key, item in value.items()}
+    return value
+
+
+def _wrap(value: t.Any) -> t.Any:
+    """Wrap array and NumPy scalar results without leaking their host storage."""
+    if isinstance(value, (np.ndarray, np.generic)):
+        return DeviceArray(value)
+    if isinstance(value, tuple):
+        return tuple(_wrap(item) for item in value)
+    if isinstance(value, list):
+        return [_wrap(item) for item in value]
+    return value
+
+
+def _call(function: t.Callable[..., t.Any], *args: t.Any, **kwargs: t.Any) -> t.Any:
+    """Evaluate a supported device operation on its hidden CPU storage."""
+    result = function(*_unwrap(args), **_unwrap(kwargs))
+    if isinstance(result, (bool, int, float, complex)):
+        return DeviceArray(np.asarray(result))
+    return _wrap(result)
+
+
+class DeviceArray(NDArrayOperatorsMixin):
+    """Distinct device array with no implicit NumPy conversion."""
+
+    __array_priority__ = 100
+
+    def __init__(self, value: t.Any) -> None:
+        """Store numeric values without exposing an array protocol."""
+        self._data = np.asarray(value)
+        if self._data.dtype.kind not in "biufc":
+            raise TypeError("Simulated GPU supports numeric and boolean dtypes only")
+
+    def __array__(self, dtype: t.Any = None, copy: bool | None = None) -> t.NoReturn:
+        raise TypeError("Implicit conversion to a NumPy array is not allowed; use asnumpy")
+
+    def __array_ufunc__(self, ufunc: np.ufunc, method: str, *args: t.Any, **kwargs: t.Any) -> t.Any:
+        # Let PAL wrappers handle their own dispatch, rather than unwrapping them.
+        if any(
+            hasattr(arg, "__array_ufunc__") and not isinstance(arg, (DeviceArray, np.ndarray, np.generic))
+            for arg in args
+        ):
+            return NotImplemented
+        if ufunc.__name__ not in _FUNCTIONS or getattr(np, ufunc.__name__, None) is not ufunc:
+            return NotImplemented
+        if method == "reduce" and "where" in kwargs:
+            raise TypeError("CuPy ufunc.reduce does not support where")
+        return _call(getattr(ufunc, method), *args, **kwargs)
+
+    def __array_function__(self, func: t.Any, types_: tuple[type, ...], args: tuple, kwargs: dict) -> t.Any:
+        if not all(issubclass(cls, (DeviceArray, np.ndarray)) for cls in types_):
+            return NotImplemented
+        if func.__name__ in _METADATA:
+            return func(*_unwrap(args, allow_host=True), **_unwrap(kwargs, allow_host=True))
+        if func.__name__ not in _FUNCTIONS or getattr(np, func.__name__, None) is not func:
+            return NotImplemented
+        return _call(func, *args, **kwargs)
+
+    def __getattr__(self, name: str) -> t.Any:
+        if name in {"shape", "ndim", "size", "dtype", "nbytes", "strides"}:
+            return getattr(self._data, name)
+        if name == "T":
+            return _wrap(self._data.T)
+        if name in _METHODS:
+            return functools.partial(_call, getattr(self._data, name))
+        raise AttributeError(f"Unimplemented simulated device array attribute: {name}")
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+    def __getitem__(self, index: t.Any) -> t.Any:
+        return _wrap(self._data[_unwrap(index)])
+
+    def __setitem__(self, index: t.Any, value: t.Any) -> None:
+        self._data[_unwrap(index)] = _unwrap(value)
+
+    def __bool__(self) -> bool:
+        return bool(self._data)
+
+    def __int__(self) -> int:
+        return int(self._data)
+
+    def __index__(self) -> int:
+        return self._data.__index__()
+
+    def __float__(self) -> float:
+        return float(self._data)
+
+    def item(self, *args: t.Any) -> t.Any:
+        """Extract a scalar, as CuPy permits."""
+        return self._data.item(*args)
+
+    def get(self) -> np.ndarray:
+        """Perform a tracked device-to-host array copy."""
+        _TRANSFERS.append(self._data.nbytes)
+        return self._data.copy()
+
+    def tolist(self) -> list:
+        """Perform an explicit host transfer to a Python list."""
+        return self.get().tolist()
+
+
+class RandomState:
+    """Subset of the CuPy legacy random-generator interface."""
+
+    __module__ = "cupy.random"
+
+    def __init__(self, seed: int) -> None:
+        """Seed the CPU random generator used by this test double."""
+        self._rng = np.random.RandomState(seed)
+
+    def __getattr__(self, name: str) -> t.Any:
+        if name not in _RNG:
+            raise AttributeError(f"Unimplemented simulated CuPy RNG method: {name}")
+        return functools.partial(_call, getattr(self._rng, name))
+
+
+def _asarray(value: t.Any, dtype: t.Any = None, order: str | None = None) -> DeviceArray:
+    """Transfer host data to the simulated device or reuse an existing array."""
+    if isinstance(value, DeviceArray) and dtype is None and order is None:
+        return value
+    raw = np.asarray(_unwrap(value, allow_host=True), dtype=dtype, order=order)
+    return DeviceArray(raw if isinstance(value, DeviceArray) else raw.copy())
+
+
+def _asnumpy(value: t.Any) -> np.ndarray:
+    """Copy a simulated device array to independent host storage."""
+    return value.get() if isinstance(value, DeviceArray) else np.asarray(value)
+
+
+def install() -> types.ModuleType:
+    """Install test-only CuPy modules before importing PAL."""
+    if "pal" in sys.modules or "cupy" in sys.modules:
+        raise RuntimeError("Install the simulator in a fresh Python process")
+    os.environ["PAL_USE_GPU"] = "1"
+    cupy = types.ModuleType("cupy")
+    cupy.__path__ = []
+    cupy.ndarray = DeviceArray
+    cupy.asarray = _asarray
+    cupy.asnumpy = _asnumpy
+    cupy.array = lambda value, **kwargs: DeviceArray(np.array(_unwrap(value, allow_host=True), **kwargs))
+    for name in (
+        "number",
+        "integer",
+        "floating",
+        "bool_",
+        "dtype",
+        "int8",
+        "int16",
+        "int32",
+        "int64",
+        "uint8",
+        "uint16",
+        "uint32",
+        "uint64",
+        "float16",
+        "float32",
+        "float64",
+        "complex64",
+        "complex128",
+        "inf",
+        "nan",
+        "pi",
+        "newaxis",
+        "ufunc",
+        "generic",
+    ):
+        setattr(cupy, name, getattr(np, name))
+    for name in _METADATA:
+        setattr(cupy, name, getattr(np, name))
+    for name in _FUNCTIONS:
+        setattr(cupy, name, functools.partial(_call, getattr(np, name)))
+    random = types.ModuleType("cupy.random")
+    random.RandomState = RandomState
+    random.Generator = np.random.Generator  # type alias only; PAL uses RandomState
+    cupy.random = random
+    cupy.linalg = types.ModuleType("cupy.linalg")
+    for name in ("cholesky", "eigh", "eigvalsh", "inv", "norm", "solve", "slogdet"):
+        setattr(cupy.linalg, name, functools.partial(_call, getattr(np.linalg, name)))
+    cupyx = types.ModuleType("cupyx")
+    cupyx.__path__ = []
+    cupyx.scipy = types.ModuleType("cupyx.scipy")
+    cupyx.scipy.__path__ = []
+    cupyx.scipy.special = types.ModuleType("cupyx.scipy.special")
+    for name in _SPECIAL:
+        setattr(cupyx.scipy.special, name, functools.partial(_call, getattr(special, name)))
+    sys.modules.update(
+        {
+            "cupy": cupy,
+            "cupy.random": random,
+            "cupy.linalg": cupy.linalg,
+            "cupyx": cupyx,
+            "cupyx.scipy": cupyx.scipy,
+            "cupyx.scipy.special": cupyx.scipy.special,
+        }
+    )
+    return cupy
+
+
+def main() -> int:
+    """Run selected backend regression tests in an isolated interpreter."""
+    install()
+    return pytest.main(["-q", "tests/simulated_gpu_checks.py", "tests/test_backend_dispatch.py"])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

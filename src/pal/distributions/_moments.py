@@ -383,7 +383,7 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
         Paralogistic,
         Pareto,
     )
-    from .discrete import Binomial, Categorical, HyperGeometric, NegBinomial, Poisson
+    from .discrete import Binomial, Categorical, Geometric, HyperGeometric, NegBinomial, Poisson
     from .extreme_value import GEV, GPD, InverseWeibull, Weibull
     from .gamma_family import (
         Exponential,
@@ -531,6 +531,9 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
             else (stats.genextreme(-shape, loc=p["loc"], scale=p["scale"]))
         )
         return _scipy_moment(law, kind, tail=tail)
+    if isinstance(distribution, Geometric):
+        prob = p["p"]
+        return _scipy_moment(stats.geom(prob, loc=-1), kind, constant=prob == 1)
     if isinstance(distribution, Poisson):
         mean = p["mean"]
         return _scipy_moment(stats.poisson(mean), kind, constant=mean == 0)

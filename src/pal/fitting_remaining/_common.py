@@ -46,6 +46,7 @@ def _discrete_families() -> frozenset[type[DistributionBase]]:
     return frozenset(
         {
             _distributions.Poisson,
+            _distributions.Geometric,
             _distributions.NegBinomial,
             _distributions.Binomial,
             _distributions.HyperGeometric,

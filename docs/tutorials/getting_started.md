@@ -6,8 +6,6 @@ Library through a short, end-to-end example.
 ## Setup
 
 ```python
-import numpy as np
-
 from pal import FrequencySeverityModel, config, set_random_seed
 from pal.copulas import GaussianCopula
 from pal.distributions import LogNormal, Poisson
@@ -35,10 +33,10 @@ You can inspect it immediately:
 <!--pytest-codeblocks:cont-->
 
 ```python
-loss.mean()       # => 1,358,389
-loss.std()        # =>   732,520
-np.median(loss.values)               # => 1,200,047
-loss.percentile(99.5)                # => 4,443,841
+print("Mean:", loss.mean())
+print("Standard deviation:", loss.std())
+print("Median:", loss.percentile(50))
+print("99.5th percentile:", loss.percentile(99.5))
 ```
 
 ## Arithmetic on Stochastic Variables
@@ -51,7 +49,7 @@ Standard arithmetic works element-wise across simulations:
 expenses = loss * 0.10         # 10% expense loading
 total = loss + expenses        # gross = loss + expenses
 
-total.mean()                   # => 1,494,228
+print("Gross expected loss:", total.mean())
 ```
 
 Because `expenses` and `total` are derived from `loss`, they
@@ -69,13 +67,10 @@ motor = LogNormal(mu=14, sigma=0.5).generate()
 prop = LogNormal(mu=15, sigma=0.8).generate()
 
 combined = motor + prop
-```
-
-```
-Motor mean:      1,358,389
-Property mean:   4,545,084
-Combined mean:   5,903,473
-Combined std:    4,399,880
+print("Motor mean:", motor.mean())
+print("Property mean:", prop.mean())
+print("Combined mean:", combined.mean())
+print("Combined std:", combined.std())
 ```
 
 The combined standard deviation reflects the fact that `motor` and
@@ -96,12 +91,9 @@ prop = LogNormal(mu=15, sigma=0.8).generate()
 GaussianCopula([[1, 0.5], [0.5, 1]]).apply([motor, prop])
 
 combined = motor + prop
-```
-
-```
-Combined mean:        5,903,473    (unchanged)
-Combined std:         4,694,549    (higher — dependence adds volatility)
-Combined 99.5th:     29,435,135
+print("Combined mean:", combined.mean())
+print("Combined std:", combined.std())
+print("Combined 99.5th:", combined.percentile(99.5))
 ```
 
 The **mean is unchanged** because copulas only reorder simulations —
@@ -133,12 +125,8 @@ Aggregate them to get total loss per simulation:
 
 ```python
 agg = events.aggregate()
-```
-
-```
-Events generated:   1,000,131
-Aggregate mean:     6,783,564
-Aggregate 99.5th:  15,098,023
+print("Aggregate mean:", agg.mean())
+print("Aggregate 99.5th percentile:", agg.percentile(99.5))
 ```
 
 See the [Frequency-Severity Modelling](frequency_severity_modelling.md)
@@ -208,10 +196,10 @@ compatibility.
   simulation quality and computational cost
 - [Frequency-Severity Modelling](frequency_severity_modelling.md) —
   compound models and event-level analysis
-- [Saving and Sharing PAL Data](data_io.md) —
-  CSV/Parquet exchange, snapshots and cloud storage
 - [Coupling Groups, Copulas and Variable Reordering](coupling_groups_and_copulas.md) —
   dependency structures
+- [Saving and Sharing PAL Data](data_io.md) —
+  CSV/Parquet exchange, snapshots and cloud storage
 - [Pricing an XoL Reinsurance Program](xol_reinsurance.md) — layers,
   towers and reinstatements
 
@@ -225,13 +213,13 @@ shuffled block after the selected number of coordinates has been used.
 
 ```python
 from pal import set_random_seed
-from pal.config import SamplingMethod, set_sampling_method
+from pal.config import set_sampling_method
 from pal.distributions import Normal
 
-set_sampling_method(SamplingMethod.RQMC, dimensions=32)
+set_sampling_method("rqmc", dimensions=32)
 set_random_seed(42)
 loss_factor = Normal(mu=0, sigma=1).generate(n_sims=1024)
-set_sampling_method(SamplingMethod.MC)  # Return to ordinary Monte Carlo
+set_sampling_method("mc")  # Return to ordinary Monte Carlo
 ```
 
 You can also use `start_new_sampling_block()` from `pal.config` to separate

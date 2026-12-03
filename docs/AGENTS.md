@@ -31,6 +31,10 @@ Executable code blocks should remain compatible with `pytest-codeblocks`. Each f
 
 Use `<!--pytest-codeblocks:skip-->` only when a block is intentionally non-executable in the test environment, such as illustrative development shell commands, external-resource examples, interactive display or unavailable hardware. Do not skip a user-facing example merely to make CI green; make executable examples self-contained or use `cont` as appropriate. Be especially careful with shell blocks in repository guidance because `pytest-codeblocks` can execute them and accidentally make the test suite slow or recursive.
 
+Prefer PAL distributions and `generate()` for synthetic observations, and pass ordinary lists directly to fitting methods. Import NumPy only when its array or numerical operations are needed. Show useful numerical results with `print()` or PAL charting methods rather than using examples as assertion-only tests; keep correctness assertions in the automated test suite.
+
+Use simple print statements such as `print("Mean:", losses.mean())` in examples. Avoid f-strings used solely for numeric formatting unless the formatting itself is relevant to the example.
+
 When a tutorial calculates a result and visualisation is useful, show the chart in the built documentation rather than only showing plotting code.
 
 ## Charts

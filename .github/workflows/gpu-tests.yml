@@ -1,25 +1,70 @@
 name: GPU tests
 
+# Real hardware is reserved for the weekly check and the release gate.
+# Ordinary PRs and pushes use the simulated GPU checks in CI.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main, dev]
+  schedule:
+    - cron: "17 6 * * 1" # Monday, 06:17 UTC, on the default branch.
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: gpu-tests-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: gpu-tests-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  test:
-    # Do not run untrusted fork code on a billable GPU runner.
+  prepare-references:
+    # A reusable workflow sees the caller's event. Only permit trusted main
+    # runs and published release tags to reach the dedicated runner.
     if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      (github.event_name == 'schedule' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'release' && github.event.action == 'published')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+
+      - name: Restore independent CPU reference values
+        id: references
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/pal-reference-cache.json
+          key: pal-cpu-references-v1-${{ runner.os }}-py313-${{ hashFiles('tests/_reference_cache.py', 'tests/_student_t_reference.py', 'tests/test_pair_copula_small_probabilities.py', 'tests/test_student_t_spearman_*.py', 'tests/test_copula_dependence_measures.py', 'src/pal/copulas/_measures.py', 'src/pal/copulas/_numerics.py', 'pyproject.toml') }}
+
+      - uses: actions/setup-python@v7
+        if: steps.references.outputs.cache-hit != 'true'
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Generate missing reference values on CPU
+        if: steps.references.outputs.cache-hit != 'true'
+        env:
+          PAL_USE_GPU: "0"
+          PAL_REFERENCE_CACHE: ${{ runner.temp }}/pal-reference-cache.json
+          PAL_REFERENCE_CACHE_MODE: write
+        run: |
+          pip install -e ".[test]"
+          pytest -q tests/test_pair_copula_small_probabilities.py \
+            tests/test_student_t_spearman_expansion.py tests/test_student_t_spearman_series.py \
+            tests/test_copula_dependence_measures.py
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pal-cpu-references
+          path: ${{ runner.temp }}/pal-reference-cache.json
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    needs: prepare-references
+    # The runner is allocated only if trusted CPU preparation succeeds.
     runs-on: proteus-gpu
     timeout-minutes: 60
     env:
@@ -29,6 +74,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ref: ${{ github.sha }}
 
       - name: Configure CuPy kernel cache
         run: echo "CUPY_CACHE_DIR=$RUNNER_TEMP/cupy-kernel-cache" >> "$GITHUB_ENV"
@@ -116,8 +162,16 @@ jobs:
           print(f"GPU smoke-test result: {float(result)}")
           PY
 
+      - name: Download independent CPU reference values
+        uses: actions/download-artifact@v8
+        with:
+          name: pal-cpu-references
+          path: ${{ runner.temp }}
+
       - name: Run tests with GPU acceleration
-        run: pytest -v --cov=pal --cov-report=term --codeblocks
+        env:
+          PAL_REFERENCE_CACHE: ${{ runner.temp }}/pal-reference-cache.json
+        run: pytest -v --codeblocks --durations=50
 
       - name: Check out PAL-based research examples
         uses: actions/checkout@v7

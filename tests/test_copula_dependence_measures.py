@@ -36,6 +36,7 @@ from pal.copulas import (
 from pal.copulas._measures import PairSpec, pair_measure
 from pal.copulas.extreme_value import _conditional_probability
 from tests._assertions import assert_allclose, host_values
+from tests._reference_cache import reference_value
 
 
 @pytest.fixture(autouse=True)
@@ -182,6 +183,34 @@ def test_plackett_spearman_rho_and_blomqvist_beta_closed_forms(delta):
     assert copula.spearman_rho() == pytest.approx(expected_rho, abs=1e-6)
     assert copula.blomqvist_beta() == pytest.approx((math.sqrt(delta) - 1) / (math.sqrt(delta) + 1))
     assert PlackettCopula(1 / delta).kendall_tau() == pytest.approx(-copula.kendall_tau())
+
+
+@pytest.mark.parametrize(
+    ("delta", "expected"),
+    [
+        (1.000001, 2.222221111e-7),
+        (1.01, 0.0022111817150071156),
+        (1.2, 0.040497947296550096),
+        (2.0, 0.15304849863518855),
+        (5.0, 0.3454998686389342),
+        (50.0, 0.7149860198134612),
+        (500.0, 0.8970564772953491),
+        (1000.0, 0.9257569247896564),
+    ],
+)
+def test_plackett_kendall_tau_matches_double_quadrature_reference(delta, expected):
+    """Compare the reduced integral against the original two-dimensional SciPy integral."""
+    assert PlackettCopula(delta).kendall_tau() == pytest.approx(expected, rel=1e-9, abs=2e-14)
+    assert PlackettCopula(1 / delta).kendall_tau() == pytest.approx(-expected, rel=1e-9, abs=2e-14)
+
+
+def test_plackett_kendall_tau_near_independence_and_perfect_dependence():
+    assert PlackettCopula(1.0).kendall_tau() == 0
+    for delta in (1 - 1e-12, 1 + 1e-12):
+        assert PlackettCopula(delta).kendall_tau() == pytest.approx(2 * math.log(delta) / 9, rel=1e-10, abs=0)
+    assert PlackettCopula(1e20).kendall_tau() == pytest.approx(0.9999999997532599, abs=2e-14)
+    assert PlackettCopula(1e-100).kendall_tau() == -1
+    assert PlackettCopula(1e100).kendall_tau() == 1
 
 
 def test_plackett_spearman_series_agrees_with_closed_form_at_the_switch():
@@ -595,12 +624,22 @@ def test_cdf_of_elliptical_copulas_matches_scipy():
 def test_cdf_of_elliptical_copulas_in_three_dimensions_matches_scipy():
     correlation = np.array([[1, 0.5, 0.3], [0.5, 1, 0.4], [0.3, 0.4, 1]])
     points = _POINTS[:8]
-    expected = scipy.stats.multivariate_normal.cdf(
-        scipy.stats.norm.ppf(points), mean=np.zeros(3), cov=correlation, abseps=1e-9, releps=1e-9
+    expected = reference_value(
+        "elliptical-3d-gaussian",
+        (points.tolist(), correlation.tolist()),
+        lambda: scipy.stats.multivariate_normal.cdf(
+            scipy.stats.norm.ppf(points), mean=np.zeros(3), cov=correlation, abseps=1e-9, releps=1e-9
+        ).tolist(),
     )
     assert_allclose(GaussianCopula(correlation).cdf(points), expected, atol=1e-5)
-    t_expected = scipy.stats.multivariate_t(shape=correlation, df=5.0).cdf(
-        scipy.stats.t.ppf(points, 5.0), maxpts=500_000
+    t_expected = reference_value(
+        "elliptical-3d-student",
+        (points.tolist(), correlation.tolist(), 5.0),
+        lambda: (
+            scipy.stats.multivariate_t(shape=correlation, df=5.0)
+            .cdf(scipy.stats.t.ppf(points, 5.0), maxpts=500_000, random_state=123)
+            .tolist()
+        ),
     )
     assert_allclose(StudentsTCopula(correlation, 5.0).cdf(points), t_expected, atol=2e-5)
 
