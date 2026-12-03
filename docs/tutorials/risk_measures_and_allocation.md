@@ -94,8 +94,6 @@ up to the total `.value`. This is the Euler property described above.
 ## Setup
 
 ```python
-import numpy as np
-
 from pal import config, set_random_seed
 from pal.contracts import XoLTower
 from pal.copulas import GalambosCopula
@@ -387,6 +385,7 @@ total loss and plot the weight each receives:
 <!--pytest.mark.skip-->
 
 ```python
+import numpy as np
 import plotly.graph_objects as go
 
 # Sort by total loss
