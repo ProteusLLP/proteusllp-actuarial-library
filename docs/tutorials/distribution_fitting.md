@@ -111,13 +111,15 @@ rather than simulating uncertain Gamma parameters.
 ```python
 import numpy as np
 
+from pal.maths import asnumpy
+
 cdf_grid = np.linspace(0, max(losses), 250)
 
 cdf_figure = loss_sample.cdf_plot("Claim sizes: empirical and fitted CDF")
 cdf_figure.update_traces(name="Empirical CDF", showlegend=True)
 cdf_figure.add_scatter(
     x=cdf_grid,
-    y=gamma_fit.distribution.cdf(cdf_grid),
+    y=asnumpy(gamma_fit.distribution.cdf(cdf_grid)),
     mode="lines",
     name="Fitted Gamma CDF",
 )
@@ -131,6 +133,8 @@ cdf_figure
 
 PAL's `cdf_plot()` returns a Plotly figure. Add the analytical fitted curve
 to the same figure to assess how closely the model matches the observations.
+`asnumpy()` converts the analytical curve to a host array for Plotly when PAL
+runs on a GPU; it also works on the CPU.
 Call `cdf_figure.show()` to display it in a Python session.
 
 We can now calculate a tail probability or a percentile using the fitted
