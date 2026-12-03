@@ -573,6 +573,8 @@ class Uniform(DistributionBase):
             two only where the original width exceeds float64 range.
         """
         wide = b / 2 - a / 2 > np.finfo(float).max / 2
+        if isinstance(a, (int, float, np.number)) and isinstance(b, (int, float, np.number)):
+            return (a / 2, b / 2, 2.0) if wide else (a, b, 1.0)
         return np.where(wide, a / 2, a), np.where(wide, b / 2, b), np.where(wide, 2.0, 1.0)
 
     @override
