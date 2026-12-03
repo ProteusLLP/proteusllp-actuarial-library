@@ -319,6 +319,11 @@ def _fit_discrete(
         rv = stats.poisson(mu)
         k = 1
         method = _FitMethod.ANALYTIC.value
+    elif family is _distributions.Geometric:
+        pars = {"p": 1.0 / (1.0 + mu)}
+        rv = stats.geom(pars["p"], loc=-1)
+        k = 1
+        method = _FitMethod.ANALYTIC.value
     elif family in (_distributions.Binomial, _distributions.Bernoulli):
         n = 1 if family is _distributions.Bernoulli else options.pop("n", None)
         if n is None or int(n) != n or n < 1:
