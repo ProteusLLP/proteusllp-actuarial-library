@@ -30,7 +30,8 @@ def test_vertical_exhaustion_is_an_annual_probability(limit, excess, n_sims, ind
     annual = np.zeros(n_sims)
     np.add.at(annual, indices, expected)
 
-    assert float(layer.summary["prob_vert_exhaust"]) == pytest.approx(probability)
+    assert isinstance(layer.summary["prob_vert_exhaust"], float)
+    assert layer.summary["prob_vert_exhaust"] == pytest.approx(probability)
     assert float(layer.summary["mean"]) == pytest.approx(annual.mean())
     assert float(layer.summary["std"]) == pytest.approx(annual.std())
     assert float(layer.summary["prob_attach"]) == pytest.approx(np.count_nonzero(annual) / n_sims)
