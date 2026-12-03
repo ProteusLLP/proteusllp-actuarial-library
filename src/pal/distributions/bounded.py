@@ -695,7 +695,10 @@ class Uniform(DistributionBase):
                 if b / 2 - a / 2 <= np.finfo(float).max / 2:
                     return a + (b - a) * u
             lower, upper, divisor = self._scaled_bounds(a, b)
-            return t.cast(ReturnType, (lower + (upper - lower) * u) * divisor)
+            width = upper - lower
+            result = np.where((divisor == 2) & (u > 0.5), upper - width * (1 - u), lower + width * u) * divisor
+            # Recombining opposite-signed endpoints can round just beyond b.
+            return t.cast(ReturnType, np.where(u == 0, a, np.where(u == 1, b, result)))
         source = u.values if isinstance(u, StochasticScalar) else u
         probability = np.asarray(asnumpy(source), dtype=float)
         if np.any(~np.isfinite(probability)) or np.any((probability < 0) | (probability > 1)):

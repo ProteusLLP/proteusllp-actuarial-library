@@ -15,6 +15,7 @@ _TINY = np.nextafter(0.0, 1.0)
 _INTERVALS = [
     (-1e308, 1e308),
     (-1.7e308, 1e308),
+    (-1.6777553819470441e308, 1.8690243725909752e307),
     (-np.finfo(float).max, np.finfo(float).max),
     (-1e154, 1e154),
     (1e308, np.nextafter(1e308, np.inf)),
@@ -43,13 +44,15 @@ def test_probability_transforms_against_decimal(a, b):
         actual_cdf = model.cdf(to_backend(points))
     assert isinstance(result, xp.ndarray)
     assert isinstance(actual_cdf, xp.ndarray)
+    assert asnumpy(result)[0] == a
+    assert asnumpy(result)[-1] == b
     # An ulp allowance also covers intervals in the subnormal range.
     ulp = np.abs(quantiles - np.nextafter(quantiles, 0.0))
     np.testing.assert_array_less(np.abs(asnumpy(result) - quantiles), np.maximum(4 * ulp, _TINY))
     np.testing.assert_allclose(asnumpy(actual_cdf), cdf, rtol=4e-15, atol=0)
 
 
-@pytest.mark.parametrize(("a", "b"), _INTERVALS[:3])
+@pytest.mark.parametrize(("a", "b"), _INTERVALS[:4])
 def test_wide_support_endpoints_outside_values_and_nan(a, b):
     points = to_backend([-np.inf, a, 0.0, b, np.inf, np.nan])
     with np.errstate(over="raise", invalid="raise"):
@@ -72,7 +75,7 @@ def test_fitted_likelihood_uses_finite_log_width(a, b):
     assert fit.parameters == {"a": a, "b": b}
 
 
-@pytest.mark.parametrize(("a", "b"), _INTERVALS[:4])
+@pytest.mark.parametrize(("a", "b"), _INTERVALS[:5])
 def test_moments_and_capped_expectations_against_decimal(a, b):
     model = Uniform(a, b)
     thresholds = np.array([a, a / 2, 0.0, b / 2, b])
