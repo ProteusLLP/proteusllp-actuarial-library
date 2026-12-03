@@ -7,6 +7,7 @@ rather than against the sampler's own output.
 from __future__ import annotations
 
 from decimal import Decimal, getcontext
+from math import comb
 
 import numpy as np
 import pytest
@@ -203,6 +204,36 @@ def test_galambos_small_theta_matches_the_closed_form(theta):
         p = cdf(*point)
         empirical = np.mean((samples[0] <= point[0]) & (samples[1] <= point[1]))
         assert empirical == pytest.approx(p, abs=4.5 * np.sqrt(p * (1 - p) / n))
+
+
+@pytest.mark.parametrize(
+    ("theta", "dimension"), [(0.05, 2), (0.15, 3), (0.25, 5), (0.25, 2), (0.251, 2)]
+)
+def test_galambos_weak_dependence_sampler_matches_diagonal_cdf(theta, dimension):
+    """Check the exact inclusion-exclusion CDF on either side of the sampler switch."""
+    n = 60_000
+    samples = _samples(copulas.GalambosCopula(theta, dimension), n)
+    assert np.all(np.isfinite(samples)) and np.all((samples > 0) & (samples < 1))
+    coefficient = sum(
+        (-1) ** (k + 1) * comb(dimension, k) * k ** (-1 / theta) for k in range(1, dimension + 1)
+    )
+    for level in (0.3, 0.5, 0.9):
+        marginal = np.mean(samples <= level, axis=1)
+        np.testing.assert_allclose(marginal, level, atol=5 * np.sqrt(level * (1 - level) / n), rtol=0)
+        expected = level**coefficient
+        empirical = np.mean(np.all(samples <= level, axis=0))
+        assert empirical == pytest.approx(expected, abs=5 * np.sqrt(expected * (1 - expected) / n))
+
+
+def test_galambos_extremal_functions_preserve_nonzero_tail_dependence():
+    """At theta=0.25 joint exceedances distinguish the sampler from independence."""
+    n = 400_000
+    theta, level = 0.25, 0.99
+    samples = _samples(copulas.GalambosCopula(theta, 2), n)
+    expected = 1 - 2 * level + level ** (2 - 2 ** (-1 / theta))
+    empirical = np.mean(np.all(samples > level, axis=0))
+    assert empirical == pytest.approx(expected, abs=5 * np.sqrt(expected * (1 - expected) / n))
+    assert empirical > (1 - level) ** 2
 
 
 def test_huslerreiss_does_not_modify_the_callers_matrix():
