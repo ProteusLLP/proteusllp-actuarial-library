@@ -73,13 +73,6 @@ print("Combined mean:", combined.mean())
 print("Combined std:", combined.std())
 ```
 
-```
-Motor mean:      1,358,389
-Property mean:   4,545,084
-Combined mean:   5,903,473
-Combined std:    4,399,880
-```
-
 The combined standard deviation reflects the fact that `motor` and
 `prop` are **independent** — their peaks and troughs don't coincide.
 
@@ -101,12 +94,6 @@ combined = motor + prop
 print("Combined mean:", combined.mean())
 print("Combined std:", combined.std())
 print("Combined 99.5th:", combined.percentile(99.5))
-```
-
-```
-Combined mean:        5,903,473    (unchanged)
-Combined std:         4,694,549    (higher — dependence adds volatility)
-Combined 99.5th:     29,435,135
 ```
 
 The **mean is unchanged** because copulas only reorder simulations —
@@ -140,12 +127,6 @@ Aggregate them to get total loss per simulation:
 agg = events.aggregate()
 print("Aggregate mean:", agg.mean())
 print("Aggregate 99.5th percentile:", agg.percentile(99.5))
-```
-
-```
-Events generated:   1,000,131
-Aggregate mean:     6,783,564
-Aggregate 99.5th:  15,098,023
 ```
 
 See the [Frequency-Severity Modelling](frequency_severity_modelling.md)
