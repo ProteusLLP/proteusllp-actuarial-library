@@ -206,17 +206,13 @@ def test_galambos_small_theta_matches_the_closed_form(theta):
         assert empirical == pytest.approx(p, abs=4.5 * np.sqrt(p * (1 - p) / n))
 
 
-@pytest.mark.parametrize(
-    ("theta", "dimension"), [(0.05, 2), (0.15, 3), (0.25, 5), (0.25, 2), (0.251, 2)]
-)
+@pytest.mark.parametrize(("theta", "dimension"), [(0.05, 2), (0.15, 3), (0.25, 5), (0.25, 2), (0.251, 2)])
 def test_galambos_weak_dependence_sampler_matches_diagonal_cdf(theta, dimension):
     """Check the exact inclusion-exclusion CDF on either side of the sampler switch."""
     n = 60_000
     samples = _samples(copulas.GalambosCopula(theta, dimension), n)
     assert np.all(np.isfinite(samples)) and np.all((samples > 0) & (samples < 1))
-    coefficient = sum(
-        (-1) ** (k + 1) * comb(dimension, k) * k ** (-1 / theta) for k in range(1, dimension + 1)
-    )
+    coefficient = sum((-1) ** (k + 1) * comb(dimension, k) * k ** (-1 / theta) for k in range(1, dimension + 1))
     for level in (0.3, 0.5, 0.9):
         marginal = np.mean(samples <= level, axis=1)
         np.testing.assert_allclose(marginal, level, atol=5 * np.sqrt(level * (1 - level) / n), rtol=0)

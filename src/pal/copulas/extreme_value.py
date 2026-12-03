@@ -334,9 +334,7 @@ def _galambos_extremal_functions(
         while active.size:
             count = int(active.size)
             log_amplitude = -np.log(times[active])
-            anchor = _draw_active_scenarios(
-                rng, "gamma", n_sims, active, shape=1 + power, scale=1.0, size=count
-            )
+            anchor = _draw_active_scenarios(rng, "gamma", n_sims, active, shape=1 + power, scale=1.0, size=count)
             exponentials = _draw_active_scenarios(
                 rng, "exponential", n_sims, active, scale=1.0, size=(dimension, count), scenario_axis=1
             )
