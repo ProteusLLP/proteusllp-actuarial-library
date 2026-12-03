@@ -6,8 +6,6 @@ Library through a short, end-to-end example.
 ## Setup
 
 ```python
-import numpy as np
-
 from pal import FrequencySeverityModel, config, set_random_seed
 from pal.copulas import GaussianCopula
 from pal.distributions import LogNormal, Poisson
@@ -35,10 +33,10 @@ You can inspect it immediately:
 <!--pytest-codeblocks:cont-->
 
 ```python
-loss.mean()       # => 1,358,389
-loss.std()        # =>   732,520
-np.median(loss.values)               # => 1,200,047
-loss.percentile(99.5)                # => 4,443,841
+print(f"Mean: {loss.mean():,.0f}")
+print(f"Standard deviation: {loss.std():,.0f}")
+print(f"Median: {loss.percentile(50):,.0f}")
+print(f"99.5th percentile: {loss.percentile(99.5):,.0f}")
 ```
 
 ## Arithmetic on Stochastic Variables
@@ -51,7 +49,7 @@ Standard arithmetic works element-wise across simulations:
 expenses = loss * 0.10         # 10% expense loading
 total = loss + expenses        # gross = loss + expenses
 
-total.mean()                   # => 1,494,228
+print(f"Gross expected loss: {total.mean():,.0f}")
 ```
 
 Because `expenses` and `total` are derived from `loss`, they

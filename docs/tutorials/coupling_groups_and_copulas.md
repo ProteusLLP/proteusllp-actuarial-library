@@ -204,6 +204,77 @@ For multivariate variables these methods plot every unordered pair. By default
 pairs are shown in subplots; pass `frames=True` to show one pair at a time with
 a Plotly slider.
 
+### Choosing Parameters from Rank Correlations
+
+Dependence is usually known as a rank correlation or a tail dependence
+coefficient rather than as a copula parameter. Each copula can report the
+Kendall's tau, Spearman's rho, Blomqvist's beta and tail dependence
+coefficients it implies, and the `from_...` constructors find the parameter
+that produces a given value:
+
+<!--pytest-codeblocks:cont-->
+
+```python
+from pal.copulas import ClaytonCopula, GumbelCopula
+
+clayton = ClaytonCopula.from_kendall_tau(0.4, dimension=2)
+clayton.theta                      # theta = 2 tau / (1 - tau)
+clayton.lower_tail_dependence()    # 2 ** (-1 / theta)
+
+gumbel = GumbelCopula.from_tail_dependence(0.5)
+gumbel.kendall_tau()
+```
+
+For the Gaussian and Student's t copulas the constructors take a matrix of rank
+correlations, which they convert entry by entry. Rank correlations estimated
+pair by pair do not always form a valid correlation matrix, so the usual repair
+options apply:
+
+<!--pytest-codeblocks:cont-->
+
+```python
+from pal.copulas import GaussianCopula
+
+tau = [[1.0, 0.4, 0.2], [0.4, 1.0, 0.3], [0.2, 0.3, 1.0]]
+copula = GaussianCopula.from_kendall_tau_matrix(tau)
+print(copula.spearman_rho_matrix())
+```
+
+A copula's `cdf` evaluates joint probabilities directly, for example
+`ClaytonCopula(2.0, 2).cdf([0.99, 0.99])` is the probability that two
+variables are both below their 99th percentiles. See the
+[copula reference](../source/api/copulas.rst) for the full list of measures.
+
+### Measuring Dependence in Simulations
+
+The `pal.dependence` module measures the dependence that simulated variables
+actually have. This is the check that a copula, once applied, has produced the
+intended structure, and it exposes tail behaviour that a correlation coefficient
+hides. The Gaussian copula applied above has no tail dependence, so the
+probability that `y` is extreme given that `x` is falls as the tail is made
+more extreme:
+
+<!--pytest-codeblocks:cont-->
+
+```python
+from pal.dependence import blomqvist_beta, jep, tail_dependence
+
+# Probability that both variables are in their largest 1%
+jep([x, y], tail_probability=0.01)
+
+# The same at several levels in one call, one value per level
+jep([x, y], tail_probability=[0.1, 0.05, 0.01])
+
+# Probability that y is in its largest 1%, 5% and 10% given that x is
+tail_dependence(x, y, tail_probability=[0.01, 0.05, 0.1])
+
+blomqvist_beta(x, y)
+```
+
+All three accept a whole `ProteusVariable` or list of variables, and the
+`jep_matrix`, `tail_dependence_matrix` and `blomqvist_beta_matrix` forms
+evaluate every pair at once.
+
 ## 3. Variable Reordering
 
 When you call `copula.apply([var_x, var_y])`, PAL generates copula samples,

@@ -14,6 +14,9 @@ def _weighted_remainder(coefficient: float, delta: float) -> float:
     Args:
         coefficient: Nonnegative coefficient multiplying the exponential remainder.
         delta: Displacement from the expansion point.
+
+    Returns:
+        The weighted exponential remainder, with infinity for overflow.
     """
     if coefficient == 0:
         return 0.0
@@ -59,6 +62,13 @@ class _LogDensity:
             near: Interval endpoint nearer the mode of the log-density.
             far: Interval endpoint farther from the mode of the log-density.
             direction: Direction of integration away from the mode, either -1 or +1.
+
+        Returns:
+            Logarithm of the interval mass relative to the modal density, or
+            negative infinity for zero or numerically negligible mass.
+
+        Raises:
+            ArithmeticError: If numerical quadrature fails its convergence check.
         """
         if near == far:
             return -math.inf
@@ -84,6 +94,9 @@ class _LogDensity:
 
             Args:
                 u: Probability for an inverse CDF or dimensionless integration coordinate.
+
+            Returns:
+                Log density relative to the interval's near endpoint.
             """
             delta = direction * width * u
             return -slope * width * u - _weighted_remainder(a, delta) - _weighted_remainder(b, -delta)
@@ -111,6 +124,14 @@ def _gig_log_probabilities(x: np.ndarray, p: float, b: float) -> tuple[np.ndarra
         x: Standardized positive loss thresholds.
         p: GIG index controlling the power of loss in the density.
         b: Positive standardized GIG shape.
+
+    Returns:
+        A pair of arrays containing log CDF and log survival probabilities,
+        respectively, in the input shape.
+
+    Raises:
+        ValueError: If positive finite losses are supplied with nonfinite shape
+            parameters or a nonpositive standardized shape b.
     """
     values = np.asarray(x, dtype=float)
     logcdf = np.full(values.shape, np.nan)
@@ -167,6 +188,10 @@ def _gig_log_moments(
         p: GIG index controlling the power of loss in the density.
         chi: Positive inverse-loss coefficient of the GIG density.
         psi: Positive loss coefficient of the GIG density.
+
+    Returns:
+        Four arrays of log lower probability, log upper probability, log lower
+        first partial moment and log upper first partial moment, respectively.
     """
     b = np.sqrt(chi) * np.sqrt(psi)
     scale = np.sqrt(chi) / np.sqrt(psi)

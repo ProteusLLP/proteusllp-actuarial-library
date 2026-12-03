@@ -72,14 +72,23 @@ class Normal(DistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Optional left-truncation level; None uses the complete lower support.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Finite observed values, including signed observations. For censored rows supply
+                the censoring limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical method (L-BFGS-B by default); unused for the analytical uncensored,
+                untruncated fit.
+            optimizer_options: Options for numerical optimisation; unused for the analytical fit.
+            initial_parameters: Optional natural starting values for numerical fitting; not supported for
+                the analytical uncensored, untruncated fit.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            threshold: Optional left-truncation level; None (default) means no truncation.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(
             cls,
@@ -98,6 +107,9 @@ class Normal(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Normal mean excess for each attachment.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -116,6 +128,9 @@ class Normal(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Normal cumulative probabilities at x.
         """
         self._validate_probability_inputs(x)
         mu, sigma = self._params.values()
@@ -128,6 +143,9 @@ class Normal(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Normal quantiles at u.
         """
         self._validate_probability_inputs(u)
         mu, sigma = self._params.values()
@@ -165,14 +183,22 @@ class Logistic(DistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Optional left-truncation level; None uses the complete lower support.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Finite observed values, including signed observations. For censored rows supply
+                the censoring limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            threshold: Optional left-truncation level; None (default) means no truncation.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(
             cls,
@@ -191,6 +217,9 @@ class Logistic(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Logistic mean excess for each attachment.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -209,6 +238,9 @@ class Logistic(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Logistic cumulative probabilities at x.
         """
         self._validate_probability_inputs(x)
         mu, sigma = self._params.values()
@@ -220,6 +252,9 @@ class Logistic(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Logistic quantiles at u.
         """
         self._validate_probability_inputs(u)
         mu, sigma = self._params.values()
@@ -259,14 +294,23 @@ class LogNormal(DistributionBase):
         """Fit this distribution by maximum likelihood, with truncation and censoring.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Left-truncation threshold for the conditional likelihood.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Observed positive losses; for right-censored rows supply the recorded censoring
+                limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
+                truncation.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_distribution(
             cls,
@@ -285,6 +329,9 @@ class LogNormal(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Log-normal mean excess for each attachment.
         """
         return mean_excess(self, threshold)
 
@@ -303,6 +350,9 @@ class LogNormal(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Log-normal cumulative probabilities at x.
         """
         self._validate_probability_inputs(x)
         mu, sigma = self._params.values()
@@ -315,6 +365,9 @@ class LogNormal(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Log-normal quantiles at u.
         """
         self._validate_probability_inputs(u)
         mu, sigma = self._params.values()
@@ -343,10 +396,8 @@ class StudentsT(DistributionBase):
     The Student's t distribution has heavier tails than the normal distribution,
     making it useful for modeling extreme events in financial and operational risk.
 
-    Parameters:
-        nu: Degrees of freedom :math:`\nu`.
-        mu: Location parameter :math:`\mu` (default 0).
-        sigma: Scale parameter :math:`\sigma` (default 1).
+    The degrees of freedom nu must be positive. Location mu defaults to zero
+    and scale sigma defaults to one.
     """
 
     @classmethod
@@ -365,14 +416,22 @@ class StudentsT(DistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            censored: Indicators of right-censoring at the recorded observation values.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            threshold: Optional left-truncation level; None uses the complete lower support.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
-            initial_parameters: Optional starting values in natural distribution parameters.
+            observations: Finite observed values, including signed observations. For censored rows supply
+                the censoring limit.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
+            optimizer_options: Additional options passed to the numerical optimiser.
+            initial_parameters: Optional natural parameter starting values. Omitted parameters use
+                automatic estimates; fixed parameters cannot be changed.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+            censored: Boolean right-censoring indicators aligned with observations. None treats every
+                observation as uncensored.
+            threshold: Optional left-truncation level; None (default) means no truncation.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(
             cls,
@@ -391,6 +450,9 @@ class StudentsT(DistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Student's t mean excess for each attachment.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -415,6 +477,9 @@ class StudentsT(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Student's t cumulative probabilities at x.
         """
         nu, mu, sigma = self._params.values()
         z = (x - mu) / sigma
@@ -432,6 +497,9 @@ class StudentsT(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Student's t quantiles at u.
         """
         nu, mu, sigma = self._params.values()
 
@@ -456,6 +524,9 @@ class StudentsT(DistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Stochastic scalar of Student's t draws.
         """
         nu, mu, sigma = self._param_values
         return StochasticScalar(_sample_students_t(rng, n_sims, nu, mu, sigma))

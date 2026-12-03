@@ -50,6 +50,9 @@ def _negative_binomial_cdf(x: t.Any, n: t.Any, p: t.Any) -> t.Any:
         x: Evaluation points on the active backend.
         n: Positive size parameter.
         p: Success probability.
+
+    Returns:
+        Negative binomial cumulative probabilities at the integer parts of x.
     """
     count = xp.floor(x)
     return xp.where(count >= 0, special.betainc(n, xp.maximum(count, 0) + 1, p), 0.0)
@@ -67,8 +70,14 @@ def _discrete_count_ppf(
 
     Args:
         function: Probability function to evaluate on the active backend.
-        *params: Distribution parameters supplied in the order required by the probability function.
         u: Cumulative probability in the interval from zero to one.
+        *params: Distribution parameters supplied in the order required by the probability function.
+
+    Returns:
+        Nonnegative count quantiles, coupled to stochastic inputs when applicable.
+
+    Raises:
+        ValueError: If the result has an incompatible simulation count.
     """
     arguments = (u, *params)
     stochastic_args = [arg for arg in arguments if isinstance(arg, StochasticScalar)]
@@ -88,6 +97,133 @@ def _discrete_count_ppf(
     return t.cast(ReturnType, scalar_or_array(result))
 
 
+def _geometric_cdf(x: t.Any, p: t.Any) -> t.Any:
+    """Evaluate the zero-based geometric CDF on the active backend.
+
+    Args:
+        x: Evaluation points.
+        p: Success probabilities.
+
+    Returns:
+        Cumulative probabilities at the integer parts of x.
+    """
+    # CuPy where requires array conditions even for scalar parameters.
+    x, p = xp.asarray(x, dtype=float), xp.asarray(p, dtype=float)
+    valid_p = (p > 0) & (p <= 1)
+    log_q = xp.log1p(-xp.where(valid_p & (p < 1), p, 0.5))
+    count = xp.maximum(xp.floor(x), 0)
+    result = xp.where(x < 0, 0.0, -xp.expm1((count + 1) * log_q))
+    result = xp.where((p == 1) & (x >= 0), 1.0, result)
+    return xp.where(valid_p, result, xp.nan)
+
+
+def _geometric_ppf(u: t.Any, p: t.Any) -> t.Any:
+    """Invert the zero-based geometric CDF on the active backend.
+
+    Args:
+        u: Cumulative probabilities.
+        p: Success probabilities.
+
+    Returns:
+        Nonnegative count quantiles, with infinity at one for nondegenerate laws.
+    """
+    u, p = xp.asarray(u, dtype=float), xp.asarray(p, dtype=float)
+    valid_p = (p > 0) & (p <= 1)
+    valid_u = (u >= 0) & (u <= 1)
+    safe_p = xp.where(valid_p & (p < 1), p, 0.5)
+    safe_u = xp.where((u > 0) & (u < 1), u, 0.5)
+    log_q = xp.log1p(-safe_p)
+    k = xp.maximum(xp.ceil(xp.log1p(-safe_u) / log_q) - 1, 0)
+    # Correct rounding at jumps using the same CDF arithmetic.
+    lower = -xp.expm1(k * log_q)
+    upper = -xp.expm1((k + 1) * log_q)
+    k = xp.where((k > 0) & (lower >= safe_u), k - 1, xp.where(upper < safe_u, k + 1, k))
+    k = xp.where(u == 1, xp.inf, k)
+    k = xp.where((u == 0) | (p == 1), 0.0, k)
+    return xp.where(valid_p & valid_u, k, xp.nan)
+
+
+class Geometric(DiscreteDistributionBase):
+    r"""Geometric distribution counting failures before the first success.
+
+    The probability mass function is
+
+    .. math::
+
+        P(X=k)=p(1-p)^k,\quad k=0,1,2,\ldots
+
+    for 0 < p <= 1. This is the negative binomial distribution with
+    size one; unlike the trials-until-success convention, its support starts
+    at zero. Sampling uses the inherited inverse-transform implementation
+    with a closed-form quantile on the active CPU or GPU backend.
+    """
+
+    def __init__(self, p: DistributionParameter) -> None:
+        """Initialize the geometric distribution.
+
+        Args:
+            p: Probability of success on each trial, strictly positive and at most one.
+        """
+        super().__init__(p=p)
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[Geometric]:
+        """Estimate the success probability by maximum likelihood.
+
+        Args:
+            observations: Observed nonnegative integer counts.
+            uncertainty_method: Optional asymptotic parameter uncertainty method.
+            weights: Nonnegative observation weights; None gives equal weights.
+
+        Returns:
+            FitResult containing the fitted distribution and likelihood diagnostics.
+        """
+        return fit_remaining(cls, observations, weights=weights, uncertainty_method=uncertainty_method)
+
+    @override
+    def cdf(self, x: DistributionParameter) -> ReturnType:
+        """Compute the cumulative distribution function.
+
+        Args:
+            x: Evaluation point or coupled stochastic evaluation points.
+
+        Returns:
+            Geometric cumulative probabilities at x.
+        """
+        (p,) = self._params.values()
+        return _special_call(_geometric_cdf, x, p)
+
+    @override
+    def invcdf(self, u: DistributionParameter) -> ReturnType:
+        """Return the smallest nonnegative count whose CDF reaches u.
+
+        Args:
+            u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Geometric count quantiles at u.
+        """
+        (p,) = self._params.values()
+        return _special_call(_geometric_ppf, u, p)
+
+    def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
+        """Return the conditional expected excess above an attachment.
+
+        Args:
+            threshold: Attachment or array of attachments.
+
+        Returns:
+            Conditional mean excess at each threshold.
+        """
+        return mean_excess_remaining(self, threshold)
+
+
 class Poisson(DiscreteDistributionBase):
     r"""Poisson Distribution.
 
@@ -104,9 +240,6 @@ class Poisson(DiscreteDistributionBase):
     .. math::
 
         F(k) = e^{-\lambda} \sum_{i=0}^{\lfloor k \rfloor} \frac{\lambda^i}{i!}
-
-    Parameters:
-        mean: Mean number of events :math:`\lambda`.
     """
 
     @classmethod
@@ -120,9 +253,14 @@ class Poisson(DiscreteDistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            observations: Observed values used to estimate the distribution parameters.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Observed nonnegative integer counts; zero counts are allowed.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(cls, observations, weights=weights, uncertainty_method=uncertainty_method)
 
@@ -131,6 +269,9 @@ class Poisson(DiscreteDistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Poisson conditional mean excess at each threshold.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -148,6 +289,9 @@ class Poisson(DiscreteDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Poisson cumulative probabilities at x.
         """
         # scipy.special functions support array inputs despite restrictive type stubs
         (mean,) = self._params.values()
@@ -159,6 +303,9 @@ class Poisson(DiscreteDistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Poisson count quantiles at u.
         """
         (mean,) = self._params.values()
         return _discrete_count_ppf(scipy_stats.poisson.ppf, u, mean)
@@ -170,6 +317,9 @@ class Poisson(DiscreteDistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Stochastic scalar containing Poisson draws.
         """
         (mean,) = self._param_values
         return StochasticScalar(_sample_rng(rng, "poisson", n_sims, mean))
@@ -201,9 +351,14 @@ class NegBinomial(DiscreteDistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            observations: Observed values used to estimate the distribution parameters.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Observed nonnegative integer counts; zero counts are allowed.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(cls, observations, weights=weights, uncertainty_method=uncertainty_method)
 
@@ -212,6 +367,9 @@ class NegBinomial(DiscreteDistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Negative binomial conditional mean excess at each threshold.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -234,6 +392,9 @@ class NegBinomial(DiscreteDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Negative binomial cumulative probabilities at x.
         """
         n, p = self._params.values()
         return _special_call(_negative_binomial_cdf, x, n, p)
@@ -244,6 +405,9 @@ class NegBinomial(DiscreteDistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Negative binomial count quantiles at u.
         """
         n, p = self._params.values()
         return _discrete_count_ppf(scipy_stats.nbinom.ppf, u, n, p)
@@ -255,6 +419,9 @@ class NegBinomial(DiscreteDistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Stochastic scalar containing negative binomial draws.
         """
         n, p = self._param_values
         return StochasticScalar(_sample_rng(rng, "negative_binomial", n_sims, n, p))
@@ -287,10 +454,15 @@ class Binomial(DiscreteDistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            n: Known number of trials per observed count.
-            observations: Observed values used to estimate the distribution parameters.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Observed nonnegative integer counts; zero counts are allowed.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            n: Required known positive integer number of trials per observed count.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(cls, observations, weights=weights, n=n, uncertainty_method=uncertainty_method)
 
@@ -299,6 +471,9 @@ class Binomial(DiscreteDistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Binomial conditional mean excess at each threshold.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -317,6 +492,9 @@ class Binomial(DiscreteDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Binomial cumulative probabilities at x.
         """
         n, p = self._params.values()
         return _special_call(special.bdtr, x, n, p)  # type: ignore[return-value]
@@ -327,6 +505,9 @@ class Binomial(DiscreteDistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Binomial count quantiles at u.
         """
         n, p = self._params.values()
         return _discrete_count_ppf(scipy_stats.binom.ppf, u, n, p)
@@ -338,6 +519,9 @@ class Binomial(DiscreteDistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Stochastic scalar containing binomial draws.
         """
         n, p = self._param_values
         return StochasticScalar(_sample_rng(rng, "binomial", n_sims, n, p))
@@ -357,11 +541,6 @@ class HyperGeometric(DiscreteDistributionBase):
     is the number of observed successes.
 
     Models the number of successes in draws without replacement from a finite population.
-
-    Parameters:
-        ngood: Number of good items :math:`K`.
-        nbad: Number of bad items :math:`N-K`.
-        n_draws: Number of items drawn :math:`n`.
     """
 
     @classmethod
@@ -377,11 +556,17 @@ class HyperGeometric(DiscreteDistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            n_draws: Number of draws from the finite population.
-            observations: Observed values used to estimate the distribution parameters.
-            population_size: Total number of items in the population.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Observed nonnegative integer counts; zero counts are allowed.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            population_size: Required known positive integer population size.
+            n_draws: Required known positive integer number of draws per observation, no larger than
+                population_size.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(
             cls,
@@ -397,6 +582,9 @@ class HyperGeometric(DiscreteDistributionBase):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Hypergeometric conditional mean excess at each threshold.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -422,6 +610,9 @@ class HyperGeometric(DiscreteDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Hypergeometric cumulative probabilities at x.
         """
         # Use scipy.stats because scipy.special does not expose hypergeom CDF directly
         from scipy.stats import hypergeom
@@ -446,6 +637,9 @@ class HyperGeometric(DiscreteDistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Hypergeometric count quantiles at u.
         """
         from scipy.stats import hypergeom
 
@@ -469,6 +663,9 @@ class HyperGeometric(DiscreteDistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Stochastic scalar containing hypergeometric draws.
         """
         ngood, nbad, n_draws = self._param_values
         return StochasticScalar(
@@ -504,12 +701,20 @@ class Bernoulli(Binomial):
         """Estimate distribution parameters from observed values.
 
         Args:
-            n: Number of trials; Bernoulli fitting requires one trial.
-            observations: Observed values used to estimate the distribution parameters.
-            optimizer: Numerical optimisation method; analytical estimators do not require an optimiser.
-            optimizer_options: Additional options passed to the selected optimiser.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Observed nonnegative integer counts; zero counts are allowed.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            optimizer: Accepted for API compatibility; ignored by the analytical estimator.
+            optimizer_options: Accepted for API compatibility; ignored by the analytical estimator.
+            n: Optional trial count; if supplied, must equal one.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
+
+        Raises:
+            ValueError: If n differs from one.
         """
         if n not in (None, 1):
             raise ValueError("Bernoulli has exactly one trial")
@@ -520,6 +725,9 @@ class Bernoulli(Binomial):
 
         Args:
             threshold: Attachment or array of attachments defining the conditional excess above the threshold.
+
+        Returns:
+            Bernoulli conditional mean excess at each threshold.
         """
         return mean_excess_remaining(self, threshold)
 
@@ -551,10 +759,15 @@ class Categorical(DistributionBase):
         """Estimate distribution parameters from observed values.
 
         Args:
-            observations: Observed values used to estimate the distribution parameters.
-            uncertainty_method: Optional method for estimating joint parameter uncertainty.
-            values: Values of the categories in their specified order.
-            weights: Nonnegative observation weights; omitted weights give equal weight to each observation.
+            observations: Observed category labels used to estimate category probabilities.
+            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
+                ASYMPTOTIC estimates joint covariance where supported.
+            values: Optional ordered category labels; None infers labels from the observed sample.
+            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
+                zero-weight rows are excluded.
+
+        Returns:
+            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
         """
         return fit_remaining(cls, observations, weights=weights, values=values, uncertainty_method=uncertainty_method)
 
@@ -566,8 +779,13 @@ class Categorical(DistributionBase):
         """Initialize a distribution of category labels and their probabilities.
 
         Args:
-            probabilities: Probability mass assigned to each category, in category order.
             values: Values of the categories in their specified order.
+            probabilities: Probability mass assigned to each category, in category order.
+
+        Raises:
+            TypeError: If category labels are not strings or dates.
+            ValueError: If categories are empty, duplicated or contain NaT, or
+                probabilities are invalid.
         """
         super().__init__()
         if len(values) == 0:
@@ -598,6 +816,12 @@ class Categorical(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Category labels at the supplied probabilities, preserving stochastic coupling.
+
+        Raises:
+            ValueError: If probabilities lie outside the unit interval.
         """
         source = u.values if isinstance(u, StochasticScalar) else u
         p = np.asarray(asnumpy(source), dtype=float)
@@ -617,6 +841,12 @@ class Categorical(DistributionBase):
 
         Args:
             x: Category label at which to evaluate the cumulative probability.
+
+        Returns:
+            Cumulative probabilities in the specified category order.
+
+        Raises:
+            ValueError: If an input label is not a known category.
         """
         source = x.values if isinstance(x, StochasticScalar) else x
         labels = np.asarray(asnumpy(source))

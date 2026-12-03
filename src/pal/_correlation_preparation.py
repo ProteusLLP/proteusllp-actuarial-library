@@ -32,10 +32,18 @@ def prepare_correlation_matrix(
 
     Args:
         matrix: Matrix to validate, complete or use in the correlation calculation.
-        name: Name identifying the input or output quantity.
-        pattern: Optional pattern of fixed, missing or weighted matrix entries.
         repair: Correlation repair mode to use for invalid input.
         weights: Weights applied to the correlation repair objective.
+        pattern: Optional pattern of fixed, missing or weighted matrix entries.
+        name: Name identifying the input or output quantity.
+
+    Returns:
+        A tuple containing the prepared matrix on the active backend and a flag
+        indicating whether the original matrix required repair.
+
+    Raises:
+        ValueError: If the repair mode is unknown, the matrix is empty, nonsquare
+            or nonfinite, or repair is disabled for an invalid or constrained matrix.
     """
     if repair not in ("higham", "none"):
         raise ValueError("repair must be 'higham' or 'none'.")

@@ -58,6 +58,7 @@ test = [
     "pytest-cov>=4.0",
     "pytest-xdist>=3.0",
     "pytest-codeblocks>=0.17.0",
+    "setuptools-scm>=8.0",
 ]
 dev = [
     "pandas-stubs>=2.0.0.0",
@@ -65,6 +66,7 @@ dev = [
     "jupyter>=1.0",
     "jupyterlab>=4.0",
     "ruff>=0.8.0",
+    "pydoclint==0.12.0",
     "bandit>=1.7.0",
     "vulture>=2.11",
     "pyright>=1.1.350",
@@ -114,6 +116,23 @@ convention = "google"
 "examples/*" = ["D"]       # Skip docstrings in examples
 "src/pal/examples/*" = ["D", "S101"]  # Runnable examples use assertions for quick validation
 "src/pal/__init__.py" = ["F403"] # Allow star imports in package init
+
+
+# Keep signature annotations as the single source of type information.
+# The PAL AST checker separately covers class and instance attributes.
+[tool.pydoclint]
+style = "google"
+check-class-attributes = false
+check-arg-order = true
+skip-checking-short-docstrings = false
+skip-checking-private-functions = false
+arg-type-hints-in-signature = true
+arg-type-hints-in-docstring = false
+check-return-types = false
+check-yield-types = false
+allow-init-docstring = true
+ignore-underscore-only-args = false
+exclude = '\.git|\.tox|src/pal/examples/|src/pal/_version\.py'
 
 
 [tool.bandit]

@@ -24,6 +24,9 @@ def _laguerre_rule(order: int) -> tuple[np.ndarray, np.ndarray]:
 
     Args:
         order: Number of nodes in the quadrature rule.
+
+    Returns:
+        Gauss-Laguerre quadrature nodes and weights.
     """
     return special.roots_laguerre(order)
 
@@ -36,6 +39,9 @@ def _inverse_generalized_gamma_excess(x: np.ndarray, a: float, b: float, power: 
         a: Shape of the underlying gamma variable.
         b: Positive scale of the inverse loss transformation.
         power: Power of the inverse transformation.
+
+    Returns:
+        Mean excess at the supplied loss coordinates relative to location.
     """
     k = 1 / power
     z = np.power(b / x, power)
@@ -62,8 +68,27 @@ def _inverse_gamma_excess(ds: np.ndarray, alpha: float, theta: float, loc: float
         alpha: First shape parameter of the gamma or beta family.
         theta: Positive gamma scale parameter.
         loc: Location shift applied to the unshifted distribution.
+
+    Returns:
+        Inverse Gamma mean excess at each attachment.
     """
     return _inverse_generalized_gamma_excess(ds - loc, alpha, theta, 1.0)
+
+
+def _inverse_transformed_gamma_excess(ds: np.ndarray, alpha: float, theta: float, tau: float, loc: float) -> np.ndarray:
+    """Use the shared inverse-generalized-Gamma conditional moment ratio.
+
+    Args:
+        ds: Attachment levels.
+        alpha: Underlying Gamma shape.
+        theta: Positive scale.
+        tau: Positive inverse transformation power.
+        loc: Location shift.
+
+    Returns:
+        Inverse transformed Gamma mean excess at each attachment.
+    """
+    return _inverse_generalized_gamma_excess(ds - loc, alpha, theta, tau)
 
 
 def _inverse_weibull_excess(ds: np.ndarray, shape: float, scale: float, loc: float) -> np.ndarray:
@@ -74,6 +99,9 @@ def _inverse_weibull_excess(ds: np.ndarray, shape: float, scale: float, loc: flo
         shape: Shape parameter of the distribution, under PAL's parameterisation.
         scale: Positive distribution scale, in loss units.
         loc: Location shift applied to the unshifted distribution.
+
+    Returns:
+        Inverse Weibull mean excess at each attachment.
     """
     return _inverse_generalized_gamma_excess(ds - loc, 1.0, scale, shape)
 
@@ -93,6 +121,9 @@ def _inverse_gaussian_fraction(
         a: First standardized normal-tail coordinate.
         b: Second standardized normal-tail coordinate.
         gap: Difference between the two normal-tail coordinates, computed before rounding.
+
+    Returns:
+        Inverse Gaussian mean excess from the Mills-ratio expression.
     """
     ca = np.empty_like(a)
     cb = np.empty_like(b)
@@ -121,6 +152,9 @@ def _normal_tail_difference(
         gap: Difference between the two normal-tail coordinates, computed before rounding.
         log_a: Logarithm of the first normal tail probability.
         log_b: Logarithm of the exponentially tilted second normal tail probability.
+
+    Returns:
+        Array of differences of the tilted normal tail probabilities.
     """
     out = log_a + np.log(-np.expm1(np.minimum(log_b - log_a, 0)))
     # The ordinary expression is adequate unless the logarithms are close
@@ -154,6 +188,9 @@ def _inverse_gaussian_excess(ds: np.ndarray, mu: float, lambda_: float) -> np.nd
         ds: Attachment levels, in the original loss units.
         mu: Distribution location or mean parameter, under PAL's parameterisation.
         lambda_: Positive inverse-Gaussian shape parameter.
+
+    Returns:
+        Inverse Gaussian mean excess at each attachment.
     """
     lam = lambda_
     out = np.full(ds.shape, np.nan, dtype=float)
@@ -184,6 +221,9 @@ def _gig_excess(ds: np.ndarray, p: float, chi: float, psi: float, loc: float) ->
         chi: Positive inverse-loss coefficient.
         psi: Positive loss coefficient.
         loc: Location shift applied to the unshifted distribution.
+
+    Returns:
+        GIG mean excess at each attachment, using scaled evaluation in deep tails.
     """
     x = ds - loc
     if p == -0.5:

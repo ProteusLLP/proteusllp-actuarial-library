@@ -28,6 +28,10 @@ def _validate_vine_trees(trees: tuple[tuple[VineEdge, ...], ...], dimension: int
     Args:
         trees: Edges in increasing tree order, possibly truncated.
         dimension: Number of margins.
+
+    Raises:
+        TypeError: If an edge does not contain a PairCopula.
+        ValueError: If the trees violate edge, connectivity or proximity constraints.
     """
     # Each node in tree k is an edge in tree k-1, represented by its complete
     # variable set and the two original endpoint sets.
@@ -77,6 +81,9 @@ def _vine_elimination_order(
 
     Returns:
         Margins in sampling order with the incident edges in increasing tree order.
+
+    Raises:
+        ValueError: If no valid leaf elimination order can be found.
     """
     remaining = set(range(dimension))
     active = [list(tree) for tree in trees]
@@ -144,6 +151,9 @@ def _compile_vine(
         Args:
             key: Target variable and conditioning set.
             steps: Operations for the current sampling stage.
+
+        Raises:
+            ValueError: If the vine lacks the requested conditional distribution.
         """
         if key in available:
             return
@@ -292,10 +302,9 @@ class VineCopula(Copula):
         Returns:
             Regular vine with the given edges.
 
-        Raises:
-            ValueError: If the trees are not connected and acyclic, violate the
-                proximity condition or do not define a valid simulation order.
-            TypeError: If an edge does not contain a PairCopula.
+        Notes:
+            The underlying constructor raises ValueError for invalid vine trees
+            or TypeError for an edge that does not contain a PairCopula.
         """
         return cls(trees, structure="r")
 
@@ -307,6 +316,9 @@ class VineCopula(Copula):
         Args:
             n_sims: Number of simulations; defaults to config.n_sims.
             rng: Random generator; defaults to config.rng.
+
+        Returns:
+            Coupled uniform stochastic scalars in vine variable order.
         """
         return self._generate_base(n_sims, rng)
 
@@ -316,6 +328,12 @@ class VineCopula(Copula):
         Args:
             n_sims: Number of simulations.
             rng: Random generator supplying scenario-aligned coordinates.
+
+        Returns:
+            Array of uniform samples in margin-by-simulation order.
+
+        Raises:
+            ValueError: If n_sims is not positive.
         """
         if n_sims <= 0:
             raise ValueError("Number of simulations must be positive")
@@ -358,6 +376,9 @@ class VineCopula(Copula):
         Args:
             variables: Marginal variables to reorder in place. Their number must
                 equal the fixed vine dimension and their simulation counts must match.
+
+        Raises:
+            ValueError: If the number of variables differs from the vine dimension.
         """
         if len(variables) != self.dimension:
             raise ValueError("Number of variables and copula samples do not match.")

@@ -22,6 +22,9 @@ def _is_numpy_rng(rng: RandomGenerator) -> bool:
 
     Args:
         rng: Random number generator supplying the simulation draws.
+
+    Returns:
+        True if the generator belongs to NumPy, otherwise False.
     """
     return type(rng).__module__.startswith("numpy")
 
@@ -30,8 +33,11 @@ def _rng_value(value: t.Any, rng: RandomGenerator) -> t.Any:
     """Place a value on the array backend used by the supplied generator.
 
     Args:
-        rng: Random number generator supplying the simulation draws.
         value: Value to inspect or evaluate.
+        rng: Random number generator supplying the simulation draws.
+
+    Returns:
+        The value converted to the generator's backend when necessary.
     """
     if _is_numpy_rng(rng):
         return asnumpy(value) if isinstance(value, xp.ndarray) else value
@@ -43,6 +49,10 @@ def _sequence_values(parameter: MultivariateParameter) -> tuple[list[Distributio
 
     Args:
         parameter: Parameter value to validate or convert.
+
+    Returns:
+        Component values and their names if the input is a named variable, otherwise None for
+        names.
     """
     if isinstance(parameter, ProteusVariable):
         return list(parameter.values.values()), list(parameter.values)
@@ -59,9 +69,15 @@ def _validate_parameter_vector(
     """Validate and unpack a vector of scalar or stochastic parameters.
 
     Args:
-        minimum_length: Minimum permitted number of components.
-        name: Name identifying the parameter or dimension.
         parameter: Parameter value to validate or convert.
+        name: Name identifying the parameter or dimension.
+        minimum_length: Minimum permitted number of components.
+
+    Returns:
+        Validated component values and optional component names.
+
+    Raises:
+        ValueError: If the vector is too short or has nonfinite values.
     """
     values, names = _sequence_values(parameter)
     if len(values) < minimum_length:
@@ -83,9 +99,15 @@ def _validate_positive_parameter_vector(
     """Validate and unpack a strictly positive parameter vector.
 
     Args:
-        minimum_length: Minimum permitted number of components.
-        name: Name identifying the parameter or dimension.
         parameter: Parameter value to validate or convert.
+        name: Name identifying the parameter or dimension.
+        minimum_length: Minimum permitted number of components.
+
+    Returns:
+        Validated positive component values and optional component names.
+
+    Raises:
+        ValueError: If any component is nonpositive.
     """
     values, names = _validate_parameter_vector(parameter, name, minimum_length=minimum_length)
     for value in values:
@@ -101,6 +123,12 @@ def _parameter_n_sims(parameters: t.Iterable[DistributionParameter]) -> int | No
 
     Args:
         parameters: Distribution parameters resolved to the simulation axis.
+
+    Returns:
+        Common stochastic simulation count, or None if all parameters are fixed.
+
+    Raises:
+        ValueError: If stochastic parameters have inconsistent simulation counts.
     """
     result: int | None = None
     for parameter in parameters:
@@ -121,9 +149,15 @@ def _parameter_matrix(
     """Broadcast vector parameters across simulations on the generator backend.
 
     Args:
-        n_sims: Number of simulations to generate.
         parameters: Distribution parameters resolved to the simulation axis.
+        n_sims: Number of simulations to generate.
         rng: Random number generator supplying the simulation draws.
+
+    Returns:
+        Backend matrix with one parameter per row and one simulation per column.
+
+    Raises:
+        ValueError: If stochastic parameters have incompatible simulation counts.
     """
     rows: list[t.Any] = []
     for parameter in parameters:
@@ -145,8 +179,14 @@ def _active_parameter_matrix(parameters: t.Sequence[DistributionParameter], n_si
     """Broadcast vector parameters across simulations on PAL's active backend.
 
     Args:
-        n_sims: Number of simulations to generate.
         parameters: Distribution parameters resolved to the simulation axis.
+        n_sims: Number of simulations to generate.
+
+    Returns:
+        Active-backend matrix of parameters broadcast across simulations.
+
+    Raises:
+        ValueError: If stochastic parameter and observation simulation counts differ.
     """
     rows: list[t.Any] = []
     for parameter in parameters:
@@ -163,9 +203,16 @@ def _validate_matrix(matrix: npt.ArrayLike, dimension: int, name: str) -> t.Any:
     """Return the Cholesky factor of a symmetric positive-definite matrix.
 
     Args:
-        dimension: Number of components or matrix dimension.
         matrix: Matrix to validate or transform.
+        dimension: Number of components or matrix dimension.
         name: Name identifying the parameter or dimension.
+
+    Returns:
+        Lower-triangular Cholesky factor on the active backend.
+
+    Raises:
+        ValueError: If the matrix has the wrong dimensions, nonfinite entries, is asymmetric or
+            is not positive definite.
     """
     values = xp.asarray(matrix, dtype=float)
     if values.ndim != 2 or values.shape != (dimension, dimension):
@@ -194,12 +241,20 @@ def _prepare_elliptical_scale(
     """Repair correlations while retaining each component's scale.
 
     Args:
-        dimension: Number of components or matrix dimension.
         matrix: Matrix to validate or transform.
+        dimension: Number of components or matrix dimension.
         name: Name identifying the parameter or dimension.
-        pattern: Optional correlation constraints or missing-entry pattern for matrix repair.
         repair: Whether to repair a correlation matrix that is not positive semidefinite.
         weights: Optional weights for the correlation matrix repair.
+        pattern: Optional correlation constraints or missing-entry pattern for matrix repair.
+
+    Returns:
+        Cholesky factor, adjusted correlation matrix, adjusted scale matrix and a flag
+        indicating whether repair was required.
+
+    Raises:
+        ValueError: If the scale matrix has the wrong dimensions, nonfinite entries or a
+            nonpositive diagonal.
     """
     values = xp.asarray(matrix, dtype=xp.float64)
     if values.ndim != 2 or values.shape != (dimension, dimension):
@@ -228,8 +283,15 @@ def _observation_matrix(x: MultivariateInput, dimension: int) -> tuple[t.Any, li
     """Return observations with components in rows and simulations in columns.
 
     Args:
-        dimension: Number of components or matrix dimension.
         x: Vector or matrix of evaluation points, according to the distribution.
+        dimension: Number of components or matrix dimension.
+
+    Returns:
+        Observation matrix with components in rows and simulations in columns, and the
+        stochastic inputs used for coupling.
+
+    Raises:
+        ValueError: If the observation dimensions do not match the distribution.
     """
     stochastic_inputs: list[StochasticScalar] = []
     if isinstance(x, ProteusVariable):
@@ -258,8 +320,12 @@ def _density_result(values: t.Any, stochastic_inputs: t.Iterable[DistributionPar
     """Wrap simulation-varying density values and preserve their coupling.
 
     Args:
-        stochastic_inputs: Stochastic parameter inputs whose simulation alignment must be preserved.
         values: Resolved component values used in the joint calculation.
+        stochastic_inputs: Stochastic parameter inputs whose simulation alignment must be preserved.
+
+    Returns:
+        A scalar for a single fixed evaluation, otherwise a stochastic scalar coupled to the
+        stochastic inputs.
     """
     inputs = [value for value in stochastic_inputs if isinstance(value, StochasticScalar)]
     result = xp.asarray(values)
@@ -276,6 +342,9 @@ def _validate_degrees_of_freedom(df: DistributionParameter, dimension: int) -> N
     Args:
         df: Degrees of freedom of the matrix distribution.
         dimension: Number of components or matrix dimension.
+
+    Raises:
+        ValueError: If degrees of freedom are nonfinite or do not exceed dimension minus one.
     """
     raw = df.values if isinstance(df, StochasticScalar) else df
     values = xp.asarray(to_backend(raw), dtype=float)
@@ -290,8 +359,16 @@ def _matrix_observations(
     """Return matrix observations with simulations in the leading dimension.
 
     Args:
-        dimension: Number of components or matrix dimension.
         x: Vector or matrix of evaluation points, according to the distribution.
+        dimension: Number of components or matrix dimension.
+
+    Returns:
+        Observation array with shape (n_sims, dimension, dimension) and the stochastic inputs
+        used for coupling.
+
+    Raises:
+        ValueError: If the observation matrices have incompatible row, column or array
+            dimensions.
     """
     stochastic_inputs: list[StochasticScalar] = []
     if isinstance(x, ProteusVariable):
@@ -332,6 +409,9 @@ def _positive_definite_support(observations: t.Any) -> tuple[t.Any, t.Any]:
 
     Args:
         observations: Observed component vectors in the model's component order.
+
+    Returns:
+        Boolean support flags and safe matrices suitable for numerical factorization.
     """
     finite = xp.all(xp.isfinite(observations), axis=(1, 2))
     identity = xp.eye(observations.shape[1], dtype=float)

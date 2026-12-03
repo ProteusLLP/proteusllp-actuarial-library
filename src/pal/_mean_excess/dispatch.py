@@ -21,9 +21,15 @@ from .beta_family import (
     _paralogistic_excess,
 )
 from .elementary import _exponential_excess, _gev_excess, _gpd_excess, _pareto_excess, _weibull_excess
-from .gamma import _gamma_excess, _loggamma_excess
+from .gamma import _gamma_excess, _loggamma_excess, _transformed_gamma_excess
 from .integration import _integrate_unresolved
-from .inverse_gamma_family import _gig_excess, _inverse_gamma_excess, _inverse_gaussian_excess, _inverse_weibull_excess
+from .inverse_gamma_family import (
+    _gig_excess,
+    _inverse_gamma_excess,
+    _inverse_gaussian_excess,
+    _inverse_transformed_gamma_excess,
+    _inverse_weibull_excess,
+)
 from .lognormal import _lognormal_excess
 
 
@@ -34,12 +40,17 @@ def _closed_form(family: type[DistributionBase], pars: dict[str, float], ds: np.
         family: PAL distribution class selecting the mathematical parameterisation.
         pars: Distribution parameter values in the family's natural coordinates.
         ds: Attachment levels, in the original loss units.
+
+    Returns:
+        Array of positive finite analytical mean excess values, with NaN for
+        unsupported or unresolved entries.
     """
     formulas: dict[type[DistributionBase], t.Callable[..., np.ndarray]] = {
         dist.Pareto: _pareto_excess,
         dist.GPD: _gpd_excess,
         dist.Exponential: _exponential_excess,
         dist.Gamma: _gamma_excess,
+        dist.TransformedGamma: _transformed_gamma_excess,
         dist.LogNormal: _lognormal_excess,
         dist.Weibull: _weibull_excess,
         dist.Burr: _burr_excess,
@@ -49,6 +60,7 @@ def _closed_form(family: type[DistributionBase], pars: dict[str, float], ds: np.
         dist.InverseBurr: _inverse_burr_excess,
         dist.InverseParalogistic: _inverse_paralogistic_excess,
         dist.InverseGamma: _inverse_gamma_excess,
+        dist.InverseTransformedGamma: _inverse_transformed_gamma_excess,
         dist.InverseWeibull: _inverse_weibull_excess,
         dist.InverseGaussian: _inverse_gaussian_excess,
         dist.GEV: _gev_excess,
@@ -73,6 +85,10 @@ def severity_mean_excess(distribution: DistributionBase, threshold: float | np.n
     Returns:
         Mean residual loss for each threshold. Infinite means produce infinity,
         and thresholds beyond a finite upper endpoint return NaN.
+
+    Raises:
+        ValueError: If the distribution family is unsupported or its parameters
+            are stochastic.
 
     Notes:
         Vectorised analytical expressions are used where available. Other
@@ -102,6 +118,7 @@ def severity_mean_excess(distribution: DistributionBase, threshold: float | np.n
         or (family is dist.Paralogistic and pars["shape"] <= 1.0)
         or (family is dist.InverseBurr and pars["power"] <= 1.0)
         or (family is dist.InverseGamma and pars["alpha"] <= 1.0)
+        or (family is dist.InverseTransformedGamma and pars["alpha"] * pars["tau"] <= 1.0)
         or (family is dist.InverseWeibull and pars["shape"] <= 1.0)
         or family is dist.InverseExponential
         or (family is dist.InverseParalogistic and pars["shape"] <= 1.0)

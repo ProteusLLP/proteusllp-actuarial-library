@@ -50,10 +50,8 @@ class Empirical(DiscreteDistributionBase):
     empirical support rather than as scenario-varying distribution parameters,
     so resampled values are independent of the source coupling group.
 
-    Parameters:
-        samples: One-dimensional finite numeric observations.
-        weights: Optional non-negative observation weights. Must have the same
-            length as ``samples`` and contain at least one positive value.
+    Samples must be one-dimensional finite numeric observations. Weights must
+    match their length, be nonnegative and include at least one positive value.
     """
 
     def __init__(self, samples: t.Any, weights: t.Any | None = None) -> None:
@@ -62,6 +60,12 @@ class Empirical(DiscreteDistributionBase):
         Args:
             samples: One-dimensional finite numeric observations.
             weights: Optional non-negative observation weights.
+
+        Raises:
+            TypeError: If samples or weights cannot be interpreted as numeric arrays,
+                or samples are not real numeric values.
+            ValueError: If samples or weights have invalid dimensions, lengths or
+                values, or contain no positive-weight observation.
         """
         sample_values = samples.values if isinstance(samples, StochasticScalar) else samples
         try:
@@ -113,8 +117,11 @@ class Empirical(DiscreteDistributionBase):
         """Preserve coupling from a stochastic CDF or inverse-CDF argument.
 
         Args:
-            argument: Evaluation input used to preserve stochastic simulation alignment.
             result: Calculated result to wrap with its stochastic metadata.
+            argument: Evaluation input used to preserve stochastic simulation alignment.
+
+        Returns:
+            Scalar or array result, or a stochastic scalar coupled to argument.
         """
         if not isinstance(argument, StochasticScalar):
             return scalar_or_array(result)
@@ -129,6 +136,9 @@ class Empirical(DiscreteDistributionBase):
 
         Args:
             x: Evaluation point for the empirical CDF.
+
+        Returns:
+            Weighted cumulative probabilities at x.
         """
         values = xp.asarray(x.values if isinstance(x, StochasticScalar) else x)
         indices = xp.searchsorted(self._samples, values, side="right")
@@ -143,6 +153,9 @@ class Empirical(DiscreteDistributionBase):
 
         Args:
             u: Cumulative probability at which to evaluate the quantile.
+
+        Returns:
+            Empirical quantiles at u.
         """
         probabilities = xp.asarray(u.values if isinstance(u, StochasticScalar) else u)
         invalid = (probabilities < 0) | (probabilities > 1) | xp.isnan(probabilities)
@@ -159,6 +172,12 @@ class Empirical(DiscreteDistributionBase):
         Args:
             n_sims: Number of simulations represented by the data or requested draws.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Stochastic scalar of observations sampled with replacement.
+
+        Raises:
+            ValueError: If n_sims is less than one.
         """
         if n_sims < 1:
             raise ValueError(f"n_sims must be >= 1, got {n_sims}")

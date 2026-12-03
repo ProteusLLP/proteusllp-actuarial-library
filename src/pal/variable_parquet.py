@@ -29,8 +29,11 @@ def _arrow_values(values: np.ndarray, pa: t.Any) -> t.Any:
     """Create an Arrow array directly from numeric storage where possible.
 
     Args:
-        pa: PyArrow module used to construct or read Arrow columns.
         values: Values to encode or decode in their stored order.
+        pa: PyArrow module used to construct or read Arrow columns.
+
+    Returns:
+        Arrow array representing the values.
     """
     if values.dtype.kind == "M":
         values = values.view(np.int64)
@@ -43,8 +46,11 @@ def _list_column(values: np.ndarray, pa: t.Any) -> t.Any:
     """Store one typed vector as a LargeList rather than repeated rows.
 
     Args:
-        pa: PyArrow module used to construct or read Arrow columns.
         values: Values to encode or decode in their stored order.
+        pa: PyArrow module used to construct or read Arrow columns.
+
+    Returns:
+        Single-row Arrow LargeList array containing the typed vector.
     """
     offsets = pa.array([0, len(values)], type=pa.int64())
     return pa.LargeListArray.from_arrays(offsets, _arrow_values(values, pa))
@@ -58,8 +64,11 @@ def write_parquet(variable: ProteusVariable[t.Any], path: str | os.PathLike[str]
     Install the optional parquet extra to supply PyArrow.
 
     Args:
-        path: Ordered dimension keys identifying the variable leaf.
         variable: PAL variable to convert or serialize.
+        path: Destination path or writable binary stream.
+
+    Raises:
+        ImportError: If PyArrow is unavailable.
     """
     try:
         import pyarrow as pa  # pyright: ignore[reportMissingImports]  # Optional parquet extra
@@ -76,8 +85,13 @@ def write_parquet(variable: ProteusVariable[t.Any], path: str | os.PathLike[str]
         """Traverse the variable hierarchy and serialize its leaves.
 
         Args:
-            parts: Dimension path components identifying the nested variable.
             value: Value to encode, decode or evaluate.
+            parts: Dimension path components identifying the nested variable.
+
+        Raises:
+            TypeError: If frequency-severity simulation indices are not integers.
+            ValueError: If a dimension is empty or simulation counts or indices are
+                invalid.
         """
         if isinstance(value, ProteusVariable):
             if not value.values:
@@ -138,10 +152,17 @@ def _read_column(table: t.Any, name: str, dtype: str, pa: t.Any) -> np.ndarray:
     """Read and decode the stored Arrow column.
 
     Args:
-        dtype: Data type of the stored values.
-        name: Name of the Arrow column.
-        pa: PyArrow module used to construct or read Arrow columns.
         table: Arrow table containing serialized variable data.
+        name: Name of the Arrow column.
+        dtype: Data type of the stored values.
+        pa: PyArrow module used to construct or read Arrow columns.
+
+    Returns:
+        NumPy array with the decoded dtype and values.
+
+    Raises:
+        ValueError: If the column is missing or invalid, or its dtype or values cannot be
+            decoded.
     """
     if name not in table.column_names:
         raise ValueError(f"Missing PAL column {name!r}")
@@ -166,6 +187,13 @@ def _rebuild(leaves: list[tuple[tuple[tuple[str, str], ...], t.Any]], level: int
     Args:
         leaves: Serialized leaf variables and their dimension paths.
         level: Current depth in the nested variable hierarchy.
+
+    Returns:
+        Nested PAL variable assembled from the supplied leaves.
+
+    Raises:
+        ValueError: If the dimension structure is inconsistent or a path is both a leaf
+            and a dimension.
     """
     dimensions = {path[level][0] for path, _ in leaves if len(path) > level}
     if len(dimensions) != 1 or any(len(path) <= level for path, _ in leaves):
@@ -195,10 +223,17 @@ def read_parquet(
     """Read compact PAL Parquet or any earlier PAL/conventional Parquet table.
 
     Args:
+        path: Source path or readable binary stream.
         dim_name: Name of the dimension indexing the restored entries.
-        path: Ordered dimension keys identifying the variable leaf.
-        simulation_column: Name of the column containing simulation indices.
         values_column: Name of the column containing variable values.
+        simulation_column: Name of the column containing simulation indices.
+
+    Returns:
+        Restored variable hierarchy, including stored coupling metadata for compact PAL
+        files.
+
+    Raises:
+        ValueError: If PAL schema or leaf metadata is invalid or no leaves exist.
     """
     try:
         import pyarrow as pa  # pyright: ignore[reportMissingImports]  # Optional parquet extra

@@ -40,6 +40,54 @@ class DistributionBase:
             value for value in (argument, *self._params.values()) if isinstance(value, StochasticScalar)
         )
 
+    def mean(self) -> ReturnType:
+        """Return the population mean, conditional on any stochastic parameters.
+
+        Returns:
+            Population mean for the supplied parameters, including scenario-wise means.
+        """
+        from ._moments import distribution_moment
+
+        return distribution_moment(self, "m")
+
+    def variance(self) -> ReturnType:
+        """Return the population variance, conditional on any stochastic parameters.
+
+        Returns:
+            Population variance for the supplied parameters, including scenario-wise variances.
+        """
+        from ._moments import distribution_moment
+
+        return distribution_moment(self, "v")
+
+    def sd(self) -> ReturnType:
+        """Return the population standard deviation.
+
+        Returns:
+            Square root of the population variance.
+        """
+        return t.cast(ReturnType, np.sqrt(self.variance()))
+
+    def skewness(self) -> ReturnType:
+        """Return the standardized third central moment, or NaN if undefined.
+
+        Returns:
+            Standardized third central moment, or NaN when undefined.
+        """
+        from ._moments import distribution_moment
+
+        return distribution_moment(self, "s")
+
+    def kurtosis(self) -> ReturnType:
+        """Return Pearson kurtosis (normal = 3), or NaN if undefined.
+
+        Returns:
+            Standardized fourth central moment (normal = 3), or NaN when undefined.
+        """
+        from ._moments import distribution_moment
+
+        return distribution_moment(self, "k")
+
     def lev(self, limit: float | np.ndarray) -> float | np.ndarray:
         """Return the limited expected value of the numeric loss.
 
@@ -51,6 +99,9 @@ class DistributionBase:
 
         Args:
             limit: Policy limit or array of limits in the same units as the loss.
+
+        Returns:
+            Expected capped loss at each supplied limit, with the input limit shape.
         """
         from .._lev import limited_expected_value
 
@@ -65,6 +116,9 @@ class DistributionBase:
         Returns:
             CDF value(s) - same type as input (Numeric -> Numeric,
             Sequence -> Sequence).
+
+        Raises:
+            NotImplementedError: If the subclass does not implement the CDF.
         """
         raise NotImplementedError
 
@@ -77,18 +131,25 @@ class DistributionBase:
         Returns:
             Quantile value(s) - same type as input (Numeric -> Numeric,
             Sequence -> Sequence).
+
+        Raises:
+            NotImplementedError: If the subclass does not implement the inverse CDF.
         """
         raise NotImplementedError
 
     def generate(self, n_sims: int | None = None, rng: RandomGenerator | None = None) -> StochasticScalar:
         """Generate random samples from the distribution.
 
-        Parameters:
-            n_sims (optional): Number of simulations. Uses config.n_sims if None.
-            rng (optional): Random number generator.
+        Args:
+            n_sims: Number of simulations. Uses config.n_sims if None.
+            rng: Random number generator.
 
         Returns:
             StochasticScalar: Generated samples.
+
+        Raises:
+            RuntimeError: If no random generator is configured.
+            ValueError: If generated samples have an incompatible simulation count.
         """
         if n_sims is None:
             n_sims = config.n_sims
@@ -134,7 +195,11 @@ class DistributionBase:
     def _param_values(
         self,
     ) -> t.Generator[t.Any, None, None]:
-        """Yield parameters with stochastic values resolved to their simulation arrays."""
+        """Yield parameters with stochastic values resolved to their simulation arrays.
+
+        Yields:
+            Each parameter in insertion order, resolving stochastic scalars to arrays.
+        """
         # Yields parameter values; if a parameter is a StochasticScalar, its
         # 'values' are returned - which will be a numpy array otherwise we just yield
         # the parameter value directly.

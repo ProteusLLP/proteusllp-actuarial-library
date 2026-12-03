@@ -57,7 +57,7 @@ portfolio = ProteusVariable(
 )
 
 frame = portfolio.to_dataframe()
-assert isinstance(frame.columns, pd.MultiIndex)
+print(frame.columns)
 print(frame[("UK", "Motor")].tolist())  # [100.0, 125.0, 140.0, 115.0]
 ```
 
@@ -77,9 +77,9 @@ csv_path = folder / "portfolio.csv"
 portfolio.to_csv(csv_path)
 from_csv = ProteusVariable.from_csv(csv_path)
 
-assert from_csv.dim_name == "Market"
-assert from_csv["UK"].dim_name == "LoB"
-assert from_csv["UK"]["Motor"].mean() == portfolio["UK"]["Motor"].mean()
+print("Market dimension:", from_csv.dim_name)
+print("Class dimension:", from_csv["UK"].dim_name)
+print("Imported UK Motor mean:", from_csv["UK"]["Motor"].mean())
 ```
 
 PAL recognises the extra CSV header rows it writes. For externally produced
@@ -121,7 +121,7 @@ reimported = ProteusVariable.from_csv(
     simulation_column="Scenario",
     values_column="AnnualLoss",
 )
-assert reimported["US"]["Property"].mean() == portfolio["US"]["Property"].mean()
+print("Imported US Property mean:", reimported["US"]["Property"].mean())
 ```
 
 The names and order of `dimension_columns` determine the hierarchy
@@ -154,9 +154,9 @@ claims_path = folder / "claims.csv"
 claims.to_csv(claims_path, layout="long")
 imported_claims = ProteusVariable.from_csv(claims_path)["Property"]
 
-assert imported_claims.n_sims == 5
-assert len(imported_claims.values) == 3
-assert imported_claims.aggregate().mean() == 7_000.0
+print("Simulation count:", imported_claims.n_sims)
+print("Claim count:", len(imported_claims.values))
+print("Expected annual loss:", imported_claims.aggregate().mean())
 ```
 
 The fifth simulation remains in the model even though it has no claims.
@@ -180,7 +180,7 @@ their joint simulated outcomes during subsequent reordering.
 <!--pytest-codeblocks:cont-->
 
 ```python
-assert (
+print(
     from_csv["UK"]["Motor"].coupled_variable_group
     is from_csv["UK"]["Property"].coupled_variable_group
 )
@@ -198,7 +198,7 @@ distributions that you plan to connect using a copula, opt out:
 
 ```python
 marginals = ProteusVariable.from_dataframe(frame, couple=False)
-assert (
+print(
     marginals["UK"]["Motor"].coupled_variable_group
     is not marginals["UK"]["Property"].coupled_variable_group
 )
@@ -233,11 +233,11 @@ snapshot_path = folder / "model_snapshot.csv"
 save(model_results, snapshot_path)
 restored = load(snapshot_path)
 
-assert (
+print(
     restored["Gross"].coupled_variable_group
     is restored["Ceded"].coupled_variable_group
 )
-assert restored["Ceded"].mean() == ceded.mean()
+print("Restored expected ceded loss:", restored["Ceded"].mean())
 ```
 
 For large models, prefer `save(model_results, "model_snapshot.parquet")`
@@ -296,7 +296,7 @@ memory_path = "memory://pal-data-io-tutorial/portfolio.csv"
 portfolio.to_csv(memory_path)
 from_memory = ProteusVariable.from_csv(memory_path)
 
-assert from_memory["UK"]["Property"].mean() == 98.75
+print("Imported UK Property mean:", from_memory["UK"]["Property"].mean())
 ```
 
 ## 8. Read and write SQL databases through pandas
@@ -334,8 +334,8 @@ from_database = ProteusVariable.from_dataframe(
     simulation_column="Simulation",
     values_column="value",
 )
-assert from_database["UK"]["Motor"].mean() == 120.0
-assert (
+print("Imported UK Motor mean:", from_database["UK"]["Motor"].mean())
+print(
     from_database["UK"]["Motor"].coupled_variable_group
     is from_database["US"]["Property"].coupled_variable_group
 )

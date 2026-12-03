@@ -20,6 +20,9 @@ def _pareto_excess(ds: np.ndarray, shape: float, scale: float) -> np.ndarray:
         ds: Attachment levels, in the original loss units.
         shape: Shape parameter of the distribution, under PAL's parameterisation.
         scale: Positive distribution scale, in loss units.
+
+    Returns:
+        Pareto mean excess, including attachments below the scale.
     """
     return np.maximum(scale - ds, 0) + np.maximum(ds, scale) / (shape - 1)
 
@@ -32,6 +35,9 @@ def _gpd_excess(ds: np.ndarray, shape: float, scale: float, loc: float) -> np.nd
         shape: Shape parameter of the distribution, under PAL's parameterisation.
         scale: Positive distribution scale, in loss units.
         loc: Location shift applied to the unshifted distribution.
+
+    Returns:
+        Generalised Pareto mean excess at each attachment.
     """
     base = np.maximum(ds, loc)
     return base - ds + (scale + shape * (base - loc)) / (1 - shape)
@@ -44,6 +50,9 @@ def _exponential_excess(ds: np.ndarray, scale: float, loc: float) -> np.ndarray:
         ds: Attachment levels, in the original loss units.
         scale: Positive distribution scale, in loss units.
         loc: Location shift applied to the unshifted distribution.
+
+    Returns:
+        Exponential mean excess, including attachments below location.
     """
     return np.maximum(loc - ds, 0) + scale
 
@@ -56,6 +65,12 @@ def _weibull_excess(ds: np.ndarray, shape: float, scale: float, loc: float) -> n
         shape: Shape parameter of the distribution, under PAL's parameterisation.
         scale: Positive distribution scale, in loss units.
         loc: Location shift applied to the unshifted distribution.
+
+    Returns:
+        Weibull mean excess at each attachment.
+
+    Raises:
+        ArithmeticError: If a Weibull attachment exceeds the numerical range.
     """
     a = 1 / shape
     if shape == 1:
@@ -82,6 +97,9 @@ def _gev_small_tail(shape: float, y: np.ndarray) -> np.ndarray:
     Args:
         shape: GEV tail shape parameter.
         y: Small positive negative-log-CDF coordinate.
+
+    Returns:
+        Ratio of the small-y survival integral series to the survival factor.
     """
     # Integral from 0 to y of (1-exp(-t))*t**(-shape-1), divided by
     # y**(1-shape). Cancel the factor y before forming the survival ratio.
@@ -102,6 +120,9 @@ def _gev_excess(ds: np.ndarray, shape: float, loc: float, scale: float) -> np.nd
         shape: Shape parameter of the distribution, under PAL's parameterisation.
         loc: Location shift applied to the unshifted distribution.
         scale: Positive distribution scale, in loss units.
+
+    Returns:
+        GEV mean excess at each attachment, with NaN for unresolved entries.
     """
     xi = shape
     out = np.full(ds.shape, np.nan, dtype=float)
