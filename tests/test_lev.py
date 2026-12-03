@@ -17,6 +17,7 @@ from pal.distributions import (
     Gamma,
     GeneralizedBetaPrime,
     GeneralizedInverseGaussian,
+    Geometric,
     HyperGeometric,
     InverseBurr,
     InverseExponential,
@@ -249,6 +250,7 @@ def test_remaining_lev_dispatch_covers_numeric_families():
     """All remaining numeric univariate families have a registered formula."""
     assert set(_REMAINING_LEV_FORMULAS) == {
         Poisson,
+        Geometric,
         Binomial,
         Bernoulli,
         NegBinomial,
