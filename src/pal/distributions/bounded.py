@@ -577,6 +577,43 @@ class Uniform(DistributionBase):
             return (a / 2, b / 2, 2.0) if wide else (a, b, 1.0)
         return np.where(wide, a / 2, a), np.where(wide, b / 2, b), np.where(wide, 2.0, 1.0)
 
+    def _numeric_value(self, a: t.Any, b: t.Any, argument: t.Any, kind: str) -> t.Any:
+        """Evaluate interval arithmetic before attaching stochastic metadata.
+
+        Args:
+            a: Lower endpoint on the active backend.
+            b: Upper endpoint on the active backend.
+            argument: Evaluation point or cumulative probability.
+            kind: CDF, quantile or standard-deviation calculation code.
+
+        Returns:
+            Numeric values on the input backend, ready for a single result wrapper.
+        """
+        with np.errstate(over="ignore"):
+            width = b - a
+        if bool(np.all(np.isfinite(width))):
+            if kind == "cdf":
+                return np.clip((argument - a) / width, 0.0, 1.0)
+            if kind == "invcdf":
+                return a + width * argument
+            return np.where(b < a, np.nan, np.abs(width) / np.sqrt(12.0))
+        lower, upper, divisor = self._scaled_bounds(a, b)
+        if kind == "cdf":
+            point = np.clip(argument, a, b) / divisor
+            return np.clip((point - lower) / (upper - lower), 0.0, 1.0)
+        if kind == "invcdf":
+            width = upper - lower
+            result = (
+                np.where(
+                    (divisor == 2) & (argument > 0.5),
+                    upper - width * (1 - argument),
+                    lower + width * argument,
+                )
+                * divisor
+            )
+            return np.where(argument == 0, a, np.where(argument == 1, b, result))
+        return np.where(b < a, np.nan, np.abs(upper - lower) * (divisor / np.sqrt(12.0)))
+
     @override
     def sd(self) -> ReturnType:
         """Return the population standard deviation of a numeric uniform loss.
@@ -588,10 +625,7 @@ class Uniform(DistributionBase):
         if self._date_unit is not None:
             return super().sd()
         a, b = self._params.values()
-        self._validate_probability_inputs(0.0)
-        lower, upper, divisor = self._scaled_bounds(a, b)
-        result = np.where(b < a, np.nan, np.abs(upper - lower) * (divisor / np.sqrt(12.0)))
-        return t.cast(ReturnType, result if isinstance(result, StochasticScalar) else scalar_or_array(result))
+        return _special_call(lambda lower, upper: self._numeric_value(lower, upper, 0.0, "sd"), a, b)
 
     def __init__(
         self,
@@ -654,13 +688,7 @@ class Uniform(DistributionBase):
         """
         a, b = self._params.values()
         if self._date_unit is None:
-            self._validate_probability_inputs(x)
-            if isinstance(a, (int, float, np.number)) and isinstance(b, (int, float, np.number)):
-                if b / 2 - a / 2 <= np.finfo(float).max / 2:
-                    return t.cast(ReturnType, np.clip((x - a) / (b - a), 0.0, 1.0))
-            lower, upper, divisor = self._scaled_bounds(a, b)
-            point = np.clip(x, a, b) / divisor
-            return t.cast(ReturnType, np.clip((point - lower) / (upper - lower), 0.0, 1.0))
+            return _special_call(lambda lower, upper, point: self._numeric_value(lower, upper, point, "cdf"), a, b, x)
         source = x.values if isinstance(x, StochasticScalar) else x
         ticks = (
             np.asarray(asnumpy(source), dtype=f"datetime64[{self._date_unit}]") - self._date_start
@@ -692,15 +720,9 @@ class Uniform(DistributionBase):
         """
         a, b = self._params.values()
         if self._date_unit is None:
-            self._validate_probability_inputs(u)
-            if isinstance(a, (int, float, np.number)) and isinstance(b, (int, float, np.number)):
-                if b / 2 - a / 2 <= np.finfo(float).max / 2:
-                    return a + (b - a) * u
-            lower, upper, divisor = self._scaled_bounds(a, b)
-            width = upper - lower
-            result = np.where((divisor == 2) & (u > 0.5), upper - width * (1 - u), lower + width * u) * divisor
-            # Recombining opposite-signed endpoints can round just beyond b.
-            return t.cast(ReturnType, np.where(u == 0, a, np.where(u == 1, b, result)))
+            return _special_call(
+                lambda lower, upper, probability: self._numeric_value(lower, upper, probability, "invcdf"), a, b, u
+            )
         source = u.values if isinstance(u, StochasticScalar) else u
         probability = np.asarray(asnumpy(source), dtype=float)
         if np.any(~np.isfinite(probability)) or np.any((probability < 0) | (probability > 1)):
