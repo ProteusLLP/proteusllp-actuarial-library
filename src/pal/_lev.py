@@ -258,6 +258,10 @@ def _uniform_lev(d: np.ndarray, a: float, b: float) -> np.ndarray:
     """
     if a == b:
         return np.minimum(d, a)
+    if not np.isfinite(b - a):
+        x = np.clip(d, a, b)
+        fraction = (x / 2 - a / 2) / (b / 2 - a / 2)
+        return np.where(d <= a, d, a * (fraction / 2) + x * (1 - fraction / 2))
     x = np.clip(d, a, b) - a
     return np.where(d <= a, d, a + x * (1 - 0.5 * x / (b - a)))
 

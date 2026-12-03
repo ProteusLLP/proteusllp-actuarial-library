@@ -560,6 +560,37 @@ class Uniform(DistributionBase):
         """
         return mean_excess_remaining(self, threshold)
 
+    @staticmethod
+    def _scaled_bounds(a: t.Any, b: t.Any) -> tuple[t.Any, t.Any, t.Any]:
+        """Scale intervals whose width would overflow without changing their ratios.
+
+        Args:
+            a: Lower numeric endpoint.
+            b: Upper numeric endpoint.
+
+        Returns:
+            Lower endpoint, upper endpoint and scale divisor, with a divisor of
+            two only where the original width exceeds float64 range.
+        """
+        wide = b / 2 - a / 2 > np.finfo(float).max / 2
+        return np.where(wide, a / 2, a), np.where(wide, b / 2, b), np.where(wide, 2.0, 1.0)
+
+    @override
+    def sd(self) -> ReturnType:
+        """Return the population standard deviation of a numeric uniform loss.
+
+        Returns:
+            Interval width divided by the square root of twelve, preserving
+            stochastic parameter coupling even when the variance overflows.
+        """
+        if self._date_unit is not None:
+            return super().sd()
+        a, b = self._params.values()
+        self._validate_probability_inputs(0.0)
+        lower, upper, divisor = self._scaled_bounds(a, b)
+        result = np.where(b < a, np.nan, np.abs(upper - lower) * (divisor / np.sqrt(12.0)))
+        return t.cast(ReturnType, result if isinstance(result, StochasticScalar) else scalar_or_array(result))
+
     def __init__(
         self,
         a: float | dt.date | np.datetime64,
@@ -622,7 +653,12 @@ class Uniform(DistributionBase):
         a, b = self._params.values()
         if self._date_unit is None:
             self._validate_probability_inputs(x)
-            return t.cast(ReturnType, np.clip((x - a) / (b - a), 0.0, 1.0))
+            if isinstance(a, (int, float, np.number)) and isinstance(b, (int, float, np.number)):
+                if b / 2 - a / 2 <= np.finfo(float).max / 2:
+                    return t.cast(ReturnType, np.clip((x - a) / (b - a), 0.0, 1.0))
+            lower, upper, divisor = self._scaled_bounds(a, b)
+            point = np.clip(x, a, b) / divisor
+            return t.cast(ReturnType, np.clip((point - lower) / (upper - lower), 0.0, 1.0))
         source = x.values if isinstance(x, StochasticScalar) else x
         ticks = (
             np.asarray(asnumpy(source), dtype=f"datetime64[{self._date_unit}]") - self._date_start
@@ -654,7 +690,12 @@ class Uniform(DistributionBase):
         """
         a, b = self._params.values()
         if self._date_unit is None:
-            return a + (b - a) * u
+            self._validate_probability_inputs(u)
+            if isinstance(a, (int, float, np.number)) and isinstance(b, (int, float, np.number)):
+                if b / 2 - a / 2 <= np.finfo(float).max / 2:
+                    return a + (b - a) * u
+            lower, upper, divisor = self._scaled_bounds(a, b)
+            return t.cast(ReturnType, (lower + (upper - lower) * u) * divisor)
         source = u.values if isinstance(u, StochasticScalar) else u
         probability = np.asarray(asnumpy(source), dtype=float)
         if np.any(~np.isfinite(probability)) or np.any((probability < 0) | (probability > 1)):

@@ -413,7 +413,13 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
         return _hypergeometric_moment(p, kind)
     if isinstance(distribution, Uniform):
         a, b = p["a"], p["b"]
-        value = {"m": a + (b - a) / 2, "v": (b - a) ** 2 / 12, "s": 0.0, "k": 1.8}[kind]
+        width = b - a
+        if kind == "m":
+            value = np.where(np.isinf(width), a / 2 + b / 2, a + width / 2)
+        elif kind == "v":
+            value = (width / np.sqrt(12.0)) ** 2
+        else:
+            value = 0.0 if kind == "s" else 1.8
         return np.where(b < a, np.nan, np.where((b == a) & (kind in "sk"), np.nan, value))
     if isinstance(distribution, (Burr, InverseBurr, Paralogistic, InverseParalogistic, LogLogistic)):
         shape = p.get("shape", 1.0)

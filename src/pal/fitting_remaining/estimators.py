@@ -571,7 +571,8 @@ def _fit_uniform(
 
     Raises:
         ValueError: If dates contain NaT, numeric observations are nonfinite or constant,
-            or timestamp observations do not span a positive interval.
+            timestamp observations do not span a positive interval, or the numeric
+            fitted log-likelihood is not representable.
         TypeError: If unsupported fitting options are supplied.
     """
     if options:
@@ -605,7 +606,11 @@ def _fit_uniform(
         a, b = float(np.min(values)), float(np.max(values))
         if not a < b:
             raise ValueError("two distinct observations are required to estimate numeric Uniform endpoints")
-        ll = -float(np.sum(w)) * np.log(b - a)
+        width = b - a
+        log_width = np.log(width) if np.isfinite(width) else np.log(b / 2 - a / 2) + np.log(2.0)
+        ll = -float(np.sum(w)) * log_width
+        if not np.isfinite(ll):
+            raise ValueError("Uniform fitted log-likelihood is not representable")
         pars = {"a": a, "b": b}
     return _result(cls(**pars), pars, ll, w, k=2, method=_FitMethod.ENDPOINT.value)
 
