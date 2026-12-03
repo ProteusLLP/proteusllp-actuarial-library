@@ -97,6 +97,129 @@ def _discrete_count_ppf(
     return t.cast(ReturnType, scalar_or_array(result))
 
 
+def _geometric_cdf(x: t.Any, p: t.Any) -> t.Any:
+    """Evaluate the zero-based geometric CDF on the active backend.
+
+    Args:
+        x: Evaluation points.
+        p: Success probabilities.
+
+    Returns:
+        Cumulative probabilities at the integer parts of x.
+    """
+    log_q = xp.log1p(-xp.where(p == 1, 0.5, p))
+    count = xp.maximum(xp.floor(x), 0)
+    result = xp.where(x < 0, 0.0, -xp.expm1((count + 1) * log_q))
+    result = xp.where((p == 1) & (x >= 0), 1.0, result)
+    return xp.where((p > 0) & (p <= 1), result, xp.nan)
+
+
+def _geometric_ppf(u: t.Any, p: t.Any) -> t.Any:
+    """Invert the zero-based geometric CDF on the active backend.
+
+    Args:
+        u: Cumulative probabilities.
+        p: Success probabilities.
+
+    Returns:
+        Nonnegative count quantiles, with infinity at one for nondegenerate laws.
+    """
+    valid_p = (p > 0) & (p <= 1)
+    valid_u = (u >= 0) & (u <= 1)
+    safe_p = xp.where(valid_p & (p < 1), p, 0.5)
+    safe_u = xp.where((u > 0) & (u < 1), u, 0.5)
+    log_q = xp.log1p(-safe_p)
+    k = xp.maximum(xp.ceil(xp.log1p(-safe_u) / log_q) - 1, 0)
+    # Correct rounding at jumps using the same CDF arithmetic.
+    lower = -xp.expm1(k * log_q)
+    upper = -xp.expm1((k + 1) * log_q)
+    k = xp.where((k > 0) & (lower >= safe_u), k - 1, xp.where(upper < safe_u, k + 1, k))
+    k = xp.where(u == 1, xp.inf, k)
+    k = xp.where((u == 0) | (p == 1), 0.0, k)
+    return xp.where(valid_p & valid_u, k, xp.nan)
+
+
+class Geometric(DiscreteDistributionBase):
+    r"""Geometric distribution counting failures before the first success.
+
+    The probability mass function is
+
+    .. math::
+
+        P(X=k)=p(1-p)^k,\quad k=0,1,2,\ldots
+
+    for 0 < p <= 1. This is the negative binomial distribution with
+    size one; unlike the trials-until-success convention, its support starts
+    at zero. Sampling uses the inherited inverse-transform implementation
+    with a closed-form quantile on the active CPU or GPU backend.
+    """
+
+    def __init__(self, p: DistributionParameter) -> None:
+        """Initialize the geometric distribution.
+
+        Args:
+            p: Probability of success on each trial, strictly positive and at most one.
+        """
+        super().__init__(p=p)
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[Geometric]:
+        """Estimate the success probability by maximum likelihood.
+
+        Args:
+            observations: Observed nonnegative integer counts.
+            uncertainty_method: Optional asymptotic parameter uncertainty method.
+            weights: Nonnegative observation weights; None gives equal weights.
+
+        Returns:
+            FitResult containing the fitted distribution and likelihood diagnostics.
+        """
+        return fit_remaining(cls, observations, weights=weights, uncertainty_method=uncertainty_method)
+
+    @override
+    def cdf(self, x: DistributionParameter) -> ReturnType:
+        """Compute the cumulative distribution function.
+
+        Args:
+            x: Evaluation point or coupled stochastic evaluation points.
+
+        Returns:
+            Geometric cumulative probabilities at x.
+        """
+        (p,) = self._params.values()
+        return _special_call(_geometric_cdf, x, p)
+
+    @override
+    def invcdf(self, u: DistributionParameter) -> ReturnType:
+        """Return the smallest nonnegative count whose CDF reaches u.
+
+        Args:
+            u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Geometric count quantiles at u.
+        """
+        (p,) = self._params.values()
+        return _special_call(_geometric_ppf, u, p)
+
+    def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
+        """Return the conditional expected excess above an attachment.
+
+        Args:
+            threshold: Attachment or array of attachments.
+
+        Returns:
+            Conditional mean excess at each threshold.
+        """
+        return mean_excess_remaining(self, threshold)
+
+
 class Poisson(DiscreteDistributionBase):
     r"""Poisson Distribution.
 
