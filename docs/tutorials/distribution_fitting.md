@@ -1,7 +1,8 @@
 # Fitting Probability Distributions
 
 PAL fits probability distributions to observed data using maximum likelihood
-estimation (MLE) and can estimate parameter uncertainty as part of the fit.
+estimation (MLE) and can also estimate parameter uncertainty for supported
+distributions.
 Parameters can then be simulated jointly from their asymptotic distribution,
 so uncertainty in the fitted model flows directly into simulations of future
 claims, reinsurance recoveries and capital requirements.
@@ -29,7 +30,6 @@ gamma_fit = Gamma.fit(losses)
 print("Maximum-likelihood estimates:", gamma_fit.parameters)
 print("Log-likelihood:", gamma_fit.log_likelihood)
 print("AIC:", gamma_fit.aic)
-
 print("Converged:", gamma_fit.converged)
 ```
 
@@ -78,8 +78,8 @@ if uncertainty is not None:
     print("Predictive 99th percentile:", simulated_losses.percentile(99))
 ```
 
-`uncertain_gamma` is a Gamma distribution with stochastic shape and scale
-parameters. PAL simulates the parameters jointly, preserving their estimated
+`uncertain_gamma` is a Gamma distribution whose shape and scale parameters
+are themselves `StochasticScalar` objects. PAL simulates the parameters jointly, preserving their estimated
 dependence and respecting their admissible bounds. Each simulation scenario
 uses its own parameter values. In a frequency-severity model, all claims in
 a scenario therefore share the same underlying severity parameters.
@@ -206,7 +206,7 @@ preferred_class = min(candidate_fits, key=lambda cls: candidate_fits[cls].aic)
 preferred_fit = candidate_fits[preferred_class]
 
 for distribution_class, fit in candidate_fits.items():
-    print(distribution_class.__name__, "AIC:", round(fit.aic, 1))
+    print(distribution_class.__name__, "AIC:", fit.aic)
 print("Lowest AIC:", preferred_class.__name__)
 ```
 
@@ -304,7 +304,7 @@ attachment_probability = 1.0 - severity.cdf(attachment)
 conditional_mean_excess = severity.mean_excess(attachment)
 expected_excess_per_claim = attachment_probability * conditional_mean_excess
 
-print("Attachment probability (%):", 100 * (attachment_probability))
+print("Attachment probability (%):", 100 * attachment_probability)
 print("Mean excess given attachment (£):", conditional_mean_excess)
 print("Expected excess per claim (£):", expected_excess_per_claim)
 ```
@@ -477,7 +477,7 @@ scenario_model = model_fit.sample_distribution(n_sims=10_000)
 first_loss = scenario_model.generate(n_sims=10_000)
 second_loss = scenario_model.generate(n_sims=10_000)
 
-print("Model-averaged probability below £100,000 (%):", 100 * (model_cdf))
+print("Model-averaged probability below £100,000 (%):", 100 * model_cdf)
 print("Model-averaged 99th percentile (£):", model_p99)
 print("Mean combined loss:", (first_loss + second_loss).mean())
 ```
@@ -528,8 +528,9 @@ must not be compared by AICc. The candidate models are all fitted to the
 options, such as a known Binomial trial count, can be supplied using
 `per_family_options`.
 
-AICc weights measure the relative support for the candidate distributions.
-PAL uses these weights as fixed model probabilities and simulates parameter
+AICc weights measure relative support within the chosen set of candidate
+distributions. They are not posterior probabilities. PAL uses them as fixed
+model probabilities and simulates parameter
 uncertainty conditional on each selected family. The resulting stochastic
 distribution can be used directly in a frequency-severity model.
 
