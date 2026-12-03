@@ -233,12 +233,11 @@ options apply:
 <!--pytest-codeblocks:cont-->
 
 ```python
-import numpy as np
 from pal.copulas import GaussianCopula
 
-tau = np.array([[1.0, 0.4, 0.2], [0.4, 1.0, 0.3], [0.2, 0.3, 1.0]])
+tau = [[1.0, 0.4, 0.2], [0.4, 1.0, 0.3], [0.2, 0.3, 1.0]]
 copula = GaussianCopula.from_kendall_tau_matrix(tau)
-copula.spearman_rho_matrix()
+print(copula.spearman_rho_matrix())
 ```
 
 A copula's `cdf` evaluates joint probabilities directly, for example

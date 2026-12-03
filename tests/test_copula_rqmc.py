@@ -166,7 +166,7 @@ def test_active_sobol_coordinates_equal_complete_design(dimensions: int) -> None
     assert set(active._streams) == {n}
 
 
-@pytest.mark.parametrize("method", ["integers", "normal", "exponential", "chisquare", "standard_normal"])
+@pytest.mark.parametrize("method", ["integers", "normal", "exponential", "chisquare", "gamma", "standard_normal"])
 def test_active_sobol_inverse_transforms_match_full_path_draws(method: str) -> None:
     n = 128
     indices = xp.asarray([0, 3, 23, 119])
@@ -175,6 +175,7 @@ def test_active_sobol_inverse_transforms_match_full_path_draws(method: str) -> N
         "normal": {"loc": 1.0, "scale": 2.5},
         "exponential": {"scale": 1.5},
         "chisquare": {"df": 4.5},
+        "gamma": {"shape": 9.0, "scale": 2.0},
         "standard_normal": {},
     }[method]
     full = RandomizedQMCGenerator(seed=701, dimensions=8)
@@ -189,10 +190,11 @@ def test_active_sobol_inverse_transforms_match_full_path_draws(method: str) -> N
     "copula",
     [
         GalambosCopula(1.0, 2),
+        GalambosCopula(0.1, 2),
         HuslerReissCopula(xp.asarray([[0.0, 0.7], [0.7, 0.0]])),
         ExtremalTCopula(xp.asarray([[1.0, 0.6], [0.6, 1.0]]), 3.0),
     ],
-    ids=["galambos", "husler-reiss", "extremal-t"],
+    ids=["galambos", "galambos-weak", "husler-reiss", "extremal-t"],
 )
 def test_iterative_copulas_keep_one_sobol_path_stream(copula) -> None:
     """All active-set sizes consume the original path-indexed Sobol stream."""
@@ -211,10 +213,11 @@ def test_iterative_copulas_keep_one_sobol_path_stream(copula) -> None:
     "copula",
     [
         GalambosCopula(1.5, 3),
+        GalambosCopula(0.25, 3),
         HuslerReissCopula(xp.asarray([[0.0, 0.8, 0.9], [0.8, 0.0, 1.1], [0.9, 1.1, 0.0]])),
         ExtremalTCopula(xp.asarray([[1.0, 0.6, 0.3], [0.6, 1.0, 0.5], [0.3, 0.5, 1.0]]), 3.0),
     ],
-    ids=["galambos-3d", "husler-reiss-3d", "extremal-t-3d"],
+    ids=["galambos-3d", "galambos-weak-3d", "husler-reiss-3d", "extremal-t-3d"],
 )
 def test_iterative_copulas_preserve_multivariate_qmc_structure(copula) -> None:
     """Exercise changing active sets and multiple coordinates per proposal."""

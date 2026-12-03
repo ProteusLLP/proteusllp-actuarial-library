@@ -22,6 +22,9 @@ def _host(value: t.Any) -> t.Any:
 
     Args:
         value: Parameter or moment result.
+
+    Returns:
+        Host NumPy array of numeric values.
     """
     return asnumpy(value.values if isinstance(value, StochasticScalar) else value, dtype=float)
 
@@ -33,6 +36,9 @@ def _wrap(value: t.Any, sources: list[StochasticScalar], n_sims: int | None) -> 
         value: Numeric moment result.
         sources: Stochastic parameter sources.
         n_sims: Number of aligned simulations, if applicable.
+
+    Returns:
+        A scalar for fixed parameters or a stochastic scalar coupled to the sources.
     """
     if n_sims is None:
         return float(value)
@@ -56,6 +62,9 @@ def _positive_moment(
         scale: Multiplicative scale of the original variable.
         loc: Additive location of the original variable.
         tail: Strict upper bound on the orders of finite raw moments.
+
+    Returns:
+        Selected moment, accounting for scale, location and existence conditions.
     """
     first = log_moment(1)
     if kind == "m":
@@ -82,6 +91,9 @@ def _series_moment(coefficients: t.Iterable[t.Any], kind: str, scale: t.Any = 1.
         kind: Requested moment code.
         scale: Multiplicative scale.
         loc: Additive location.
+
+    Returns:
+        Mean, variance, skewness or Pearson kurtosis from the log-moment series.
 
     Notes:
         Accumulate forward differences analytically, before rounding the log
@@ -128,6 +140,9 @@ def _beta_prime_moment(
         kind: Requested moment code.
         scale: Multiplicative scale.
         loc: Additive location.
+
+    Returns:
+        Selected population moment of the power-transformed beta-prime law.
     """
     value = _positive_moment(
         lambda r: special.betaln(lower + r / power, upper - r / power) - special.betaln(lower, upper),
@@ -167,6 +182,9 @@ def _scipy_moment(
         symmetric: Whether divergent first moments are two-sided.
         constant: Mask of valid degenerate distributions.
         constant_mean: Value of a degenerate distribution.
+
+    Returns:
+        Selected population statistic with degenerate and divergent cases handled.
     """
     order = {"m": 1, "v": 2, "s": 3, "k": 4}[kind]
     value = law.stats(moments=kind)
@@ -188,6 +206,9 @@ def _mbbefd_scalar_moment(gi: float, bi: float, mu: float, kind: str) -> float:
         bi: Shape parameter.
         mu: Analytical population mean.
         kind: Requested moment code.
+
+    Returns:
+        Variance, skewness or Pearson kurtosis for the specified MBBEFD parameters.
     """
     if gi == 1 or bi == 0:
         return 0.0 if kind == "v" else np.nan
@@ -199,6 +220,9 @@ def _mbbefd_scalar_moment(gi: float, bi: float, mu: float, kind: str) -> float:
         Args:
             u: Probability below the atom.
             order: Central moment order.
+
+        Returns:
+            Centered quantile raised to the requested order.
         """
         if np.isclose(bi, 1, rtol=1e-10, atol=1e-10):
             x = u / ((1 - u) * (gi - 1))
@@ -217,6 +241,9 @@ def _mbbefd_scalar_moment(gi: float, bi: float, mu: float, kind: str) -> float:
 
         Args:
             order: Central moment order.
+
+        Returns:
+            Central moment including the atom at total loss.
         """
         continuous = integrate.quad(centered_power, 0.0, mass, args=(order,), epsabs=1e-13)[0]
         return float(continuous + (1 - mu) ** order / gi)
@@ -236,6 +263,9 @@ def _mbbefd_moment(distribution: DistributionBase, kind: str) -> t.Any:
     Args:
         distribution: MBBEFD distribution.
         kind: Requested moment code.
+
+    Returns:
+        Selected MBBEFD moment across the supplied parameter sets.
     """
     g, b, mean = np.broadcast_arrays(
         _host(distribution._params["g"]), _host(distribution._params["b"]), _host(distribution.mean())
@@ -255,6 +285,9 @@ def _mixture_moment(distribution: t.Any, kind: str) -> t.Any:
     Args:
         distribution: Weighted distribution with effective component parameters.
         kind: Requested moment code.
+
+    Returns:
+        Selected mixture moment, including between-family variation.
     """
     components = distribution._components()
     method = {"m": "mean", "v": "variance", "s": "skewness", "k": "kurtosis"}[kind]
@@ -299,6 +332,9 @@ def _hypergeometric_moment(p: dict[str, t.Any], kind: str) -> t.Any:
     Args:
         p: PAL distribution parameters.
         kind: Requested moment code.
+
+    Returns:
+        Selected hypergeometric moment with degenerate cases handled.
     """
     good, bad, draws = int(p["ngood"]), int(p["nbad"]), int(p["n"])
     population = good + bad
@@ -328,6 +364,13 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
     Args:
         distribution: Numeric univariate distribution.
         kind: Requested moment code.
+
+    Returns:
+        The requested population moment for the effective distribution parameters.
+
+    Raises:
+        TypeError: If the distribution is not numeric.
+        NotImplementedError: If the distribution family has no moment implementation.
     """
     from ..model_averaging import WeightedDistribution
     from .bounded import MBBEFD, Beta, Uniform
@@ -340,7 +383,7 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
         Paralogistic,
         Pareto,
     )
-    from .discrete import Binomial, Categorical, HyperGeometric, NegBinomial, Poisson
+    from .discrete import Binomial, Categorical, Geometric, HyperGeometric, NegBinomial, Poisson
     from .extreme_value import GEV, GPD, Gumbel, InverseWeibull, Weibull
     from .gamma_family import (
         Exponential,
@@ -490,6 +533,9 @@ def _numeric_moment(distribution: DistributionBase, kind: str) -> t.Any:
             else (stats.genextreme(-shape, loc=p["loc"], scale=p["scale"]))
         )
         return _scipy_moment(law, kind, tail=tail)
+    if isinstance(distribution, Geometric):
+        prob = p["p"]
+        return _scipy_moment(stats.geom(prob, loc=-1), kind, constant=prob == 1)
     if isinstance(distribution, Poisson):
         mean = p["mean"]
         return _scipy_moment(stats.poisson(mean), kind, constant=mean == 0)
@@ -508,6 +554,9 @@ def distribution_moment(distribution: DistributionBase, kind: str) -> ReturnType
     Args:
         distribution: Distribution whose numeric moment is requested.
         kind: Mean, variance, skewness or Pearson kurtosis code.
+
+    Returns:
+        Population moment as a scalar or a coupled stochastic scalar.
     """
     sources = [p for p in distribution._params.values() if isinstance(p, StochasticScalar)]
     n_sims = validate_stochastic_axes(sources)

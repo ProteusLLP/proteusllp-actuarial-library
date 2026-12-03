@@ -58,6 +58,9 @@ def _arrays(variables: VariablesLike, *, minimum: int) -> list[t.Any]:
     Raises:
         TypeError: If a variable is not one-dimensional.
         ValueError: If observations are not finite, there are too few variables, or they differ in length.
+
+    Returns:
+        List of validated one-dimensional arrays, one per variable.
     """
     single = isinstance(variables, StochasticScalar) or getattr(variables, "ndim", None) == 1
     items = [variables] if single else list(t.cast(t.Iterable[t.Any], variables))
@@ -103,6 +106,12 @@ def _tail_indicator(values: t.Any, threshold: float, tail: Tail) -> t.Any:
         values: Simulated values of one variable.
         threshold: The threshold.
         tail: Whether to flag values above the threshold or at or below it.
+
+    Returns:
+        Boolean array selecting observations in the requested tail.
+
+    Raises:
+        ValueError: If tail is neither upper nor lower.
     """
     if tail == "upper":
         return values > threshold
@@ -130,6 +139,11 @@ def _limits(
     Returns:
         Array of shape (levels, variables) and whether the caller supplied several
         levels, so the result needs a leading axis.
+
+    Raises:
+        ValueError: If thresholds and tail_probability are both supplied or both
+            omitted, tail is invalid, or the supplied thresholds or probabilities
+            have invalid shapes or values.
     """
     if (thresholds is None) == (tail_probability is None):
         raise ValueError("Specify exactly one of thresholds and tail_probability")
@@ -177,6 +191,9 @@ def _tail_thresholds(
         values: Simulated values of one variable.
         probabilities: Fractions of simulations in the tail.
         tail: Which tail.
+
+    Returns:
+        Array of empirical tail thresholds for the requested probabilities.
     """
     n = values.shape[0]
     counts = numpy.clip(numpy.floor(n * probabilities + 0.5).astype(int), 1, max(n - 1, 1))
@@ -199,6 +216,9 @@ def _loosest(limits: npt.NDArray[numpy.float64], tail: Tail) -> t.Any:
     Args:
         limits: Thresholds of shape (levels, variables).
         tail: Which tail.
+
+    Returns:
+        Column of the least restrictive thresholds, one for each variable.
     """
     loosest = limits.min(axis=0) if tail == "upper" else limits.max(axis=0)
     return np.asarray(loosest)[:, None]
@@ -210,6 +230,9 @@ def _level_limits(limits: npt.NDArray[numpy.float64], level: int) -> t.Any:
     Args:
         limits: Thresholds of shape (levels, variables).
         level: Which level.
+
+    Returns:
+        Column of thresholds for the requested level.
     """
     return np.asarray(limits[level])[:, None]
 
@@ -224,6 +247,9 @@ def _level_order(limits: npt.NDArray[numpy.float64], tail: Tail) -> tuple[list[i
     Args:
         limits: Thresholds of shape (levels, variables).
         tail: Which tail.
+
+    Returns:
+        Ordered level indices and a flag indicating whether their tails are nested.
     """
     sign = 1.0 if tail == "upper" else -1.0
     order = [int(level) for level in numpy.argsort(sign * limits.sum(axis=1), kind="stable")]
@@ -238,6 +264,9 @@ def _block(arrays: list[t.Any], start: int) -> t.Any:
     Args:
         arrays: Simulated values of each variable.
         start: First simulation of the block.
+
+    Returns:
+        Array of observations with variables along rows and simulations along columns.
     """
     return np.stack([array[start : start + _BLOCK] for array in arrays])
 
@@ -287,10 +316,10 @@ def jep(
         The proportion of simulations in which all variables are in the tail, or an
         array with one such proportion per level when several levels are given.
 
-    Raises:
-        ValueError: If observations are not finite, or if fewer than two variables are given, neither or both
-            of ``thresholds`` and ``tail_probability`` are given, the thresholds or probabilities are invalid,
-            or the variables differ in their number of simulations.
+    Notes:
+        The underlying validation raises ValueError if observations are not finite, or if fewer than two variables
+        are given, neither or both of ``thresholds`` and ``tail_probability`` are given, the thresholds or
+        probabilities are invalid, or the variables differ in their number of simulations.
     """
     arrays = _arrays(variables, minimum=2)
     limits, stacked = _limits(arrays, thresholds, tail_probability, tail)
@@ -347,10 +376,10 @@ def jep_matrix(
         Symmetric matrix of joint probabilities, or one such matrix for each level
         stacked along a leading axis when several levels are given.
 
-    Raises:
-        ValueError: If observations are not finite, or if fewer than two variables are given, neither or both
-            of ``thresholds`` and ``tail_probability`` are given, the thresholds or probabilities are invalid,
-            or the variables differ in their number of simulations.
+    Notes:
+        The underlying validation raises ValueError if observations are not finite, or if fewer than two variables
+        are given, neither or both of ``thresholds`` and ``tail_probability`` are given, the thresholds or
+        probabilities are invalid, or the variables differ in their number of simulations.
     """
     arrays = _arrays(variables, minimum=2)
     limits, stacked = _limits(arrays, thresholds, tail_probability, tail)
@@ -486,9 +515,9 @@ def tail_dependence(
     Returns:
         The estimate, or an array with one estimate per tail probability.
 
-    Raises:
-        ValueError: If observations are not finite, or if a tail probability is not strictly between 0 and 1,
-            or the variables differ in their number of simulations.
+    Notes:
+        The underlying validation raises ValueError if observations are not finite, or if a tail probability is not
+        strictly between 0 and 1, or the variables differ in their number of simulations.
     """
     result = tail_dependence_matrix([x, y], tail_probability, tail=tail, normalization=normalization)
     return scalar_or_array(result[..., 0, 1])
@@ -515,9 +544,9 @@ def blomqvist_beta_matrix(variables: VariablesLike) -> npt.NDArray[numpy.float64
     Returns:
         Symmetric matrix with ones on the diagonal.
 
-    Raises:
-        ValueError: If observations are not finite, or if there are fewer than two variables or they differ in
-            their number of simulations.
+    Notes:
+        The underlying validation raises ValueError if observations are not finite, or if there are fewer than two
+        variables or they differ in their number of simulations.
     """
     arrays = _arrays(variables, minimum=2)
     n = arrays[0].shape[0]
@@ -541,8 +570,9 @@ def blomqvist_beta(x: StochasticScalar | npt.ArrayLike, y: StochasticScalar | np
     Returns:
         Blomqvist's beta, in the range -1 to 1.
 
-    Raises:
-        ValueError: If observations are not finite, or if the variables differ in their number of simulations.
+    Notes:
+        The underlying validation raises ValueError if observations are not finite, or if the variables differ in
+        their number of simulations.
     """
     return float(blomqvist_beta_matrix([x, y])[0, 1])
 

@@ -34,6 +34,9 @@ def _log_expm1_positive(x: np.ndarray) -> np.ndarray:
 
     Args:
         x: Loss values at which to evaluate the calculation.
+
+    Returns:
+        Elementwise logarithms of exp(x) minus one for positive x.
     """
     return np.where(x > 40, x + np.log1p(-np.exp(-x)), np.log(np.expm1(x)))
 
@@ -45,6 +48,10 @@ def _scaled_power_integral(log_scale: float, exponent: float, t_: np.ndarray) ->
         log_scale: Logarithm of the characteristic loss scale.
         exponent: Exponent controlling the power integral.
         t_: Log-loss or transformed integration coordinate.
+
+    Returns:
+        Integrals from zero to each t_ of exp(log_scale + exponent * u),
+        including the constant-integrand limit when exponent is zero.
     """
     if exponent == 0:
         return np.exp(log_scale + np.log(t_))
@@ -64,6 +71,9 @@ def _pareto_lev(d: np.ndarray, shape: float, scale: float) -> np.ndarray:
         d: Policy limits in loss units.
         shape: Positive Pareto tail index.
         scale: Minimum loss of the Pareto distribution.
+
+    Returns:
+        Expected losses capped at each d, equal to d below the minimum loss.
     """
     x = np.maximum(d, scale)
     log_ratio = np.log(x) - np.log(scale)
@@ -79,6 +89,10 @@ def _gpd_lev(d: np.ndarray, shape: float, scale: float) -> np.ndarray:
         d: Policy limits relative to the location.
         shape: GPD tail shape, including zero and negative values.
         scale: Positive GPD scale.
+
+    Returns:
+        Expected nonnegative GPD losses capped at max(d, 0), respecting
+        the finite upper endpoint when shape is negative.
     """
     x = np.maximum(d, 0)
     if shape < 0:
@@ -106,8 +120,31 @@ def _capped_count(d: np.ndarray, moment: np.ndarray, survival: np.ndarray) -> np
         d: Policy limits in count units, which need not be integers.
         moment: First moments truncated at the integer parts of the limits.
         survival: Probabilities of exceeding the integer parts of the limits.
+
+    Returns:
+        Capped count expectations at each d, equal to d for nonpositive limits.
     """
     return np.where(d <= 0, d, moment + d * survival)
+
+
+def _geometric_lev(d: np.ndarray, p: float) -> np.ndarray:
+    """Integrate the geometric survival function up to fractional limits.
+
+    Args:
+        d: Policy limits in count units.
+        p: Probability of success.
+
+    Returns:
+        Expected geometric counts capped at each limit.
+    """
+    if p == 1:
+        return np.minimum(d, 0.0)
+    positive = np.maximum(d, 0.0)
+    k = np.floor(positive)
+    log_q = np.log1p(-p)
+    integral = -(1 - p) * np.expm1(k * log_q) / p
+    integral += (positive - k) * np.exp((k + 1) * log_q)
+    return np.where(d < 0, d, integral)
 
 
 def _poisson_lev(d: np.ndarray, mean: float) -> np.ndarray:
@@ -116,6 +153,9 @@ def _poisson_lev(d: np.ndarray, mean: float) -> np.ndarray:
     Args:
         d: Policy limits in count units.
         mean: Nonnegative expected event count.
+
+    Returns:
+        Expected Poisson counts capped at each possibly fractional limit d.
     """
     k = np.floor(d)
     rv = stats.poisson(mean)
@@ -129,6 +169,9 @@ def _binomial_lev(d: np.ndarray, n: float, p: float) -> np.ndarray:
         d: Policy limits in count units.
         n: Number of Bernoulli trials, represented as an integer-valued scalar.
         p: Probability of success on each trial.
+
+    Returns:
+        Expected binomial counts capped at each d, including zero-trial counts.
     """
     trials = int(n)
     k = np.floor(d)
@@ -144,6 +187,9 @@ def _negative_binomial_lev(d: np.ndarray, n: float, p: float) -> np.ndarray:
         d: Policy limits in count units.
         n: Positive negative binomial size parameter.
         p: Probability of success under the failures-before-successes convention.
+
+    Returns:
+        Expected failure counts capped at each possibly fractional limit d.
     """
     k = np.floor(d)
     rv = stats.nbinom(n, p)
@@ -159,6 +205,9 @@ def _hypergeometric_lev(d: np.ndarray, ngood: float, nbad: float, n: float) -> n
         ngood: Number of successful items in the population.
         nbad: Number of unsuccessful items in the population.
         n: Number of items drawn without replacement.
+
+    Returns:
+        Expected successful draws capped at each possibly fractional limit d.
     """
     good, bad, draws = int(ngood), int(nbad), int(n)
     population = good + bad
@@ -179,6 +228,10 @@ def _mbbefd_lev(d: np.ndarray, g: float, b: float) -> np.ndarray:
         d: Policy limits as fractions of the insured value.
         g: Reciprocal of the probability of a total loss.
         b: MBBEFD exposure-curve shape parameter.
+
+    Returns:
+        Expected fractions of insured value capped at d, with full losses
+        capped at one and nonpositive limits returned unchanged.
     """
     x = np.clip(d, 0, 1)
     if g == 1 or b == 0:
@@ -219,6 +272,9 @@ def _uniform_lev(d: np.ndarray, a: float, b: float) -> np.ndarray:
         d: Policy limits in original loss units.
         a: Lower endpoint of the uniform support.
         b: Upper endpoint of the uniform support.
+
+    Returns:
+        Expected uniform losses capped at each d; for a point mass, min(d, a).
     """
     if a == b:
         return np.minimum(d, a)
@@ -235,6 +291,9 @@ def _beta_lev(d: np.ndarray, alpha: float, beta: float, scale: float, loc: float
         beta: Second positive beta shape parameter.
         scale: Width of the bounded support.
         loc: Lower endpoint of the support.
+
+    Returns:
+        Expected scaled and shifted beta losses capped at each d.
     """
     x = np.clip(d - loc, 0, scale)
     u = x / scale
@@ -249,6 +308,9 @@ def _normal_lev(d: np.ndarray, mu: float, sigma: float) -> np.ndarray:
         d: Policy limits in original loss units.
         mu: Normal mean.
         sigma: Positive normal standard deviation.
+
+    Returns:
+        Expected normal losses capped at each d, including the uncapped left tail.
     """
     z = (d - mu) / sigma
     return mu * special.ndtr(z) - sigma * np.exp(stats.norm.logpdf(z)) + d * special.ndtr(-z)
@@ -261,6 +323,9 @@ def _logistic_lev(d: np.ndarray, mu: float, sigma: float) -> np.ndarray:
         d: Policy limits in original loss units.
         mu: Logistic location.
         sigma: Positive logistic scale.
+
+    Returns:
+        Expected logistic losses capped at each d in original loss units.
     """
     z = (d - mu) / sigma
     return np.where(z > 0, mu - sigma * np.logaddexp(0, -z), d - sigma * np.logaddexp(0, z))
@@ -274,6 +339,10 @@ def _students_t_lev(d: np.ndarray, nu: float, mu: float, sigma: float) -> np.nda
         nu: Positive degrees of freedom.
         mu: Student's t location.
         sigma: Positive Student's t scale.
+
+    Returns:
+        Expected Student's t losses capped at each d; negative infinity
+        when nu is at most one because the left first moment diverges.
     """
     if nu <= 1:
         return np.full_like(d, -np.inf)
@@ -289,6 +358,10 @@ def _noncentral_chi_squared_lev(d: np.ndarray, df: float, nonc: float) -> np.nda
         d: Policy limits in original loss units.
         df: Positive degrees of freedom.
         nonc: Nonnegative noncentrality parameter.
+
+    Returns:
+        Expected noncentral chi-squared losses capped at each d,
+        equal to d for nonpositive limits.
     """
     moment = df * stats.ncx2.cdf(d, df + 2, nonc) + nonc * stats.ncx2.cdf(d, df + 4, nonc)
     return np.where(d <= 0, d, moment + d * stats.ncx2.sf(d, df, nonc))
@@ -296,6 +369,7 @@ def _noncentral_chi_squared_lev(d: np.ndarray, df: float, nonc: float) -> np.nda
 
 _REMAINING_LEV_FORMULAS: dict[type[DistributionBase], t.Callable[..., np.ndarray]] = {
     dist.Poisson: _poisson_lev,
+    dist.Geometric: _geometric_lev,
     dist.Binomial: _binomial_lev,
     dist.Bernoulli: _binomial_lev,
     dist.NegBinomial: _negative_binomial_lev,
@@ -374,6 +448,10 @@ def _burr_lev(x: np.ndarray, power: float, shape: float, scale: float) -> np.nda
         power: Positive exponent of the scaled loss.
         shape: Positive Burr shape.
         scale: Positive loss scale.
+
+    Returns:
+        Capped Burr XII expectations, with NaN marking values that require
+        the numerical survival-integration fallback.
     """
     return _gb2_lev(x, power, scale, 1.0, shape)
 
@@ -386,6 +464,10 @@ def _inverse_burr_lev(x: np.ndarray, power: float, shape: float, scale: float) -
         power: Positive exponent of the scaled loss.
         shape: Positive inverse Burr shape.
         scale: Positive loss scale.
+
+    Returns:
+        Capped Burr III expectations, with NaN marking values that require
+        the numerical survival-integration fallback.
     """
     return _gb2_lev(x, power, scale, shape, 1.0)
 
@@ -397,6 +479,10 @@ def _loglogistic_lev(x: np.ndarray, shape: float, scale: float) -> np.ndarray:
         x: Nonnegative limits relative to the location.
         shape: Positive log-logistic tail index.
         scale: Positive loss scale.
+
+    Returns:
+        Capped log-logistic expectations, with NaN marking values that require
+        the numerical survival-integration fallback.
     """
     return _gb2_lev(x, shape, scale, 1.0, 1.0)
 
@@ -408,6 +494,10 @@ def _paralogistic_lev(x: np.ndarray, shape: float, scale: float) -> np.ndarray:
         x: Nonnegative limits relative to the location.
         shape: Positive common Burr power and shape.
         scale: Positive loss scale.
+
+    Returns:
+        Capped paralogistic expectations, with NaN marking values that require
+        the numerical survival-integration fallback.
     """
     return _burr_lev(x, shape, shape, scale)
 
@@ -419,6 +509,10 @@ def _inverse_paralogistic_lev(x: np.ndarray, shape: float, scale: float) -> np.n
         x: Nonnegative limits relative to the location.
         shape: Positive common inverse Burr power and shape.
         scale: Positive loss scale.
+
+    Returns:
+        Capped inverse paralogistic expectations, with NaN marking values
+        that require the numerical survival-integration fallback.
     """
     return _inverse_burr_lev(x, shape, shape, scale)
 
@@ -429,6 +523,9 @@ def _exponential_lev(x: np.ndarray, scale: float) -> np.ndarray:
     Args:
         x: Nonnegative limits relative to the location.
         scale: Positive exponential mean.
+
+    Returns:
+        Expected exponential losses capped at each nonnegative x.
     """
     return _gpd_lev(x, 0.0, scale)
 
@@ -440,6 +537,9 @@ def _gamma_lev(x: np.ndarray, alpha: float, theta: float) -> np.ndarray:
         x: Nonnegative limits relative to the location.
         alpha: Positive gamma shape.
         theta: Positive gamma scale.
+
+    Returns:
+        Expected gamma losses capped at each nonnegative x.
     """
     log_z = np.log(x) - np.log(theta)
     log_sf = _gamma_logsf_coordinate(alpha, log_z)
@@ -455,6 +555,10 @@ def _transformed_gamma_lev(x: np.ndarray, alpha: float, theta: float, tau: float
         alpha: Underlying Gamma shape.
         theta: Positive scale.
         tau: Positive transformation power.
+
+    Returns:
+        Expected transformed Gamma losses capped at each nonnegative x,
+        before adding any location shift.
     """
     if tau == 1:
         return _gamma_lev(x, alpha, theta)
@@ -474,6 +578,10 @@ def _lognormal_lev(x: np.ndarray, mu: float, sigma: float) -> np.ndarray:
         x: Nonnegative limits.
         mu: Mean of log loss.
         sigma: Positive standard deviation of log loss.
+
+    Returns:
+        Expected lognormal losses capped at each nonnegative x,
+        even when the unconditional mean overflows.
     """
     z = _lognormal_coordinate(x, mu, sigma)
     log_x = np.log(x)
@@ -494,6 +602,10 @@ def _weibull_lev(x: np.ndarray, shape: float, scale: float) -> np.ndarray:
         x: Nonnegative limits relative to the location.
         shape: Positive Weibull shape.
         scale: Positive loss scale.
+
+    Returns:
+        Capped Weibull expectations; NaN flags reciprocal shapes above 1e7
+        for the numerical survival-integration fallback.
     """
     a = 1 / shape
     log_z = shape * (np.log(x) - np.log(scale))
@@ -511,6 +623,9 @@ def _gig_lev(x: np.ndarray, p: float, chi: float, psi: float) -> np.ndarray:
         p: GIG index controlling the power of loss in the density.
         chi: Positive inverse-loss coefficient.
         psi: Positive loss coefficient.
+
+    Returns:
+        Expected GIG losses capped at each nonnegative x.
     """
     _, logsf, log_moment, _ = _gig_log_moments(x, p, chi, psi)
     return np.exp(log_moment) + np.exp(np.log(x) + logsf)
@@ -564,6 +679,10 @@ def _inverse_gamma_lev(x: np.ndarray, alpha: float, theta: float) -> np.ndarray:
         x: Nonnegative limits relative to the location.
         alpha: Positive inverse gamma shape.
         theta: Positive inverse gamma scale.
+
+    Returns:
+        Expected inverse gamma losses capped at each nonnegative x,
+        including finite caps when the unconditional mean is infinite.
     """
     return _inverse_generalized_gamma_lev(
         x, alpha, theta, 1.0, lambda log_z: _log_gamma_lower_probability(alpha, log_z)
@@ -578,6 +697,10 @@ def _inverse_transformed_gamma_lev(x: np.ndarray, alpha: float, theta: float, ta
         alpha: Underlying Gamma shape.
         theta: Positive scale.
         tau: Positive inverse transformation power.
+
+    Returns:
+        Expected inverse transformed Gamma losses capped at each nonnegative x,
+        before adding any location shift.
     """
     return _inverse_generalized_gamma_lev(
         x, alpha, theta, tau, lambda log_z: _log_gamma_lower_probability(alpha, log_z)
@@ -591,6 +714,10 @@ def _inverse_weibull_lev(x: np.ndarray, shape: float, scale: float) -> np.ndarra
         x: Nonnegative limits relative to the location.
         shape: Positive inverse Weibull tail index.
         scale: Positive loss scale.
+
+    Returns:
+        Expected inverse Weibull losses capped at each nonnegative x,
+        including finite caps when the unconditional mean is infinite.
     """
     return _inverse_generalized_gamma_lev(x, 1.0, scale, shape, lambda log_z: _log_survival_from_log_hazard(log_z, np))
 
@@ -601,6 +728,9 @@ def _inverse_exponential_lev(x: np.ndarray, scale: float) -> np.ndarray:
     Args:
         x: Nonnegative limits relative to the location.
         scale: Positive loss scale.
+
+    Returns:
+        Expected inverse exponential losses capped at each nonnegative x.
     """
     return _inverse_weibull_lev(x, 1.0, scale)
 
@@ -612,6 +742,10 @@ def _loggamma_lev(x: np.ndarray, alpha: float, beta: float) -> np.ndarray:
         x: Nonnegative limits; the distribution has lower support one.
         alpha: Positive shape of the gamma-distributed log loss.
         beta: Positive scale of the gamma-distributed log loss.
+
+    Returns:
+        Expected log-gamma losses capped at each x, equal to x at or below
+        the lower support endpoint one.
     """
     z = np.log(np.maximum(x, 1)) / beta
     if beta < 1:
@@ -632,6 +766,9 @@ def _inverse_gaussian_lev(x: np.ndarray, mu: float, lambda_: float) -> np.ndarra
         x: Nonnegative limits.
         mu: Positive inverse Gaussian mean.
         lambda_: Positive inverse Gaussian shape.
+
+    Returns:
+        Expected inverse Gaussian losses capped at each nonnegative x.
     """
     value = np.zeros_like(x)
     pos = x > 0
@@ -676,6 +813,10 @@ def _severity_lev(family: type[DistributionBase], p: dict[str, float], d: np.nda
         family: PAL severity distribution class.
         p: Natural distribution parameters, including location where applicable.
         d: Policy limits in original loss units.
+
+    Returns:
+        Expected capped losses in original loss units, with limits below
+        location returned unchanged and NaN for unhandled families.
     """
     formula = _SEVERITY_LEV_FORMULAS.get(family)
     if formula is None:
@@ -693,6 +834,10 @@ def _positive_fallback(family: type[DistributionBase], p: dict[str, float], d: n
         family: PAL distribution class selecting the mathematical parameterisation.
         p: Natural distribution parameter values.
         d: Policy limits in original loss units.
+
+    Returns:
+        Numerically integrated capped expectations in original loss units,
+        preserving the order of the sorted limits.
     """
     loc = p.get("loc", 0.0)
     x = np.maximum(d - loc, 0)
@@ -705,6 +850,13 @@ def _positive_fallback(family: type[DistributionBase], p: dict[str, float], d: n
 
         Args:
             t_: Log-loss or transformed integration coordinate.
+
+        Returns:
+            Log probabilities of loss exceeding loc + exp(t_).
+
+        Raises:
+            RuntimeError: If neither a direct survival kernel nor a frozen distribution
+                is available for the family.
         """
         value = _positive_log_survival_array(family, p, t_)
         if value is not None:
@@ -735,6 +887,10 @@ def _gev_mean(shape: float) -> float:
 
     Args:
         shape: Shape parameter of the distribution, under PAL's parameterisation.
+
+    Returns:
+        Mean of the unit-scale, zero-location GEV when shape is below one,
+        tending to Euler's constant as shape tends to zero.
     """
     if abs(shape) < 1e-5:
         gamma = np.euler_gamma
@@ -750,6 +906,10 @@ def _gev_lev(p: dict[str, float], d: np.ndarray) -> np.ndarray:
     Args:
         p: Natural distribution parameter values.
         d: Policy limits in original loss units.
+
+    Returns:
+        Expected GEV losses capped at each sorted finite limit d,
+        including finite caps for shapes with infinite unconditional mean.
     """
     xi, loc, scale = p["shape"], p["loc"], p["scale"]
     z = (d - loc) / scale
@@ -766,6 +926,9 @@ def _gev_lev(p: dict[str, float], d: np.ndarray) -> np.ndarray:
 
             Args:
                 t_: Log-loss or transformed integration coordinate.
+
+            Returns:
+                Log-survival probabilities at exp(t_) above the finite lower endpoint.
             """
             log_y = -(t_ + np.log(xi) - np.log(scale)) / xi
             return _log_survival_from_log_hazard(log_y, np)
@@ -825,7 +988,10 @@ def _gev_lev(p: dict[str, float], d: np.ndarray) -> np.ndarray:
                 """Evaluate log CDF at transformed loss coordinates.
 
                 Args:
-                    t_: Log-loss or transformed integration coordinate.
+                    t_: Standardized GEV loss coordinates.
+
+                Returns:
+                    Log GEV CDF values at standardized coordinates t_.
                 """
                 return -np.exp(-np.log1p(xi * t_) / xi)
 
@@ -839,8 +1005,18 @@ def limited_expected_value(distribution: DistributionBase, limit: float | np.nda
     """Evaluate the expected capped loss, preserving limit shape and order.
 
     Args:
-        distribution: PAL distribution class or instance used for the calculation.
+        distribution: PAL distribution instance with fixed numeric parameters.
         limit: Policy limit or array of limits; order and shape are preserved.
+
+    Returns:
+        Expected min(X, limit) for each finite limit, with the input shape
+        and order preserved. Nonfinite limits produce NaN; a scalar limit
+        returns a float.
+
+    Raises:
+        TypeError: If the distribution has date-valued parameters or categorical losses.
+        ValueError: If parameters are stochastic or the family has no numeric
+            limited-expected-value implementation.
     """
     family = type(distribution)
     p: dict[str, float] = {}

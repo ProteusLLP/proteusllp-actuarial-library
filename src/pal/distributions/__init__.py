@@ -39,6 +39,7 @@ from .burr_family import Pareto as Pareto
 from .discrete import Bernoulli as Bernoulli
 from .discrete import Binomial as Binomial
 from .discrete import Categorical as Categorical
+from .discrete import Geometric as Geometric
 from .discrete import HyperGeometric as HyperGeometric
 from .discrete import NegBinomial as NegBinomial
 from .discrete import Poisson as Poisson

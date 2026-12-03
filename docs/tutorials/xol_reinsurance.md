@@ -7,8 +7,6 @@ full tower, including reinstatements and aggregate limits.
 ## Prerequisites
 
 ```python
-import numpy as np
-
 from pal import config, set_random_seed
 from pal.contracts import XoL, XoLTower
 from pal.copulas import GumbelCopula

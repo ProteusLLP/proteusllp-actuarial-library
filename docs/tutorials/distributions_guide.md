@@ -7,8 +7,6 @@ and use them.
 ## Setup
 
 ```python
-import numpy as np
-
 from pal import config, set_random_seed
 from pal.distributions import Gamma, LogNormal, Poisson
 from pal.multivariate_distributions import InverseWishart, MultivariateStudentsT
@@ -69,18 +67,17 @@ diagnostics.
 <!--pytest-codeblocks:cont-->
 
 ```python
-import numpy as np
-
 from pal.distributions import Pareto
 
 # The last two losses hit the policy limit; their underlying sizes are unknown.
-losses = np.array([12.0, 15.0, 21.0, 50.0, 50.0])
-censored = np.array([False, False, False, True, True])
+losses = [12.0, 15.0, 21.0, 50.0, 50.0]
+censored = [False, False, False, True, True]
 
 fitted = Pareto.fit(losses, threshold=10.0, censored=censored)
 shape = fitted.parameters["shape"]
 tail_probability = 1.0 - fitted.distribution.cdf(50.0)
-assert shape > 0 and 0 <= tail_probability <= 1
+print("Fitted Pareto shape:", shape)
+print(f"Probability above the policy limit: {tail_probability:.2%}")
 ```
 
 The reporting threshold conditions the likelihood on losses above that
@@ -111,7 +108,7 @@ checking the fitted tail and the average severity of claims reaching a layer.
 
 ```python
 mean_excess_at_50 = fitted.distribution.mean_excess(50.0)
-assert mean_excess_at_50 > 0
+print("Mean excess at 50:", mean_excess_at_50)
 ```
 
 For shape parameters with an infinite first moment, mean excess is infinite.
@@ -304,6 +301,8 @@ operations:
 <!--pytest.mark.skip-->
 
 ```python
+import numpy as np
+
 loss = LogNormal(mu=14, sigma=0.5).generate()
 
 # Arithmetic
@@ -352,10 +351,10 @@ binomial_fit = Binomial.fit([1, 3, 2, 0, 4], n=8)
 normal_fit = Normal.fit([-1.5, 0.2, 1.0, 1.8, 3.1])
 category_fit = Categorical.fit(["motor", "property", "motor"])
 
-assert poisson_fit.parameters["mean"] > 0
-assert 0 < binomial_fit.parameters["p"] < 1
-assert normal_fit.parameters["sigma"] > 0
-assert category_fit.parameters["probabilities"] == [2 / 3, 1 / 3]
+print("Poisson estimates:", poisson_fit.parameters)
+print("Binomial estimates:", binomial_fit.parameters)
+print("Normal estimates:", normal_fit.parameters)
+print("Categorical probabilities:", category_fit.parameters)
 ```
 
 For binomial fitting, the trial count `n` must be known. Hypergeometric

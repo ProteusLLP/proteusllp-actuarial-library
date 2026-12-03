@@ -39,8 +39,8 @@ class ContractResults:
         """Create a new contract results object.
 
         Args:
-            recoveries (FreqSevSims): Object representing the recoveries.
-            reinstatement_premium (np.ndarray | None): Optional Array representing the
+            recoveries: Object representing the recoveries.
+            reinstatement_premium: Optional stochastic scalar representing the
                 reinstatement premium.
         """
         self.recoveries = recoveries
@@ -79,18 +79,18 @@ class XoL:
         """Initialize a new XoL layer.
 
         Args:
-            name (str): The name of the XoL layer.
-            limit (float): The limit of coverage.
-            excess (float): The excess amount.
-            premium (float): The premium amount.
-            reinstatement_cost (list[float] | None, optional): The reinstatement cost
+            name: The name of the XoL layer.
+            limit: The limit of coverage.
+            excess: The excess amount.
+            premium: The premium amount.
+            reinstatement_cost: The reinstatement cost
                 as a fraction of the base
                 premium, by reinstatement. Defaults to None.
-            aggregate_limit (float, optional): The aggregate limit. Defaults to None.
-            aggregate_deductible (float, optional): The aggregate deductible.
+            aggregate_limit: The aggregate limit. Defaults to None.
+            aggregate_deductible: The aggregate deductible.
                 Defaults to None.
-            franchise (float, optional): The franchise amount. Defaults to None.
-            reverse_franchise (float, optional): The reverse franchise amount.
+            franchise: The franchise amount. Defaults to None.
+            reverse_franchise: The reverse franchise amount.
                 Defaults to None.
 
         Raises:
@@ -125,7 +125,7 @@ class XoL:
         """Apply the XoL contract to a set of claims.
 
         Args:
-            claims (FreqSevSims): The simulated claims to apply the contract to.
+            claims: The simulated claims to apply the contract to.
 
         Returns:
             ContractResults: The results of applying the contract.
@@ -205,28 +205,26 @@ class XoL:
         probability of attachment, the probability of vertical exhaustion and the
         probability of horizontal exhaustion.
 
+        Vertical exhaustion is the probability that at least one eligible claim
+        reaches the layer's upper endpoint in a simulation, before aggregate
+        limits or deductibles. Simulations with no claims count as non-exhausted.
+
         Args:
-            gross_losses (FreqSevSims): Object representing the gross losses.
-            aggregate_recoveries (StochasticScalar): Array of aggregate recoveries.
-
-        Returns:
-            None
-
+            gross_losses: Object representing the gross losses.
+            aggregate_recoveries: Array of aggregate recoveries.
         """
         mean = aggregate_recoveries.mean()
         sd = aggregate_recoveries.std()
         count = (aggregate_recoveries > 0).sum()
-        vertical_exhaust: FreqSevSims = np.maximum(gross_losses - self.limit + self.excess, 0)  # type: ignore[assignment]
-        aggregate_vertical_exhaust = vertical_exhaust.aggregate()
-
-        v_count = (aggregate_vertical_exhaust > 0).sum()
+        exhausted_simulations = gross_losses.sim_index[gross_losses.values >= self.excess + self.limit]
+        v_count = int((xp.bincount(exhausted_simulations, minlength=gross_losses.n_sims) > 0).sum())
         h_count = (aggregate_recoveries >= self.aggregate_limit).sum()
 
         self.summary = {
             "mean": mean,
             "std": sd,
             "prob_attach": count / aggregate_recoveries.n_sims,
-            "prob_vert_exhaust": v_count / len(gross_losses.values),
+            "prob_vert_exhaust": v_count / gross_losses.n_sims,
             "prob_horizonal_exhaust": (
                 h_count / aggregate_recoveries.n_sims if self.aggregate_limit != np.inf else 0.0
             ),
@@ -290,21 +288,21 @@ class XoLTower:
         """Create an XoL Tower.
 
         Args:
-            limit (list[float]): A list of limits for each layer.
-            excess (list[float]): A list of excesses for each layer.
-            premium (list[float]): The premium for each layer.
-            name (list[str], optional): A list of names for each layer.
+            limit: A list of limits for each layer.
+            excess: A list of excesses for each layer.
+            premium: The premium for each layer.
+            name: A list of names for each layer.
                 Defaults to None.
-            reinstatement_cost (list[list[float]] | None, optional): A list of
+            reinstatement_cost: A list of
                 reinstatement costs for each reinstatement for each layer.
                 Defaults to None.
-            aggregate_deductible (list[float], optional): The aggregate
+            aggregate_deductible: The aggregate
                 deductible. Defaults to None.
-            aggregate_limit (list[float], optional): The aggregate limit.
+            aggregate_limit: The aggregate limit.
                 Defaults to None.
-            franchise (list[float], optional): The franchise amount.
+            franchise: The franchise amount.
                 Defaults to None.
-            reverse_franchise (list[float], optional): The reverse franchise
+            reverse_franchise: The reverse franchise
                 amount. Defaults to None.
         """
         self.limit = limit
@@ -332,8 +330,8 @@ class XoLTower:
     def apply(self, claims: FreqSevSims) -> ContractResults:
         """Applies the XoL Tower to a set of claims.
 
-        Parameters:
-            claims (FreqSevSims): The set of claims to apply the XoL Tower to.
+        Args:
+            claims: The set of claims to apply the XoL Tower to.
 
         Returns:
             ContractResults: The results of applying the XoL Tower to the claims.

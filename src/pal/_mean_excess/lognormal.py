@@ -20,6 +20,9 @@ def _lognormal_center(mu: float) -> tuple[float, float]:
 
     Args:
         mu: Mean of log loss, used to compute the high-precision centring correction.
+
+    Returns:
+        Rounded median and the correction to its logarithm.
     """
     center = float(np.exp(mu))
     # One compensated constant per log-location, not per threshold.
@@ -36,6 +39,9 @@ def _lognormal_coordinate(ds: np.ndarray, mu: float, sigma: float) -> np.ndarray
         ds: Positive loss thresholds.
         mu: Mean of log loss.
         sigma: Standard deviation of log loss.
+
+    Returns:
+        Standardised log-attachment coordinates.
     """
     z = (np.log(ds) - mu) / sigma
     if sigma < 1e-4 and -700 < mu < 700:
@@ -51,6 +57,9 @@ def _lognormal_fraction_excess(z: np.ndarray, sigma: float) -> np.ndarray:
     Args:
         z: Dimensionless transformed loss coordinate.
         sigma: Positive dispersion parameter; log-scale for LogNormal.
+
+    Returns:
+        Mean excess relative to the attachment, from the Mills-ratio difference.
     """
     y = z - sigma
     _, correction, difference = _tail_fraction_pair(z, y)
@@ -66,6 +75,9 @@ def _lognormal_series_excess(z: np.ndarray, sigma: float) -> np.ndarray:
     Args:
         z: Dimensionless transformed loss coordinate.
         sigma: Positive dispersion parameter; log-scale for LogNormal.
+
+    Returns:
+        Relative mean excess from the moment series, or NaN for unresolved entries.
     """
     mills = np.sqrt(np.pi / 2) * special.erfcx(z / np.sqrt(2))
     previous = np.ones_like(z)
@@ -92,6 +104,9 @@ def _lognormal_narrow_excess(ds: np.ndarray, z: np.ndarray, sigma: float) -> np.
         ds: Attachment levels, in the original loss units.
         z: Dimensionless transformed loss coordinate.
         sigma: Positive dispersion parameter; log-scale for LogNormal.
+
+    Returns:
+        Mean excess in original loss units for narrow log-normal distributions.
     """
     result = np.empty_like(z)
     tail = z - sigma >= 4
@@ -107,6 +122,12 @@ def _lognormal_tail_excess(sigma: float, d: float, z: float) -> float:
         sigma: Positive dispersion parameter; log-scale for LogNormal.
         d: Attachment or policy limit in loss units.
         z: Dimensionless transformed loss coordinate.
+
+    Returns:
+        Scalar log-normal mean excess in the original loss units.
+
+    Raises:
+        ArithmeticError: If conditional moment integration fails to converge.
     """
     width = 1 / max(1.0, z)
 
@@ -115,6 +136,9 @@ def _lognormal_tail_excess(sigma: float, d: float, z: float) -> float:
 
         Args:
             t: Dimensionless integration coordinate.
+
+        Returns:
+            Rescaled unnormalised conditional normal density.
         """
         u = width * t
         return float(np.exp(-z * u - 0.5 * u**2))
@@ -124,6 +148,9 @@ def _lognormal_tail_excess(sigma: float, d: float, z: float) -> float:
 
         Args:
             t: Dimensionless integration coordinate.
+
+        Returns:
+            Rescaled conditional normal density multiplied by the relative excess.
         """
         # expm1 resolves arbitrarily small conditional excesses.
         u = width * t
@@ -144,6 +171,9 @@ def _lognormal_excess(ds: np.ndarray, mu: float, sigma: float) -> np.ndarray:
         ds: Attachment levels, in the original loss units.
         mu: Distribution location or mean parameter, under PAL's parameterisation.
         sigma: Positive dispersion parameter; log-scale for LogNormal.
+
+    Returns:
+        Log-normal mean excess at each attachment.
     """
     log_x = np.log(ds)
     z = _lognormal_coordinate(ds, mu, sigma)

@@ -39,6 +39,9 @@ def _array(values: t.Any) -> np.ndarray:
 
     Args:
         values: Values to encode or decode in their stored order.
+
+    Returns:
+        Host NumPy array of the supplied values.
     """
     return np.asarray(asnumpy(values))
 
@@ -48,6 +51,12 @@ def _dtype(values: np.ndarray) -> str:
 
     Args:
         values: Values to encode or decode in their stored order.
+
+    Returns:
+        NumPy dtype string describing the serialized values.
+
+    Raises:
+        TypeError: If the dtype is not supported by the serialization format.
     """
     if values.dtype.kind not in "biufUSM":
         raise TypeError(f"Cannot serialize values with dtype {values.dtype!s}")
@@ -59,6 +68,9 @@ def _encode(value: t.Any) -> str:
 
     Args:
         value: Value to encode, decode or evaluate.
+
+    Returns:
+        JSON representation of the scalar value.
     """
     if isinstance(value, np.datetime64):
         value = str(value)
@@ -75,14 +87,17 @@ def _row(
     """Construct the serialized record for a variable entry.
 
     Args:
-        dtype: Data type of the stored values.
-        event: Event index within the simulation.
-        group: Identifier grouping records belonging to one leaf.
-        kind: Type identifier describing the stored PAL leaf.
-        n_sims: Number of simulations represented by the data.
         path: Ordered dimension keys identifying the variable leaf.
+        kind: Type identifier describing the stored PAL leaf.
+        dtype: Data type of the stored values.
+        n_sims: Number of simulations represented by the data.
+        group: Identifier grouping records belonging to one leaf.
         simulation: Simulation index represented by the record.
+        event: Event index within the simulation.
         value: Value to encode, decode or evaluate.
+
+    Returns:
+        Tuple containing the schema version and the supplied record fields.
     """
     return (_SCHEMA, path, kind, dtype, n_sims, group, simulation, event, value)
 
@@ -96,6 +111,10 @@ def to_dataframe(variable: ProteusVariable[t.Any]) -> pd.DataFrame:
 
     Args:
         variable: PAL variable to convert or serialize.
+
+    Returns:
+        Long-form DataFrame containing the hierarchy, leaf types, values and coupling
+        metadata.
     """
     rows: list[tuple[str, str, str, str, int, int, int, int, str]] = []
     group_ids: dict[int, int] = {}
@@ -104,8 +123,13 @@ def to_dataframe(variable: ProteusVariable[t.Any]) -> pd.DataFrame:
         """Traverse the variable hierarchy and serialize its leaves.
 
         Args:
-            path: Ordered dimension keys identifying the variable leaf.
             value: Value to encode, decode or evaluate.
+            path: Ordered dimension keys identifying the variable leaf.
+
+        Raises:
+            TypeError: If frequency-severity simulation indices are not integers.
+            ValueError: If a dimension is empty or frequency-severity simulation indices
+                are out of range.
         """
         if isinstance(value, ProteusVariable):
             if not value.values:
@@ -164,6 +188,12 @@ def _parse_path(value: t.Any) -> tuple[tuple[str, str], ...]:
 
     Args:
         value: Value to encode, decode or evaluate.
+
+    Returns:
+        Tuple of dimension-name and label pairs in hierarchy order.
+
+    Raises:
+        ValueError: If the encoded path is malformed, empty or repeats a dimension name.
     """
     try:
         path = json.loads(value)
@@ -185,8 +215,14 @@ def _decode(values: t.Iterable[t.Any], dtype: str) -> np.ndarray:
     """Decode a stored value into its original representation.
 
     Args:
-        dtype: Data type of the stored values.
         values: Values to encode or decode in their stored order.
+        dtype: Data type of the stored values.
+
+    Returns:
+        NumPy array of decoded values with the stored dtype.
+
+    Raises:
+        ValueError: If the values cannot be decoded or the dtype is unsupported.
     """
     try:
         parsed = [json.loads(value) for value in values]
@@ -199,11 +235,17 @@ def _decode(values: t.Iterable[t.Any], dtype: str) -> np.ndarray:
 
 
 def _unique(frame: pd.DataFrame, column: str) -> t.Any:
-    """Return unique values in their original order.
+    """Extract the sole distinct value from a leaf metadata column.
 
     Args:
-        column: Column containing the stored data.
         frame: Data frame containing the serialized variable records.
+        column: Column containing the stored data.
+
+    Returns:
+        The single distinct value in the specified metadata column.
+
+    Raises:
+        ValueError: If the column does not contain exactly one distinct value.
     """
     values = frame[column].unique()
     if len(values) != 1:
@@ -216,6 +258,14 @@ def _restore_leaf(frame: pd.DataFrame) -> t.Any:
 
     Args:
         frame: Data frame containing the serialized variable records.
+
+    Returns:
+        Restored deterministic value, stochastic scalar or frequency-severity simulation
+        object.
+
+    Raises:
+        ValueError: If the leaf type, simulation count, event indices or empty-event
+            markers are invalid.
     """
     kind = _unique(frame, _KIND)
     dtype = str(_unique(frame, _DTYPE))
@@ -272,6 +322,13 @@ def _from_pal_frame(frame: pd.DataFrame) -> ProteusVariable[t.Any]:
 
     Args:
         frame: Data frame containing the serialized variable records.
+
+    Returns:
+        Reconstructed variable hierarchy with stored coupling groups restored.
+
+    Raises:
+        ValueError: If the schema, leaf metadata or coupling markers are invalid, or no
+            leaves exist.
     """
     if frame.empty or not set(_COLUMNS).issubset(frame.columns):
         raise ValueError("Missing PAL serialization columns")
@@ -302,6 +359,13 @@ def _from_pal_frame(frame: pd.DataFrame) -> ProteusVariable[t.Any]:
         Args:
             items: Ordered dimension entries to process.
             level: Current depth in the nested variable hierarchy.
+
+        Returns:
+            Nested variable at the requested hierarchy level.
+
+        Raises:
+            ValueError: If the dimension structure is inconsistent or a path is both a
+                leaf and a dimension.
         """
         dimensions = {path[level][0] for path, _ in items if len(path) > level}
         if len(dimensions) != 1 or any(len(path) <= level for path, _ in items):
@@ -337,10 +401,18 @@ def from_dataframe(
     start at any integer, but all dimension labels must use the same IDs.
 
     Args:
-        dim_name: Name of the dimension indexing the restored entries.
         frame: Data frame containing the serialized variable records.
-        simulation_column: Name of the column containing simulation indices.
+        dim_name: Name of the dimension indexing the restored entries.
         values_column: Name of the column containing variable values.
+        simulation_column: Name of the column containing simulation indices.
+
+    Returns:
+        Restored variable, with each imported stochastic leaf aligned to its simulation
+        IDs.
+
+    Raises:
+        ValueError: If required columns or labels are missing, the table is empty, or
+            simulation IDs or labels are inconsistent.
     """
     if _VERSION in frame.columns:
         return _from_pal_frame(frame)

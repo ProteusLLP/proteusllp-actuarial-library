@@ -42,16 +42,6 @@ class MultivariateNormal(MultivariateDistributionBase):
 
     where :math:`\mu` is the mean vector and :math:`\Sigma` is a symmetric
     positive-definite covariance matrix.
-
-    Parameters:
-        mean: Mean of each component.
-        covariance: Covariance matrix :math:`\Sigma`.
-        component_names: Optional names for the components.
-        dim_name: Name of the component dimension.
-        repair: "higham" (default) repairs invalid correlations, warning when changed;
-            "none" requires a valid matrix.
-        weights: Optional positive vector of Higham row/column weights.
-        pattern: Optional index pairs of correlations to hold fixed.
     """
 
     def __init__(
@@ -71,13 +61,13 @@ class MultivariateNormal(MultivariateDistributionBase):
         covariance diagonal is preserved.
 
         Args:
-            component_names: Names of the simulated components, in their parameter-vector order.
-            covariance: Covariance matrix of the component vector.
-            dim_name: Name of the dimension indexing the simulated components.
             mean: Mean vector in component order.
-            pattern: Optional correlation constraints or missing-entry pattern for matrix repair.
+            covariance: Covariance matrix of the component vector.
+            component_names: Names of the simulated components, in their parameter-vector order.
+            dim_name: Name of the dimension indexing the simulated components.
             repair: Whether to repair a correlation matrix that is not positive semidefinite.
             weights: Optional weights for the correlation matrix repair.
+            pattern: Optional correlation constraints or missing-entry pattern for matrix repair.
         """
         self.mean, parameter_names = _validate_parameter_vector(mean, "mean")
         super().__init__(
@@ -115,11 +105,14 @@ class MultivariateNormal(MultivariateDistributionBase):
         return tuple(self.mean)
 
     def _generate_matrix(self, n_sims: int, rng: RandomGenerator) -> t.Any:
-        """Generate a simulation-by-component matrix of joint draws.
+        """Generate joint draws with components in rows and simulations in columns.
 
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Backend array with components in rows and simulations in columns.
         """
         mean = _parameter_matrix(self.mean, n_sims, rng)
         chol = _rng_value(self._chol, rng)
@@ -131,6 +124,14 @@ class MultivariateNormal(MultivariateDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Joint log density as a scalar for a fixed observation or a coupled stochastic
+            scalar for simulation-indexed inputs.
+
+        Raises:
+            ValueError: If observations and stochastic parameters have incompatible simulation
+                counts.
         """
         observations, stochastic_inputs = _observation_matrix(x, self.dimension)
         n_sims = max(observations.shape[1], _parameter_n_sims(self.mean) or 1)
@@ -162,17 +163,6 @@ class MultivariateStudentsT(MultivariateDistributionBase):
     scale matrix. When :math:`\nu>2`, the covariance matrix is
     :math:`\nu\Sigma/(\nu-2)`.
 
-    Parameters:
-        nu: Degrees of freedom :math:`\nu`.
-        mean: Location of each component.
-        scale: Symmetric positive-definite scale matrix :math:`\Sigma`.
-        component_names: Optional names for the components.
-        dim_name: Name of the component dimension.
-        repair: "higham" (default) repairs invalid correlations, warning when changed;
-            "none" requires a valid matrix.
-        weights: Optional positive vector of Higham row/column weights.
-        pattern: Optional index pairs of correlations to hold fixed.
-
     Attributes:
         nu: Degrees of freedom of the multivariate Student's t distribution.
     """
@@ -195,14 +185,17 @@ class MultivariateStudentsT(MultivariateDistributionBase):
         scale-matrix diagonal is preserved.
 
         Args:
+            nu: Degrees of freedom of the Student's t distribution.
+            mean: Mean vector in component order.
+            scale: Positive-definite scale matrix for the matrix distribution.
             component_names: Names of the simulated components, in their parameter-vector order.
             dim_name: Name of the dimension indexing the simulated components.
-            mean: Mean vector in component order.
-            nu: Degrees of freedom of the Student's t distribution.
-            pattern: Optional correlation constraints or missing-entry pattern for matrix repair.
             repair: Whether to repair a correlation matrix that is not positive semidefinite.
-            scale: Positive-definite scale matrix for the matrix distribution.
             weights: Optional weights for the correlation matrix repair.
+            pattern: Optional correlation constraints or missing-entry pattern for matrix repair.
+
+        Raises:
+            ValueError: If nu is nonfinite or nonpositive.
         """
         raw_nu = nu.values if isinstance(nu, StochasticScalar) else nu
         backend_nu = xp.asarray(to_backend(raw_nu))
@@ -245,11 +238,14 @@ class MultivariateStudentsT(MultivariateDistributionBase):
         return (self.nu, *self.mean)
 
     def _generate_matrix(self, n_sims: int, rng: RandomGenerator) -> t.Any:
-        """Generate a simulation-by-component matrix of joint draws.
+        """Generate joint draws with components in rows and simulations in columns.
 
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Backend array with components in rows and simulations in columns.
         """
         mean = _parameter_matrix(self.mean, n_sims, rng)
         nu = _rng_value(self.nu.values if isinstance(self.nu, StochasticScalar) else self.nu, rng)
@@ -263,6 +259,14 @@ class MultivariateStudentsT(MultivariateDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Joint log density as a scalar for a fixed observation or a coupled stochastic
+            scalar for simulation-indexed inputs.
+
+        Raises:
+            ValueError: If observations and stochastic parameters have incompatible simulation
+                counts.
         """
         observations, stochastic_inputs = _observation_matrix(x, self.dimension)
         parameter_n_sims = _parameter_n_sims(self._parameters) or 1

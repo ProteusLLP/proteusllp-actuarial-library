@@ -20,9 +20,15 @@ def _gb2_log_regularized_beta(alpha: float, beta: float, log_z: np.ndarray) -> n
     """Stable log I_z(alpha, beta), including probabilities below float underflow.
 
     Args:
-        alpha: First shape parameter of the gamma or beta family.
-        beta: Second shape or gamma scale parameter, according to the family.
-        log_z: Logarithm of the dimensionless transformed loss coordinate.
+        alpha: First shape parameter of the regularised incomplete beta function.
+        beta: Second shape parameter of the regularised incomplete beta function.
+        log_z: Natural logarithm of the beta function argument z.
+
+    Returns:
+        Log regularised incomplete-beta probabilities with the same shape as log_z.
+
+    Raises:
+        ArithmeticError: If the small-argument hypergeometric correction is nonfinite or nonpositive.
     """
     log_z = np.asarray(log_z, dtype=float)
     z = np.exp(log_z)
@@ -80,6 +86,9 @@ def _gb2_terms(x: np.ndarray, pars: dict[str, float]) -> tuple[np.ndarray, np.nd
     Args:
         x: Positive losses in original loss units.
         pars: Natural GB2 parameters a, b, p and q.
+
+    Returns:
+        Pair of log-density and log-survival arrays, each matching the shape of x.
     """
     log_x = np.log(x)
     return _gb2_logpdf(log_x, pars), _gb2_logsf(log_x, pars)
@@ -98,14 +107,21 @@ def _fit_gb2(
     """Fit the four-parameter GB2 distribution in log-parameter coordinates.
 
     Args:
-        distribution: PAL distribution class or instance used for the calculation.
-        x: Loss values at which to evaluate the calculation.
+        distribution: PAL distribution class to fit.
+        x: Recorded observations, including censoring limits, after input validation.
         censored: Indicators that observations are right-censored at their recorded values.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        threshold: Left-truncation threshold used in the conditional likelihood.
         optimizer: Numerical optimiser used for non-analytical fitting.
         optimizer_options: Options passed to the selected SciPy optimiser.
         initial_parameters: Optional natural starting estimates.
+
+    Returns:
+        FitResult with the fitted four-parameter distribution, conditional likelihood,
+        information criteria and optimisation diagnostics.
+
+    Raises:
+        RuntimeError: If numerical optimisation cannot obtain a finite GB2 likelihood.
     """
     center, iqr = _log_location_scale(x, censored, weights)
     shape = float(np.clip(2 * np.log(3) / iqr, 0.05, 100.0))
@@ -116,7 +132,10 @@ def _fit_gb2(
         """Convert trial optimisation coordinates to distribution parameters.
 
         Args:
-            params: Distribution parameter values in the family's natural coordinates.
+            params: Trial GB2 parameter vector in log coordinates.
+
+        Returns:
+            Positive natural GB2 parameters a, b, p and q obtained by exponentiating the trial coordinates.
         """
         return dict(zip(("a", "b", "p", "q"), (float(np.exp(v)) for v in params), strict=False))
 
@@ -135,6 +154,10 @@ def _fit_gb2(
 
         Args:
             params: Distribution parameter values in the family's natural coordinates.
+
+        Returns:
+            Weighted log-likelihood conditional on the truncation threshold, including the
+            compressed censoring contributions, or negative infinity if it is nonfinite.
         """
         density = _gb2_logpdf(log_observed, params)
         survival = _gb2_logsf(survival_points, params) if survival_points.size else np.empty(0)
@@ -148,6 +171,9 @@ def _fit_gb2(
 
         Args:
             v: Trial parameter vector in unconstrained optimisation coordinates.
+
+        Returns:
+            Negative log-likelihood, or a penalty of 1e100 for a nonfinite trial likelihood.
         """
         with np.errstate(over="ignore", invalid="ignore", divide="ignore", under="ignore"):
             ll = likelihood(transform(v))

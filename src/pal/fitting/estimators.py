@@ -36,14 +36,22 @@ def _fit_other(
     """Fit additional two- and three-parameter severity distributions.
 
     Args:
-        distribution: PAL distribution class or instance used for the calculation.
-        x: Loss values at which to evaluate the calculation.
+        distribution: PAL distribution class to fit.
+        x: Recorded observations, including censoring limits, after input validation.
         censored: Indicators that observations are right-censored at their recorded values.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        threshold: Left-truncation threshold used in the conditional likelihood.
         optimizer: Numerical optimiser used for non-analytical fitting.
         optimizer_options: Options passed to the selected SciPy optimiser.
         initial_parameters: Optional natural starting estimates.
+
+    Returns:
+        FitResult with the selected severity family, fitted natural parameters, conditional
+        likelihood, information criteria and optimisation diagnostics.
+
+    Raises:
+        ValueError: If LogGamma observations fall below its lower support endpoint of one.
+        RuntimeError: If numerical optimisation cannot obtain a finite likelihood.
     """
     from .. import distributions as _distributions
 
@@ -151,6 +159,10 @@ def _fit_other(
 
         Args:
             raw: Trial parameters in unconstrained optimisation coordinates.
+
+        Returns:
+            Natural parameters for the selected family, including fixed zero locations where
+            applicable and support-constrained shape and location for GEV.
         """
         if family is _distributions.GeneralizedInverseGaussian:
             return {"p": float(raw[0]), "chi": float(np.exp(raw[1])), "psi": float(np.exp(raw[2])), "loc": 0.0}
@@ -171,6 +183,10 @@ def _fit_other(
 
         Args:
             pars: Distribution parameter values in the family's natural coordinates.
+
+        Returns:
+            Weighted log-likelihood conditional on the reporting threshold, including censoring,
+            or negative infinity if the truncation probability or likelihood is nonfinite.
         """
         if family in (_distributions.TransformedGamma, _distributions.InverseTransformedGamma):
             return _transformed_gamma_loglik(
@@ -219,6 +235,9 @@ def _fit_other(
 
         Args:
             raw: Trial parameters in unconstrained optimisation coordinates.
+
+        Returns:
+            Negative conditional log-likelihood, or a penalty of 1e100 for a nonfinite trial likelihood.
         """
         with np.errstate(all="ignore"):
             val = loglik(make_params(raw))
@@ -229,6 +248,10 @@ def _fit_other(
 
         Args:
             params: Natural distribution parameters.
+
+        Returns:
+            Optimisation vector in the selected family's parameter order, using log-positive
+            coordinates, a linear GIG p coordinate, and support-safe scaled coordinates for GEV.
         """
         if family is _distributions.Gumbel:
             return np.array([np.log(params["scale"]), (params["loc"] - median) / spread])
@@ -288,14 +311,21 @@ def _fit_gpd_free_location(
     """Estimate GPD shape, scale and location subject to support constraints.
 
     Args:
-        distribution: PAL distribution class or instance used for the calculation.
-        x: Loss values at which to evaluate the calculation.
+        distribution: PAL distribution class to fit.
+        x: Recorded observations, including censoring limits, after input validation.
         c: Right-censoring indicators aligned with the observations.
         w: Observation weights aligned with the observations.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        threshold: Left-truncation threshold used in the conditional likelihood.
         optimizer: Numerical optimiser used for non-analytical fitting.
         optimizer_options: Options passed to the selected SciPy optimiser.
         initial_parameters: Optional natural starting estimates.
+
+    Returns:
+        FitResult with the estimated GPD shape, scale and location, conditional likelihood,
+        information criteria and optimisation diagnostics.
+
+    Raises:
+        RuntimeError: If the optimisation attempts cannot obtain a finite three-parameter GPD likelihood.
     """
     smallest = float(np.min(x))
     delta = max(smallest * 1e-8, 1e-9)
@@ -309,6 +339,10 @@ def _fit_gpd_free_location(
 
         Args:
             raw: Trial parameters in unconstrained optimisation coordinates.
+
+        Returns:
+            GPD shape, positive scale and a location below the smallest observation,
+            with the shape constrained to retain the observed support.
         """
         # Keeping the location below the smallest observation avoids invalid
         # density evaluations.
@@ -322,6 +356,9 @@ def _fit_gpd_free_location(
 
         Args:
             raw: Trial parameters in unconstrained optimisation coordinates.
+
+        Returns:
+            Negative conditional GPD log-likelihood, or a penalty of 1e100 for a nonfinite trial likelihood.
         """
         with np.errstate(over="ignore", divide="ignore", invalid="ignore", under="ignore"):
             ll = _log_likelihood(distribution, transform(raw), x, c, w, threshold)
@@ -332,6 +369,9 @@ def _fit_gpd_free_location(
 
         Args:
             loc0: Trial location below the smallest observation.
+
+        Returns:
+            Initial support-safe shape, log-scale and log-distance coordinates for the trial location.
         """
         xi0, sigma0 = _gpd_initial(x - loc0, c, w)
         largest = float(np.max(x)) - loc0
@@ -352,6 +392,12 @@ def _fit_gpd_free_location(
 
         Args:
             params: Natural GPD shape, scale and location.
+
+        Returns:
+            Support-safe shape, log-scale and log-distance coordinates for the supplied natural parameters.
+
+        Raises:
+            ValueError: If the initial location is too close to or above the smallest observation.
         """
         loc, scale = params["loc"], params["scale"]
         if loc >= max_loc:
@@ -403,11 +449,19 @@ def _fit_exponential(
     """Use the exact censored MLE for an exponential above the threshold.
 
     Args:
-        distribution: PAL distribution class or instance used for the calculation.
-        x: Loss values at which to evaluate the calculation.
+        distribution: PAL distribution class to fit.
+        x: Recorded observations, including censoring limits, after input validation.
         censored: Indicators that observations are right-censored at their recorded values.
         weights: Nonnegative observation weights; zero-weight observations are excluded.
-        threshold: Reporting threshold for fitting, or attachment for mean excess.
+        threshold: Left-truncation threshold used in the conditional likelihood.
+
+    Returns:
+        FitResult with the exact censored exponential scale estimate, fixed zero location,
+        conditional likelihood and information criteria.
+
+    Raises:
+        ValueError: If the weighted uncensored count or weighted total excess above the
+            threshold is nonpositive, so the scale is not identifiable.
     """
     events = float(np.sum(weights[~censored]))
     total = float(np.sum(weights * (x - threshold)))
