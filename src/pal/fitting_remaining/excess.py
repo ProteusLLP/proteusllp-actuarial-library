@@ -321,6 +321,13 @@ def mean_excess_remaining(
             out = _student_t_excess(pars["nu"], pars["mu"], pars["sigma"], d)
         elif family is _distributions.NonCentralChiSquared:
             out = _ncx2_excess(pars["df"], pars["nonc"], d)
+        elif family is _distributions.Geometric:
+            p = pars["p"]
+            mean = (1 - p) / p
+            # Memorylessness, including fractional attachments and deep tails.
+            out = np.where(d < 0, mean - d, mean + (1 - (d - np.floor(d))))
+            if p == 1:
+                out[d >= 0] = np.nan
         else:
             # Counts: truncated first moment divided by strict survival.
             k = np.floor(d)
