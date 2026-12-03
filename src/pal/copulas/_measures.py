@@ -567,8 +567,10 @@ def _gamma_log_density(delta: float, shape: float) -> float:
     # This is the scalar hot path in the root finder for grid endpoints.
     # Avoid allocating NumPy arrays for each scalar evaluation.
     if abs(delta) >= 0.25:
-        # expm1 overflows only for a positive offset far beyond the density cut.
-        return -math.inf if delta > 709 else -shape * (math.expm1(delta) - delta)
+        try:
+            return -shape * (math.expm1(delta) - delta)
+        except OverflowError:
+            return -math.inf
     term = delta
     total = 0.0
     for order in range(2, 24):

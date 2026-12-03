@@ -64,7 +64,9 @@ def test_two_independent_betas_give_the_moments_of_the_gamma_construction(dof):
     for n in (0, 1, 3):
         power = 2 * n + 1
         expected = reference_value(
-            "two-beta-moment", (dof, power), lambda: _beta_expectation(dof, lambda b, s: _t_of(b, s) ** power)
+            "two-beta-moment",
+            (dof, power),
+            lambda power=power: _beta_expectation(dof, lambda b, s: _t_of(b, s) ** power),
         )
         assert expected == pytest.approx(moments[n], rel=1e-7)
 
@@ -82,7 +84,8 @@ def test_the_arcsine_of_t_has_mean_pi_over_six_under_the_two_beta_representation
 def test_expansion_agrees_with_direct_integration_over_the_two_betas(dof, rho):
     """1 - rho_S = (6 / pi) E[arcsin T - arcsin(rho T)], integrated over B and S."""
     direct = SIX_OVER_PI * reference_value(
-        "two-beta-expansion", (dof, rho),
+        "two-beta-expansion",
+        (dof, rho),
         lambda: _beta_expectation(dof, lambda b, s: math.asin(_t_of(b, s)) - math.asin(rho * _t_of(b, s))),
     )
     w = np.array([(1 - rho) * (1 + rho)])
@@ -208,7 +211,8 @@ def test_expansion_table_leading_coefficients_and_caching():
         rho = 1 - gap
         assert (1 - _student_t_rho(rho, 2 * shape)) / gap == pytest.approx(table.regular_slope[0], rel=1e-3)
     expected = SIX_OVER_PI * reference_value(
-        "two-beta-leading-slope", (shape,),
+        "two-beta-leading-slope",
+        (shape,),
         lambda: _beta_expectation(2 * shape, lambda b, s: math.sqrt(b * (1 - s) / (1 - b))),
     )
     assert table.regular_slope[0] == pytest.approx(expected, rel=1e-7)
@@ -365,6 +369,7 @@ def test_matrices_with_strong_and_weak_pairs_round_trip_for_odd_and_near_odd_dof
 @functools.lru_cache(maxsize=16)
 def _grid_moments(dof: float, count: int) -> np.ndarray:
     """Moments from the FFT grid, an independent computation that is practical down to dof of about 0.005."""
+
     def calculate():
         table = measures._new_moment_table(dof)
         measures._extend_moment_table(table, count)

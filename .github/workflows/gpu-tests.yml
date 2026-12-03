@@ -43,7 +43,7 @@ jobs:
           run = True
           if base and set(base) != {"0"} and os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
               result = subprocess.run(
-                  ["git", "diff", "--name-only", "-z", base, "HEAD"],
+                  ["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD"],
                   capture_output=True, check=False,
               )
               if result.returncode == 0:
