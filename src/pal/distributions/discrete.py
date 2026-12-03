@@ -107,11 +107,14 @@ def _geometric_cdf(x: t.Any, p: t.Any) -> t.Any:
     Returns:
         Cumulative probabilities at the integer parts of x.
     """
-    log_q = xp.log1p(-xp.where(p == 1, 0.5, p))
+    # CuPy where requires array conditions even for scalar parameters.
+    x, p = xp.asarray(x, dtype=float), xp.asarray(p, dtype=float)
+    valid_p = (p > 0) & (p <= 1)
+    log_q = xp.log1p(-xp.where(valid_p & (p < 1), p, 0.5))
     count = xp.maximum(xp.floor(x), 0)
     result = xp.where(x < 0, 0.0, -xp.expm1((count + 1) * log_q))
     result = xp.where((p == 1) & (x >= 0), 1.0, result)
-    return xp.where((p > 0) & (p <= 1), result, xp.nan)
+    return xp.where(valid_p, result, xp.nan)
 
 
 def _geometric_ppf(u: t.Any, p: t.Any) -> t.Any:
@@ -124,6 +127,7 @@ def _geometric_ppf(u: t.Any, p: t.Any) -> t.Any:
     Returns:
         Nonnegative count quantiles, with infinity at one for nondegenerate laws.
     """
+    u, p = xp.asarray(u, dtype=float), xp.asarray(p, dtype=float)
     valid_p = (p > 0) & (p <= 1)
     valid_u = (u >= 0) & (u <= 1)
     safe_p = xp.where(valid_p & (p < 1), p, 0.5)
