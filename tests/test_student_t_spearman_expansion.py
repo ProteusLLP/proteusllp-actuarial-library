@@ -110,9 +110,12 @@ def test_expansion_slope_matches_the_gauss_hypergeometric_closed_form(dof, w):
     expected = reference_value(
         "two-beta-slope",
         (dof, w),
-        lambda: SIX_OVER_PI * sum(
-            scipy.integrate.quad(integrand, lo, hi, epsabs=1e-14, epsrel=1e-12, limit=200)[0]
-            for lo, hi in zip(pieces, pieces[1:], strict=False)
+        lambda: (
+            SIX_OVER_PI
+            * sum(
+                scipy.integrate.quad(integrand, lo, hi, epsabs=1e-14, epsrel=1e-12, limit=200)[0]
+                for lo, hi in zip(pieces, pieces[1:], strict=False)
+            )
         ),
     )
     _, slope = measures._student_t_expansion(dof, np.array([w]))
