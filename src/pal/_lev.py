@@ -127,6 +127,26 @@ def _capped_count(d: np.ndarray, moment: np.ndarray, survival: np.ndarray) -> np
     return np.where(d <= 0, d, moment + d * survival)
 
 
+def _geometric_lev(d: np.ndarray, p: float) -> np.ndarray:
+    """Integrate the geometric survival function up to fractional limits.
+
+    Args:
+        d: Policy limits in count units.
+        p: Probability of success.
+
+    Returns:
+        Expected geometric counts capped at each limit.
+    """
+    if p == 1:
+        return np.minimum(d, 0.0)
+    positive = np.maximum(d, 0.0)
+    k = np.floor(positive)
+    log_q = np.log1p(-p)
+    integral = -(1 - p) * np.expm1(k * log_q) / p
+    integral += (positive - k) * np.exp((k + 1) * log_q)
+    return np.where(d < 0, d, integral)
+
+
 def _poisson_lev(d: np.ndarray, mean: float) -> np.ndarray:
     """Evaluate the Poisson capped expectation using shifted count probabilities.
 
@@ -349,6 +369,7 @@ def _noncentral_chi_squared_lev(d: np.ndarray, df: float, nonc: float) -> np.nda
 
 _REMAINING_LEV_FORMULAS: dict[type[DistributionBase], t.Callable[..., np.ndarray]] = {
     dist.Poisson: _poisson_lev,
+    dist.Geometric: _geometric_lev,
     dist.Binomial: _binomial_lev,
     dist.Bernoulli: _binomial_lev,
     dist.NegBinomial: _negative_binomial_lev,
