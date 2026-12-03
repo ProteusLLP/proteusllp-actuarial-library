@@ -767,6 +767,8 @@ def _draw_active_scenarios(
         return -kwargs.get("scale", 1.0) * xp.log1p(-uniforms)
     if method == "chisquare":
         return 2 * special.gammaincinv(kwargs["df"] / 2, uniforms)
+    if method == "gamma":
+        return kwargs.get("scale", 1.0) * special.gammaincinv(kwargs["shape"], uniforms)
     if method == "integers":
         low = kwargs["low"]
         high = kwargs["high"]

@@ -28,6 +28,7 @@ from .pair import PairCopula
 _multivariate_normal: t.Any = scipy.stats.multivariate_normal
 _multivariate_t: t.Any = scipy.stats.multivariate_t
 _GALAMBOS_BATCH_ELEMENTS = 1_000_000
+_GALAMBOS_EXTREMAL_FUNCTION_THETA = 0.25
 
 
 @functools.lru_cache(maxsize=32)
@@ -296,6 +297,67 @@ def _matrix_extreme_value_cdf(
     return np.asarray(result)
 
 
+def _galambos_extremal_functions(
+    dimension: int, n_sims: int, theta: float, rng: RandomGenerator
+) -> npt.NDArray[np.floating]:
+    r"""Simulate the Galambos copula by successive extremal functions in log space.
+
+    Write the unit-Frechet max-stable vector as the maximum of Poisson spectral
+    functions with independent weights W_j = E_j**p / Gamma(1+p), where p=1/theta
+    and E_j are standard exponentials. At site i the spectral distribution is
+    biased by W_i, so E_i has a Gamma(1+p, 1) distribution instead. Relative
+    to the value at i, the spectral function has log ratios
+    p*(log(E_j) - log(E_i)), with zero at i.
+
+    Visit the sites in order. Propose descending Poisson amplitudes 1/T at i,
+    rejecting any function that would exceed the already determined maxima at
+    earlier sites. Accept the first eligible proposal that exceeds the current
+    maximum at i, or stop when the next amplitude is below that maximum.
+    This is exact extremal-function simulation, without a truncation tolerance.
+    Keeping the maxima and spectral ratios in logarithms avoids overflow
+    and underflow when p is large.
+
+    Args:
+        dimension: Number of copula margins.
+        n_sims: Number of independent simulation paths.
+        theta: Positive Galambos parameter.
+        rng: Backend-compatible Monte Carlo or RQMC random generator.
+
+    Returns:
+        Uniform samples with shape (dimension, n_sims).
+    """
+    power = 1 / theta
+    log_maxima = np.full((dimension, n_sims), -math.inf)
+    for i in range(dimension):
+        times = _draw_scenarios(rng, "exponential", scale=1.0, size=n_sims, scenario_axis=0)
+        active = np.flatnonzero(-np.log(times) > log_maxima[i])
+        while active.size:
+            count = int(active.size)
+            log_amplitude = -np.log(times[active])
+            anchor = _draw_active_scenarios(
+                rng, "gamma", n_sims, active, shape=1 + power, scale=1.0, size=count
+            )
+            exponentials = _draw_active_scenarios(
+                rng, "exponential", n_sims, active, scale=1.0, size=(dimension, count), scenario_axis=1
+            )
+            candidate = log_amplitude + power * (np.log(exponentials) - np.log(anchor))
+            candidate[i] = log_amplitude
+
+            accepted = np.all(candidate[:i] < log_maxima[:i, active], axis=0)
+            accepted_paths = active[accepted]
+            log_maxima[:, accepted_paths] = np.maximum(log_maxima[:, accepted_paths], candidate[:, accepted])
+
+            # Once accepted at the current site, later proposals cannot exceed
+            # its new maximum. Only rejected paths may need further proposals.
+            active = active[~accepted]
+            if active.size:
+                times[active] += _draw_active_scenarios(
+                    rng, "exponential", n_sims, active, scale=1.0, size=int(active.size)
+                )
+                active = active[-np.log(times[active]) > log_maxima[i, active]]
+    return np.exp(-np.exp(-log_maxima))
+
+
 class GalambosCopula(_SingleParameterCopula):
     r"""A class to represent a Galambos copula.
 
@@ -403,8 +465,8 @@ class GalambosCopula(_SingleParameterCopula):
     def _generate_unnormalised(self, n_sims: int, rng: RandomGenerator) -> npt.NDArray[np.floating]:
         """Vectorised simulation from the d-dimensional Galambos copula.
 
-        Exact algorithm based on the max stable / reciprocal Archimedean
-        representation in Mai (2018).
+        Uses site-wise max-stable extremal functions for weak dependence and
+        the reciprocal Archimedean representation in Mai (2018) otherwise.
 
         References:
             Mai, Jan-Frederik. "Exact Simulation of Reciprocal Archimedean Copulas."
@@ -419,9 +481,13 @@ class GalambosCopula(_SingleParameterCopula):
             dimension and one column per simulation.
         """
         d = self.dimension
-        # Independence shortcut if needed
+        # Retain the independence limit where dependence is below floating-point precision.
         if self.theta < 1e-4:
             return _draw_scenarios(rng, "uniform", 0, 1, size=(d, n_sims), scenario_axis=1)
+        # The reciprocal-Archimedean series stops very slowly near independence.
+        # Site-wise extremal functions are exact and usually accept one proposal per site here.
+        if self.theta <= _GALAMBOS_EXTREMAL_FUNCTION_THETA:
+            return _galambos_extremal_functions(d, n_sims, self.theta, rng)
         # Compute c_theta for the Galambos copula in dimension d,
         # S^{-1}(t) = c_theta * t^{-theta}, with c_theta = (num / den)^(-theta). The gamma
         # functions overflow for small theta, so work with logarithms.
@@ -484,8 +550,8 @@ class GalambosCopula(_SingleParameterCopula):
     ) -> ProteusVariable[StochasticScalar]:
         """Generate samples from the Galambos copula.
 
-        Exact algorithm based on the max stable / reciprocal Archimedean
-        representation in Mai (2018).
+        Uses site-wise max-stable extremal functions for weak dependence and
+        the reciprocal Archimedean representation in Mai (2018) otherwise.
 
         Mai, Jan-Frederik. "Exact Simulation of Reciprocal Archimedean Copulas."
         Statistical Probability Letters (2018). arXiv preprint arXiv:1802.09996
