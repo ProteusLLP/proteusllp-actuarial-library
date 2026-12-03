@@ -29,15 +29,6 @@ gamma_var = Gamma(alpha=2.5, theta=2).generate()
 lognormal_var = LogNormal(mu=1, sigma=0.5).generate()
 ```
 
-For heavy-tailed claim severities, the generalized beta prime distribution
-(also known as GB2) allows the shape of the main body and upper tail to vary:
-
-```python
-from pal.distributions import GeneralizedBetaPrime
-
-claim_severities = GeneralizedBetaPrime(a=2.0, b=100000.0, p=1.5, q=3.0).generate(10000)
-```
-
 ## Variable Containers
 
 Variables can be grouped into containers with the `ProteusVariable` class:
@@ -58,6 +49,67 @@ portfolio = ProteusVariable(
 ```
 
 Variable containers support numpy operations and can be added, multiplied together etc. Operations involving multiple variable containers will attempt to match on dictionary labels.
+
+### Date and categorical simulations
+
+Simulated values can represent claim dates, regions, policy types and other
+labels. For a calendar date, `Uniform` samples each date from the first through
+the last day with equal probability; `Categorical` samples named categories
+with the specified probabilities.
+
+```python
+from datetime import date
+from pal import ProteusVariable, StochasticScalar
+from pal.distributions import Categorical, Uniform
+
+claim_dates = Uniform(date(2026, 1, 1), date(2026, 12, 31)).generate(4)
+regions = Categorical(["UK", "US"], [0.7, 0.3]).generate(4)
+
+by_region = ProteusVariable("region", {
+    "UK": StochasticScalar([100, 200, 300, 400]),
+    "US": StochasticScalar([10, 20, 30, 40]),
+})
+selected = by_region[regions]  # One value for each simulated region
+```
+
+A `FreqSevSims` can also contain dates or category labels for individual
+events. When such an object indexes a `ProteusVariable`, the result retains
+its event indices. Numeric summaries such as `aggregate()` are intended for
+numeric event values; `count()` works for any event type. Dates and strings
+remain NumPy values when PAL runs with GPU acceleration.
+
+## Copulas and Dependencies
+
+Statistical dependencies between PAL variables can be modeled using copulas:
+
+```python
+from pal.copulas import GumbelCopula
+from pal.distributions import Gamma, LogNormal
+
+# Create independent variables
+var1 = Gamma(alpha=2.5, theta=2).generate()
+var2 = LogNormal(mu=1, sigma=0.5).generate()
+
+# Apply copula to create dependency
+GumbelCopula(theta=1.2).apply([var1, var2])
+```
+
+### Variable Coupling
+
+PAL automatically tracks variables that have been used in formulas together (coupled variables):
+
+```python
+from pal.distributions import Gamma, LogNormal
+
+# These variables become coupled
+var1 = Gamma(alpha=2.5, theta=2).generate()
+var2 = LogNormal(mu=1, sigma=0.5).generate()
+var3 = var1 + var2  # var1, var2, and var3 are now coupled
+
+# If a copula reorders var3, var1 and var2 are automatically reordered too
+```
+
+## Data Storage and Interchange
 
 ### Data interchange with CSV, Parquet and pandas
 
@@ -144,65 +196,6 @@ their file formats should not be used interchangeably.
 
 An existing ordinary scenario CSV remains importable with the familiar
 `ProteusVariable.from_csv(path, dim_name, values_column)` call.
-
-### Date and categorical simulations
-
-Simulated values can represent claim dates, regions, policy types and other
-labels. For a calendar date, `Uniform` samples each date from the first through
-the last day with equal probability; `Categorical` samples named categories
-with the specified probabilities.
-
-```python
-from datetime import date
-from pal import ProteusVariable, StochasticScalar
-from pal.distributions import Categorical, Uniform
-
-claim_dates = Uniform(date(2026, 1, 1), date(2026, 12, 31)).generate(4)
-regions = Categorical(["UK", "US"], [0.7, 0.3]).generate(4)
-
-by_region = ProteusVariable("region", {
-    "UK": StochasticScalar([100, 200, 300, 400]),
-    "US": StochasticScalar([10, 20, 30, 40]),
-})
-selected = by_region[regions]  # One value for each simulated region
-```
-
-A `FreqSevSims` can also contain dates or category labels for individual
-events. When such an object indexes a `ProteusVariable`, the result retains
-its event indices. Numeric summaries such as `aggregate()` are intended for
-numeric event values; `count()` works for any event type. Dates and strings
-remain NumPy values when PAL runs with GPU acceleration.
-
-## Copulas and Dependencies
-
-Statistical dependencies between PAL variables can be modeled using copulas:
-
-```python
-from pal.copulas import GumbelCopula
-from pal.distributions import Gamma, LogNormal
-
-# Create independent variables
-var1 = Gamma(alpha=2.5, theta=2).generate()
-var2 = LogNormal(mu=1, sigma=0.5).generate()
-
-# Apply copula to create dependency
-GumbelCopula(theta=1.2).apply([var1, var2])
-```
-
-### Variable Coupling
-
-PAL automatically tracks variables that have been used in formulas together (coupled variables):
-
-```python
-from pal.distributions import Gamma, LogNormal
-
-# These variables become coupled
-var1 = Gamma(alpha=2.5, theta=2).generate()
-var2 = LogNormal(mu=1, sigma=0.5).generate()
-var3 = var1 + var2  # var1, var2, and var3 are now coupled
-
-# If a copula reorders var3, var1 and var2 are automatically reordered too
-```
 
 ## Configuration
 
