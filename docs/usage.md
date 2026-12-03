@@ -55,6 +55,62 @@ portfolio = ProteusVariable(
 Variable containers support numpy operations and can be added, multiplied together etc. Operations involving multiple variable containers will attempt to match on dictionary labels.
 
 
+## Plotting
+
+Plotting methods return Plotly figure objects, so displaying a plot is explicit
+and the same figure can also be customised or saved:
+
+<!--pytest.mark.skip-->
+
+```python
+motor_losses.cdf_plot("Motor losses").show()
+motor_losses.histogram_plot("Motor losses").show()
+
+portfolio.rank_scatter_plot().show()
+portfolio.value_scatter_plot(frames=True).show()
+
+fig = portfolio.rank_scatter_plot()
+fig.write_html("portfolio_rank_scatter.html")
+```
+
+For a `ProteusVariable`, the scatter methods include every unordered pair of
+contained stochastic variables. By default the pairs are shown in subplots;
+`frames=True` shows one pair at a time with a Plotly slider.
+
+The `_plot` suffix distinguishes figure-producing methods from mathematical
+methods such as `Distribution.cdf(x)`.
+
+## Copulas and Dependencies
+
+Statistical dependencies between PAL variables can be modeled using copulas:
+
+```python
+from pal.copulas import GumbelCopula
+from pal.distributions import Gamma, LogNormal
+
+# Create independent variables
+var1 = Gamma(alpha=2.5, theta=2).generate()
+var2 = LogNormal(mu=1, sigma=0.5).generate()
+
+# Apply copula to create dependency
+GumbelCopula(theta=1.2).apply([var1, var2])
+```
+
+### Variable Coupling
+
+PAL automatically tracks variables that have been used in formulas together (coupled variables):
+
+```python
+from pal.distributions import Gamma, LogNormal
+
+# These variables become coupled
+var1 = Gamma(alpha=2.5, theta=2).generate()
+var2 = LogNormal(mu=1, sigma=0.5).generate()
+var3 = var1 + var2  # var1, var2, and var3 are now coupled
+
+# If a copula reorders var3, var1 and var2 are automatically reordered too
+```
+
 ## CSV, Parquet and pandas interchange
 
 PAL can exchange ordinary tabular data with other systems independently of
@@ -210,62 +266,6 @@ simulation axis form one coupling group by default (`couple=False` disables
 this). For versioned PAL-to-PAL persistence, including
 coupling groups, use `pal.serialization.save(variable, path)` and
 `pal.serialization.load(path)` instead.
-
-## Plotting
-
-Plotting methods return Plotly figure objects, so displaying a plot is explicit
-and the same figure can also be customised or saved:
-
-<!--pytest.mark.skip-->
-
-```python
-motor_losses.cdf_plot("Motor losses").show()
-motor_losses.histogram_plot("Motor losses").show()
-
-portfolio.rank_scatter_plot().show()
-portfolio.value_scatter_plot(frames=True).show()
-
-fig = portfolio.rank_scatter_plot()
-fig.write_html("portfolio_rank_scatter.html")
-```
-
-For a `ProteusVariable`, the scatter methods include every unordered pair of
-contained stochastic variables. By default the pairs are shown in subplots;
-`frames=True` shows one pair at a time with a Plotly slider.
-
-The `_plot` suffix distinguishes figure-producing methods from mathematical
-methods such as `Distribution.cdf(x)`.
-
-## Copulas and Dependencies
-
-Statistical dependencies between PAL variables can be modeled using copulas:
-
-```python
-from pal.copulas import GumbelCopula
-from pal.distributions import Gamma, LogNormal
-
-# Create independent variables
-var1 = Gamma(alpha=2.5, theta=2).generate()
-var2 = LogNormal(mu=1, sigma=0.5).generate()
-
-# Apply copula to create dependency
-GumbelCopula(theta=1.2).apply([var1, var2])
-```
-
-### Variable Coupling
-
-PAL automatically tracks variables that have been used in formulas together (coupled variables):
-
-```python
-from pal.distributions import Gamma, LogNormal
-
-# These variables become coupled
-var1 = Gamma(alpha=2.5, theta=2).generate()
-var2 = LogNormal(mu=1, sigma=0.5).generate()
-var3 = var1 + var2  # var1, var2, and var3 are now coupled
-
-# If a copula reorders var3, var1 and var2 are automatically reordered too
-```
 
 ## Configuration
 
