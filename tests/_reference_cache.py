@@ -67,6 +67,7 @@ def stored_float_reference(function: Callable[_P, float]) -> Callable[_P, float]
     Returns:
         Wrapped function with the same signature.
     """
+
     @functools.wraps(function)
     def wrapped(*args: _P.args, **kwargs: _P.kwargs) -> float:
         return reference_value(
