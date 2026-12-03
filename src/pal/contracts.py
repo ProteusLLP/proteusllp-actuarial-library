@@ -217,7 +217,7 @@ class XoL:
         sd = aggregate_recoveries.std()
         count = (aggregate_recoveries > 0).sum()
         exhausted_simulations = gross_losses.sim_index[gross_losses.values >= self.excess + self.limit]
-        v_count = (xp.bincount(exhausted_simulations, minlength=gross_losses.n_sims) > 0).sum()
+        v_count = int((xp.bincount(exhausted_simulations, minlength=gross_losses.n_sims) > 0).sum())
         h_count = (aggregate_recoveries >= self.aggregate_limit).sum()
 
         self.summary = {
