@@ -33,6 +33,8 @@ Use `<!--pytest-codeblocks:skip-->` only when a block is intentionally non-execu
 
 Prefer PAL distributions and `generate()` for synthetic observations, and pass ordinary lists directly to fitting methods. Import NumPy only when its array or numerical operations are needed. Show useful numerical results with `print()` or PAL charting methods rather than using examples as assertion-only tests; keep correctness assertions in the automated test suite.
 
+Use simple print statements such as `print("Mean:", losses.mean())` in examples. Avoid f-strings used solely for numeric formatting unless the formatting itself is relevant to the example.
+
 When a tutorial calculates a result and visualisation is useful, show the chart in the built documentation rather than only showing plotting code.
 
 ## Charts
