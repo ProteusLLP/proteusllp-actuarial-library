@@ -39,6 +39,7 @@ from .burr_family import Pareto as Pareto
 from .discrete import Bernoulli as Bernoulli
 from .discrete import Binomial as Binomial
 from .discrete import Categorical as Categorical
+from .discrete import Geometric as Geometric
 from .discrete import HyperGeometric as HyperGeometric
 from .discrete import NegBinomial as NegBinomial
 from .discrete import Poisson as Poisson
@@ -52,8 +53,10 @@ from .gamma_family import GeneralizedInverseGaussian as GeneralizedInverseGaussi
 from .gamma_family import InverseExponential as InverseExponential
 from .gamma_family import InverseGamma as InverseGamma
 from .gamma_family import InverseGaussian as InverseGaussian
+from .gamma_family import InverseTransformedGamma as InverseTransformedGamma
 from .gamma_family import LogGamma as LogGamma
 from .gamma_family import NonCentralChiSquared as NonCentralChiSquared
+from .gamma_family import TransformedGamma as TransformedGamma
 from .generators import AVAILABLE_CONTINUOUS_DISTRIBUTIONS as AVAILABLE_CONTINUOUS_DISTRIBUTIONS
 from .generators import AVAILABLE_DISCRETE_DISTRIBUTIONS as AVAILABLE_DISCRETE_DISTRIBUTIONS
 from .generators import ContinuousDistributionGenerator as ContinuousDistributionGenerator

@@ -251,10 +251,8 @@ def test_mean():
 
 def test_dereference():
     x = StochasticScalar([4, 5, 2, 1, 3])
-    # Direct integer indexing returns the raw value however the type signature is
-    # currently inconsistent with this behavior (see FIXME in stochastic_scalar.py and
-    # refer to github issue #24).
-    y: int = x[3]  # type: ignore[reportAssignmentType]
+    # Direct numeric indexing returns the stored value, without wrapping it.
+    y: int = x[3]
     assert y == 1
 
 

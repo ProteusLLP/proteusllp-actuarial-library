@@ -117,6 +117,9 @@ class ArithmeticProtocol(t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Sum of this object and other.
         """
         ...
 
@@ -125,6 +128,9 @@ class ArithmeticProtocol(t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Sum of other and this object.
         """
         ...
 
@@ -133,6 +139,9 @@ class ArithmeticProtocol(t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Difference between this object and other.
         """
         ...
 
@@ -141,6 +150,9 @@ class ArithmeticProtocol(t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Difference between other and this object.
         """
         ...
 
@@ -149,6 +161,9 @@ class ArithmeticProtocol(t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Product of this object and other.
         """
         ...
 
@@ -157,6 +172,9 @@ class ArithmeticProtocol(t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Product of other and this object.
         """
         ...
 
@@ -165,6 +183,9 @@ class ArithmeticProtocol(t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Quotient of this object divided by other.
         """
         ...
 
@@ -173,6 +194,9 @@ class ArithmeticProtocol(t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Quotient of other divided by this object.
         """
         ...
 
@@ -181,6 +205,9 @@ class ArithmeticProtocol(t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            This object raised to the power other.
         """
         ...
 
@@ -189,11 +216,18 @@ class ArithmeticProtocol(t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Other raised to the power of this object.
         """
         ...
 
     def __neg__(self) -> t.Any:
-        """Return the additive inverse."""
+        """Return the additive inverse.
+
+        Returns:
+            Additive inverse of this object.
+        """
         ...
 
 
@@ -210,6 +244,9 @@ class NumericProtocol(ArithmeticProtocol, t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            True if this object is less than other.
         """
         ...
 
@@ -218,6 +255,9 @@ class NumericProtocol(ArithmeticProtocol, t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            True if this object is less than or equal to other.
         """
         ...
 
@@ -226,6 +266,9 @@ class NumericProtocol(ArithmeticProtocol, t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            True if this object is greater than other.
         """
         ...
 
@@ -234,6 +277,9 @@ class NumericProtocol(ArithmeticProtocol, t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            True if this object is greater than or equal to other.
         """
         ...
 
@@ -243,6 +289,9 @@ class NumericProtocol(ArithmeticProtocol, t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            True if the operands compare equal.
         """
         ...
 
@@ -251,6 +300,9 @@ class NumericProtocol(ArithmeticProtocol, t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            True if the operands compare unequal.
         """
         ...
 
@@ -295,6 +347,9 @@ class SupportsArray(t.Protocol):
 
         Args:
             dtype: Requested data type for the converted or reduced array.
+
+        Returns:
+            NumPy array representation, cast to dtype when supplied.
         """
         ...
 
@@ -308,10 +363,13 @@ class SupportsArray(t.Protocol):
         """Handle numpy function dispatch to preserve object semantics.
 
         Args:
+            func: Array function to dispatch.
             _: Types participating in NumPy dispatch; unused by PAL's implementation.
             args: Positional arguments supplied by the caller or NumPy dispatch.
-            func: Array function to dispatch.
             kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
+
+        Returns:
+            Result of the dispatched array function, or NotImplemented.
         """
         ...
 
@@ -325,10 +383,13 @@ class SupportsArray(t.Protocol):
         """Handle numpy ufuncs to preserve type through element-wise operations.
 
         Args:
+            ufunc: NumPy universal function to apply.
+            method: Method of the universal function to invoke.
             *inputs: Input operands supplied to the NumPy universal function.
             **kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
-            method: Method of the universal function to invoke.
-            ufunc: NumPy universal function to apply.
+
+        Returns:
+            Result of the dispatched universal function, or NotImplemented.
         """
         ...
 
@@ -352,6 +413,9 @@ class VectorOperations(ArithmeticProtocol, t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise less-than comparison in the same vector-like type.
         """
         ...
 
@@ -360,6 +424,9 @@ class VectorOperations(ArithmeticProtocol, t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise less-than-or-equal comparison in the same vector-like type.
         """
         ...
 
@@ -368,6 +435,9 @@ class VectorOperations(ArithmeticProtocol, t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise greater-than comparison in the same vector-like type.
         """
         ...
 
@@ -376,6 +446,9 @@ class VectorOperations(ArithmeticProtocol, t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise greater-than-or-equal comparison in the same vector-like type.
         """
         ...
 
@@ -387,6 +460,9 @@ class VectorOperations(ArithmeticProtocol, t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise equality comparison in the same vector-like type.
         """
         ...
 
@@ -395,12 +471,19 @@ class VectorOperations(ArithmeticProtocol, t.Protocol):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise inequality comparison in the same vector-like type.
         """
         ...
 
     # Length support
     def __len__(self) -> int:
-        """Return the number of entries."""
+        """Return the number of entries.
+
+        Returns:
+            Number of vector entries.
+        """
         ...
 
 
@@ -438,7 +521,11 @@ class SequenceLike(t.Protocol[T_value]):
     """Protocol for sequence-like objects."""
 
     def __len__(self) -> int:
-        """Return the number of entries."""
+        """Return the number of entries.
+
+        Returns:
+            Number of sequence entries.
+        """
         ...
 
     def __getitem__(self, index: int) -> T_value:
@@ -446,11 +533,18 @@ class SequenceLike(t.Protocol[T_value]):
 
         Args:
             index: Index or slice selecting entries.
+
+        Returns:
+            Entry at the specified index.
         """
         ...
 
     def __iter__(self) -> t.Iterator[T_value]:
-        """Iterate over the entries in their stored order."""
+        """Iterate over the entries in their stored order.
+
+        Returns:
+            Iterator over entries in stored order.
+        """
         ...
 
     def __contains__(self, value: object) -> bool:
@@ -458,11 +552,18 @@ class SequenceLike(t.Protocol[T_value]):
 
         Args:
             value: Value to convert, compare or assign.
+
+        Returns:
+            True if the sequence contains value.
         """
         ...
 
     def __reversed__(self) -> t.Iterator[T_value]:
-        """Iterate over the entries in reverse order."""
+        """Iterate over the entries in reverse order.
+
+        Returns:
+            Iterator over entries in reverse order.
+        """
         ...
 
     def count(self, value: T_value) -> int:
@@ -470,6 +571,9 @@ class SequenceLike(t.Protocol[T_value]):
 
         Args:
             value: Value to convert, compare or assign.
+
+        Returns:
+            Number of occurrences of value.
         """
         ...
 
@@ -477,9 +581,12 @@ class SequenceLike(t.Protocol[T_value]):
         """Find the first matching value within the specified index range.
 
         Args:
+            value: Value to convert, compare or assign.
             start: First position included in the selection.
             stop: Exclusive end position of the selection.
-            value: Value to convert, compare or assign.
+
+        Returns:
+            Index of the first matching value in the specified range.
         """
         ...
 
@@ -572,6 +679,9 @@ class ProteusLike(VectorOperations, SequenceLike[T_value], t.Protocol):
 
         Args:
             key: Key identifying a member of the variable.
+
+        Returns:
+            Entry identified by its integer position or string key.
         """
         ...
 
@@ -606,6 +716,9 @@ class DistributionLike(t.Protocol[T_distribution]):
 
         Args:
             x: Value at which to evaluate the distribution's probability function.
+
+        Returns:
+            Cumulative probabilities at x.
         """
         ...
 
@@ -614,15 +727,18 @@ class DistributionLike(t.Protocol[T_distribution]):
 
         Args:
             u: Cumulative probability to convert to a quantile.
+
+        Returns:
+            Quantiles corresponding to u.
         """
         ...
 
     def generate(self, n_sims: int | None = None, rng: RandomGenerator | None = None) -> ProteusLike[T_distribution]:
         """Generate random samples from the distribution.
 
-        Parameters:
-            n_sims (int, optional): Number of simulations. Uses config.n_sims if None.
-            rng (RandomGenerator, optional): Random number generator.
+        Args:
+            n_sims: Number of simulations. Uses config.n_sims if None.
+            rng: Random number generator.
 
         Returns:
             Generated samples.

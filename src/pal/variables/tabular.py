@@ -30,11 +30,14 @@ class _TabularMixin:
         Use pal.serialization.save for object persistence and coupling.
 
         Args:
+            layout: Table layout to use; auto selects an appropriate representation.
             dimension_columns: Columns defining the hierarchy of variable dimensions.
-            event_column: Column identifying individual events within a simulation.
-            layout: Plotly layout settings for the figure.
             simulation_column: Column identifying the simulation index.
+            event_column: Column identifying individual events within a simulation.
             values_column: Column containing the variable values.
+
+        Returns:
+            DataFrame in the requested wide, MultiIndex or long-form layout.
         """
         from ..data_interchange import to_dataframe
 
@@ -63,14 +66,17 @@ class _TabularMixin:
         """Read tables; couple leaves sharing the imported scenario IDs by default.
 
         Args:
-            couple: Whether to couple restored stochastic leaves.
             data: Input data used to construct the variable.
             dim_name: Name of the dimension used for the result.
+            values_column: Column containing the variable values.
+            simulation_column: Column identifying the simulation index.
             dimension_columns: Columns defining the hierarchy of variable dimensions.
             event_column: Column identifying individual events within a simulation.
             n_sims: Number of simulations on the scenario axis.
-            simulation_column: Column identifying the simulation index.
-            values_column: Column containing the variable values.
+            couple: Whether to couple restored stochastic leaves.
+
+        Returns:
+            Variable constructed from the table, with scenario coupling when requested.
         """
         from ..data_interchange import from_dataframe
 
@@ -99,13 +105,13 @@ class _TabularMixin:
         """Export ordinary CSV to a local path, cloud URI or file-like object.
 
         Args:
-            dimension_columns: Columns defining the hierarchy of variable dimensions.
-            event_column: Column identifying individual events within a simulation.
             file_name: File path or supported storage URL.
-            layout: Plotly layout settings for the figure.
+            layout: Table layout to use; auto selects an appropriate representation.
+            dimension_columns: Columns defining the hierarchy of variable dimensions.
             simulation_column: Column identifying the simulation index.
-            storage_options: Options passed to the storage filesystem.
+            event_column: Column identifying individual events within a simulation.
             values_column: Column containing the variable values.
+            storage_options: Options passed to the storage filesystem.
         """
         from ..storage import open_file
 
@@ -140,16 +146,22 @@ class _TabularMixin:
         Existing positional arguments for one-dimensional imports are retained.
 
         Args:
-            couple: Whether to couple restored stochastic leaves.
+            file_name: File path or supported storage URL.
             dim_name: Name of the dimension used for the result.
+            values_column: Column containing the variable values.
+            simulation_column: Column identifying the simulation index.
             dimension_columns: Columns defining the hierarchy of variable dimensions.
             event_column: Column identifying individual events within a simulation.
-            file_name: File path or supported storage URL.
-            header_rows: Number of header rows describing the variable dimensions.
             n_sims: Number of simulations on the scenario axis.
-            simulation_column: Column identifying the simulation index.
+            header_rows: Number of header rows describing the variable dimensions.
             storage_options: Options passed to the storage filesystem.
-            values_column: Column containing the variable values.
+            couple: Whether to couple restored stochastic leaves.
+
+        Returns:
+            Variable constructed from the CSV records.
+
+        Raises:
+            ValueError: If a MultiIndex CSV is detected with fewer than two header rows.
         """
         import csv
 
@@ -205,13 +217,13 @@ class _TabularMixin:
         """Export ordinary Parquet to a local path, cloud URI or binary stream.
 
         Args:
-            dimension_columns: Columns defining the hierarchy of variable dimensions.
-            event_column: Column identifying individual events within a simulation.
             file_name: File path or supported storage URL.
-            layout: Plotly layout settings for the figure.
+            layout: Table layout to use; auto selects an appropriate representation.
+            dimension_columns: Columns defining the hierarchy of variable dimensions.
             simulation_column: Column identifying the simulation index.
-            storage_options: Options passed to the storage filesystem.
+            event_column: Column identifying individual events within a simulation.
             values_column: Column containing the variable values.
+            storage_options: Options passed to the storage filesystem.
         """
         from ..storage import open_file
 
@@ -242,15 +254,19 @@ class _TabularMixin:
         """Read ordinary Parquet, including nested pandas MultiIndex columns.
 
         Args:
-            couple: Whether to couple restored stochastic leaves.
+            file_name: File path or supported storage URL.
             dim_name: Name of the dimension used for the result.
+            values_column: Column containing the variable values.
+            simulation_column: Column identifying the simulation index.
             dimension_columns: Columns defining the hierarchy of variable dimensions.
             event_column: Column identifying individual events within a simulation.
-            file_name: File path or supported storage URL.
             n_sims: Number of simulations on the scenario axis.
-            simulation_column: Column identifying the simulation index.
             storage_options: Options passed to the storage filesystem.
-            values_column: Column containing the variable values.
+            couple: Whether to couple restored stochastic leaves.
+
+        Returns:
+            Variable constructed from the Parquet table, with scenario coupling when
+            requested.
         """
         from ..storage import open_file
 

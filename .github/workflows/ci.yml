@@ -21,7 +21,6 @@ on:
   push:
     branches: [main, dev]
   pull_request:
-    branches: [main, dev]
   release:
     types: [published]
 
@@ -164,6 +163,12 @@ jobs:
       - name: Install build tools
         run: pip install build setuptools-scm twine
 
+      - name: Select release package versions
+        if: github.event_name == 'release'
+        env:
+          PAL_RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: python scripts/prepare_release_version.py
+
       - name: Build main package
         run: python -m build
 
@@ -202,9 +207,7 @@ jobs:
       - name: Verify version matches release tag
         if: github.event_name == 'release'
         run: |
-          # Extract version from release tag (remove 'v' prefix if present)
-          RELEASE_VERSION="${{ github.event.release.tag_name }}"
-          RELEASE_VERSION="${RELEASE_VERSION#v}"
+          RELEASE_VERSION="${PAL_RELEASE_VERSION:?Release version was not prepared}"
           echo "Release tag version: $RELEASE_VERSION"
           
           # Both the primary and the compatibility mirror must match the release tag.

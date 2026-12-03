@@ -20,8 +20,15 @@ def _special_call(function: t.Callable[..., t.Any], *args: t.Any) -> t.Any:
     """Call a SciPy-compatible special function on active-backend values.
 
     Args:
-        *args: Arguments to the probability function, potentially including stochastic values.
         function: Probability function to evaluate on the active backend.
+        *args: Arguments to the probability function, potentially including stochastic values.
+
+    Returns:
+        Special-function result as a scalar or array, or a coupled stochastic scalar
+        when any input is stochastic.
+
+    Raises:
+        ValueError: If a stochastic result has an incompatible simulation count.
     """
     stochastic_args = [arg for arg in args if isinstance(arg, StochasticScalar)]
     target_n_sims = validate_stochastic_axes(stochastic_args)

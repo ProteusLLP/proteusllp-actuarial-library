@@ -41,6 +41,9 @@ def _bartlett_factor(
         dimension: Number of components or matrix dimension.
         n_sims: Number of simulations to generate.
         rng: Random number generator supplying the simulation draws.
+
+    Returns:
+        Lower-triangular Bartlett factors with one matrix per simulation.
     """
     backend = np if _is_numpy_rng(rng) else xp
     if isinstance(df, StochasticScalar):
@@ -72,13 +75,6 @@ class Wishart(MatrixDistributionBase):
     :math:`\Sigma` is positive definite. The mean is
     :math:`\operatorname{E}[S]=\nu\Sigma`.
 
-    Parameters:
-        df: Degrees of freedom :math:`\nu`, greater than :math:`p-1`.
-        scale: Positive-definite scale matrix :math:`\Sigma`.
-        component_names: Optional names used for both matrix axes.
-        row_dim_name: Name of the row dimension.
-        column_dim_name: Name of the column dimension.
-
     References:
         Eaton, M. L. (1983). Multivariate Statistics: A Vector Space Approach.
         Wiley.
@@ -100,11 +96,14 @@ class Wishart(MatrixDistributionBase):
         """Initialize a Wishart distribution.
 
         Args:
-            column_dim_name: Name of the matrix column dimension.
-            component_names: Names of the simulated components, in their parameter-vector order.
             df: Degrees of freedom of the matrix distribution.
-            row_dim_name: Name of the matrix row dimension.
             scale: Positive-definite scale matrix for the matrix distribution.
+            component_names: Names of the simulated components, in their parameter-vector order.
+            row_dim_name: Name of the matrix row dimension.
+            column_dim_name: Name of the matrix column dimension.
+
+        Raises:
+            ValueError: If scale is not square.
         """
         scale_values = xp.asarray(scale, dtype=float)
         if scale_values.ndim != 2 or scale_values.shape[0] != scale_values.shape[1]:
@@ -134,6 +133,9 @@ class Wishart(MatrixDistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Backend array of square matrix samples with simulations on the final axis.
         """
         backend = np if _is_numpy_rng(rng) else xp
         factor = _bartlett_factor(self.df, self.dimension, n_sims, rng)
@@ -147,6 +149,14 @@ class Wishart(MatrixDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Joint log density as a scalar for a fixed observation or a coupled stochastic
+            scalar for simulation-indexed inputs.
+
+        Raises:
+            ValueError: If observations and stochastic parameters have incompatible simulation
+                counts.
         """
         observations, stochastic_inputs = _matrix_observations(x, self.dimension)
         parameter_n_sims = _parameter_n_sims(self._parameters) or 1
@@ -187,13 +197,6 @@ class InverseWishart(MatrixDistributionBase):
 
         \operatorname{E}[S] = \frac{\Psi}{\nu-p-1}.
 
-    Parameters:
-        df: Degrees of freedom :math:`\nu`, greater than :math:`p-1`.
-        scale: Positive-definite scale matrix :math:`\Psi`.
-        component_names: Optional names used for both matrix axes.
-        row_dim_name: Name of the row dimension.
-        column_dim_name: Name of the column dimension.
-
     References:
         Axen, S. D. (2023). Efficiently generating inverse-Wishart matrices
         and their Cholesky factors. arXiv:2310.15884.
@@ -215,11 +218,14 @@ class InverseWishart(MatrixDistributionBase):
         """Initialize an inverse Wishart distribution.
 
         Args:
-            column_dim_name: Name of the matrix column dimension.
-            component_names: Names of the simulated components, in their parameter-vector order.
             df: Degrees of freedom of the matrix distribution.
-            row_dim_name: Name of the matrix row dimension.
             scale: Positive-definite scale matrix for the matrix distribution.
+            component_names: Names of the simulated components, in their parameter-vector order.
+            row_dim_name: Name of the matrix row dimension.
+            column_dim_name: Name of the matrix column dimension.
+
+        Raises:
+            ValueError: If scale is not square.
         """
         scale_values = xp.asarray(scale, dtype=float)
         if scale_values.ndim != 2 or scale_values.shape[0] != scale_values.shape[1]:
@@ -248,6 +254,9 @@ class InverseWishart(MatrixDistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Backend array of square matrix samples with simulations on the final axis.
         """
         backend = np if _is_numpy_rng(rng) else xp
         factor = _bartlett_factor(self.df, self.dimension, n_sims, rng)
@@ -262,6 +271,14 @@ class InverseWishart(MatrixDistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Joint log density as a scalar for a fixed observation or a coupled stochastic
+            scalar for simulation-indexed inputs.
+
+        Raises:
+            ValueError: If observations and stochastic parameters have incompatible simulation
+                counts.
         """
         observations, stochastic_inputs = _matrix_observations(x, self.dimension)
         parameter_n_sims = _parameter_n_sims(self._parameters) or 1

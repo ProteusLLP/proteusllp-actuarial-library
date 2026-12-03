@@ -62,11 +62,8 @@ class HyperExponential(DistributionBase):
     case the parameter constraints are checked for every simulation and the
     generated result is placed in the same coupled variable groups.
 
-    Parameters:
-        weights: Component probabilities :math:`p_i`. They must be non-negative
-            and sum to one.
-        rates: Positive component rates :math:`\lambda_i`.
-        loc: Location parameter :math:`\mu` (default 0).
+    Component probabilities must be nonnegative and sum to one. Rates must
+    be positive. The location defaults to zero.
     """
 
     def __init__(
@@ -81,6 +78,10 @@ class HyperExponential(DistributionBase):
             weights: Mixture probabilities, one per component.
             rates: Positive exponential rates, one per component.
             loc: Location parameter.
+
+        Raises:
+            ValueError: If no mixture components are supplied or weights and rates
+                have different lengths.
         """
         if len(weights) == 0:
             raise ValueError("weights and rates must contain at least one component.")
@@ -117,11 +118,22 @@ class HyperExponential(DistributionBase):
         return cls(weights=weights, rates=rates, loc=loc)
 
     def _component_inputs(self) -> tuple[DistributionParameter, ...]:
-        """Return all component parameters in coupling order."""
+        """Return all component parameters in coupling order.
+
+        Returns:
+            Tuple of all weights followed by all rates.
+        """
         return (*self._weights, *self._rates)
 
     def _component_arrays(self) -> tuple[t.Any, t.Any]:
-        """Broadcast and stack component weights and rates on the active backend."""
+        """Broadcast and stack component weights and rates on the active backend.
+
+        Returns:
+            Broadcast arrays of weights and rates on the active backend.
+
+        Raises:
+            ValueError: If stochastic component dimensions are incompatible.
+        """
         values = [
             xp.asarray(value.values if isinstance(value, StochasticScalar) else value)
             for value in self._component_inputs()
@@ -137,7 +149,15 @@ class HyperExponential(DistributionBase):
         return weights, rates
 
     def _validated_component_parameters(self) -> tuple[t.Any, t.Any]:
-        """Return component arrays after checking the admissible parameter region."""
+        """Return component arrays after checking the admissible parameter region.
+
+        Returns:
+            Validated arrays of weights and rates.
+
+        Raises:
+            ValueError: If weights are nonfinite, negative or do not sum to one,
+                or rates are nonfinite or nonpositive.
+        """
         weights, rates = self._component_arrays()
         if bool(xp.any(~xp.isfinite(weights))):
             raise ValueError("weights must be finite.")
@@ -155,8 +175,11 @@ class HyperExponential(DistributionBase):
         """Preserve coupling from the argument and all stochastic parameters.
 
         Args:
-            argument: Evaluation input used to preserve stochastic simulation alignment.
             result: Calculated result to wrap with its stochastic metadata.
+            argument: Evaluation input used to preserve stochastic simulation alignment.
+
+        Returns:
+            Scalar or array result, or a stochastic scalar coupled to stochastic inputs.
         """
         candidates = (argument, self._params["loc"], *self._component_inputs())
         stochastic_inputs = [value for value in candidates if isinstance(value, StochasticScalar)]
@@ -172,9 +195,12 @@ class HyperExponential(DistributionBase):
         """Evaluate the zero-location CDF for non-negative values.
 
         Args:
-            rates: Positive rate parameters of the exponential mixture.
             values: Values to convert or process in their existing order.
             weights: Mixture probabilities assigned to the exponential components.
+            rates: Positive rate parameters of the exponential mixture.
+
+        Returns:
+            Weighted sum of the component cumulative probabilities.
         """
         component_cdfs = -xp.expm1(-values[..., None] * rates)
         return xp.sum(weights * component_cdfs, axis=-1)
@@ -185,6 +211,9 @@ class HyperExponential(DistributionBase):
 
         Args:
             x: Loss at which the mixture probability is evaluated.
+
+        Returns:
+            Mixture cumulative probabilities at x.
         """
         weights, rates = self._validated_component_parameters()
         values = xp.asarray(x.values if isinstance(x, StochasticScalar) else x)
@@ -206,6 +235,9 @@ class HyperExponential(DistributionBase):
 
         Args:
             u: Cumulative probability at which to evaluate the quantile.
+
+        Returns:
+            Mixture quantiles at u, including the location shift.
         """
         weights, rates = self._validated_component_parameters()
         probabilities = xp.asarray(u.values if isinstance(u, StochasticScalar) else u)
@@ -246,6 +278,9 @@ class HyperExponential(DistributionBase):
         Args:
             n_sims: Number of simulations represented by the data or requested draws.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Samples coupled to the stochastic component parameters.
         """
         sources = tuple(
             value
@@ -264,6 +299,13 @@ class HyperExponential(DistributionBase):
         Args:
             n_sims: Number of simulations represented by the data or requested draws.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Stochastic scalar of samples from the selected exponential components.
+
+        Raises:
+            ValueError: If n_sims is less than one or component parameters have
+                incompatible simulation counts.
         """
         if n_sims < 1:
             raise ValueError(f"n_sims must be >= 1, got {n_sims}")

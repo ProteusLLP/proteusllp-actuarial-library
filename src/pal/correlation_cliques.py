@@ -21,6 +21,12 @@ def get_adjacency_matrx(incomplete_matrix: t.Any) -> t.Any:
 
     Args:
         incomplete_matrix: Correlation matrix containing missing entries.
+
+    Returns:
+        Symmetric Boolean adjacency mask on the active backend.
+
+    Raises:
+        ValueError: If the matrix is not square.
     """
     matrix = xp.asarray(incomplete_matrix)
     if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1]:
@@ -36,6 +42,9 @@ def get_adjacency_matrix(incomplete_matrix: t.Any) -> t.Any:
 
     Args:
         incomplete_matrix: Correlation matrix containing missing entries.
+
+    Returns:
+        Symmetric mask of specified correlations.
     """
     return get_adjacency_matrx(incomplete_matrix)
 
@@ -45,6 +54,12 @@ def get_edges_from_adjacency_matrix(adj_matrix: t.Any) -> list[list[int]]:
 
     Args:
         adj_matrix: Adjacency matrix representing the graph edges.
+
+    Returns:
+        Pairs of node indices for undirected off-diagonal edges.
+
+    Raises:
+        ValueError: If the adjacency matrix is not square.
     """
     mask = asnumpy(adj_matrix).astype(bool, copy=False)
     if mask.ndim != 2 or mask.shape[0] != mask.shape[1]:
@@ -57,6 +72,9 @@ def get_edges_from_incomplete_matrix(incomplete_matrix: t.Any) -> list[list[int]
 
     Args:
         incomplete_matrix: Correlation matrix containing missing entries.
+
+    Returns:
+        Pairs of node indices for specified off-diagonal correlations.
     """
     return get_edges_from_adjacency_matrix(get_adjacency_matrx(incomplete_matrix))
 
@@ -66,6 +84,9 @@ def _maximal_cliques(adjacency: dict[int, set[int]]) -> list[list[int]]:
 
     Args:
         adjacency: Mapping of each node to its neighbours.
+
+    Returns:
+        Sorted list of maximal cliques, represented by their node indices.
     """
     result: list[list[int]] = []
 
@@ -73,8 +94,8 @@ def _maximal_cliques(adjacency: dict[int, set[int]]) -> list[list[int]]:
         """Explore an extension of the current clique or variable subtree.
 
         Args:
-            candidates: Nodes that can extend the current clique.
             clique: Current set of mutually adjacent nodes.
+            candidates: Nodes that can extend the current clique.
             excluded: Nodes already explored for the current clique.
         """
         if not candidates and not excluded:
@@ -99,6 +120,9 @@ def _graph_from_edges(edges: t.Iterable[t.Sequence[int]], nodes: t.Iterable[int]
     Args:
         edges: Pairs of nodes joined by known graph edges.
         nodes: Nodes included in the graph.
+
+    Returns:
+        Mapping of each node to its set of adjacent nodes.
     """
     result = {int(node): set() for node in nodes}
     for i, j in edges:
@@ -116,6 +140,9 @@ def get_all_cliques(incomplete_matrix: t.Any) -> t.Iterator[list[int]]:
 
     Args:
         incomplete_matrix: Correlation matrix containing missing entries.
+
+    Returns:
+        Iterator over maximal cliques, each represented by its node indices.
     """
     n = int(xp.asarray(incomplete_matrix).shape[0])
     graph = _graph_from_edges(get_edges_from_incomplete_matrix(incomplete_matrix), range(n))
@@ -127,6 +154,9 @@ def get_big_cliques_from_edges(edges: list[list[int]]) -> list[list[int]]:
 
     Args:
         edges: Pairs of nodes joined by known graph edges.
+
+    Returns:
+        Maximal cliques containing at least three nodes.
     """
     return [clique for clique in _maximal_cliques(_graph_from_edges(edges)) if len(clique) > 2]
 
@@ -136,6 +166,9 @@ def check_incomplete_matrix_is_chordal(incomplete_matrix: t.Any) -> bool:
 
     Args:
         incomplete_matrix: Correlation matrix containing missing entries.
+
+    Returns:
+        True if the observed-correlation graph is chordal, otherwise False.
     """
     n = int(xp.asarray(incomplete_matrix).shape[0])
     graph = _graph_from_edges(get_edges_from_incomplete_matrix(incomplete_matrix), range(n))
@@ -169,6 +202,13 @@ def find_non_pd_submatrix(matrix: t.Any, max_iter: int = 1000) -> tuple[t.Any, t
     Args:
         matrix: Matrix to validate, complete or use in the correlation calculation.
         max_iter: Maximum number of search or optimisation iterations.
+
+    Returns:
+        A non-positive-definite principal submatrix and its indices on the active
+        backend, or (None, None) if the input is positive definite.
+
+    Raises:
+        ValueError: If the matrix is not finite and square, or max_iter is nonpositive.
     """
     raw = asnumpy(matrix, dtype=float)
     if raw.ndim != 2 or raw.shape[0] != raw.shape[1] or not np.all(np.isfinite(raw)):
@@ -203,6 +243,10 @@ def check_all_cliques_in_correlation_matrix(
 
     Args:
         incomplete_matrix: Correlation matrix containing missing entries.
+
+    Returns:
+        A feasibility flag, the offending principal submatrix and its original
+        indices; the last two values are None if every clique is positive definite.
     """
     raw = xp.asarray(incomplete_matrix)
     for clique in get_all_cliques(incomplete_matrix):

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import functools
 import math
 import typing as t
 
+import numpy
 import numpy.typing as npt
+import scipy.special
 import scipy.stats
 
 from .. import ProteusVariable, StochasticScalar
@@ -17,10 +20,283 @@ from ..qmc import (
     _draw_scenarios,
 )
 from ..types import RandomGenerator
-from .base import Copula
+from ._measures import PairSpec, pair_parameter_matrix
+from .base import Copula, _SingleParameterCopula
+from .pair import PairCopula
+
+# SciPy's distribution stubs have incomplete signatures for their CDF options.
+_multivariate_normal: t.Any = scipy.stats.multivariate_normal
+_multivariate_t: t.Any = scipy.stats.multivariate_t
+_GALAMBOS_BATCH_ELEMENTS = 1_000_000
 
 
-class GalambosCopula(Copula):
+@functools.lru_cache(maxsize=32)
+def _galambos_quadrature(power: float) -> tuple[numpy.ndarray, numpy.ndarray]:
+    """Return deterministic tanh-sinh quadrature for a Gamma(power + 1, 1) expectation.
+
+    Args:
+        power: Reciprocal of the Galambos parameter.
+
+    Returns:
+        Host quadrature nodes and corresponding weights for the Gamma expectation.
+    """
+    step = 0.025
+    grid = numpy.arange(-160, 161) * step
+    logit = math.pi * numpy.sinh(grid)
+    probability = scipy.special.expit(-numpy.abs(logit))
+    weights = step * math.pi * numpy.cosh(grid) * probability * (1 - probability)
+    nodes = numpy.where(
+        grid < 0,
+        scipy.special.gammaincinv(power + 1, probability),
+        scipy.special.gammainccinv(power + 1, probability),
+    )
+    return nodes, weights * (-numpy.expm1(-nodes) / nodes)
+
+
+def _galambos_exponent(x: npt.NDArray[np.floating], theta: float) -> npt.NDArray[np.floating]:
+    r"""Evaluate E[max_i(x_i W_i)] with independent unit-mean Weibull W_i.
+
+    Set p = 1/theta, m = max(x_i), and remove one maximizing index from
+    the union probability. After substituting t = m s^p in the survival
+    integral and absorbing s into the Gamma density, the result is
+
+    .. math::
+
+        \ell(x)=m\{1+p E[(1-e^{-S}) H(S)/S]\},\quad
+        H(s)=e^s[1-\prod_{j\ne i}(1-e^{-s(m/x_j)^\theta})],
+
+    where S is Gamma(p+1, 1). The scaled union H is evaluated by a sum of
+    nonnegative disjoint events, avoiding cancellation and underflow.
+    Quadrature is linear in dimension at a fixed number of nodes.
+
+    Args:
+        x: Negative log margins, one row per point.
+        theta: Positive Galambos parameter.
+
+    Returns:
+        Stable tail dependence function evaluated at each row of x.
+    """
+    maximum = np.max(x, axis=1)
+    total = np.sum(x, axis=1)
+    dimension = x.shape[1]
+    if dimension == 1 or math.isinf(theta):
+        return maximum
+    power = 1 / theta
+    # Bonferroni: sum(x)-ell <= (d-1) 2^(-p) sum(x)/2.
+    if power >= math.log2(max(1, dimension - 1)) + 49:
+        return total
+    if dimension == 2:
+        minimum = np.min(x, axis=1)
+        with numpy.errstate(over="ignore"):
+            log_ratio = np.log1p((maximum - minimum) / minimum)
+            overlap = minimum * np.exp(-np.log1p(np.exp(-theta * log_ratio)) / theta)
+        return total - overlap
+    host_nodes, host_weights = _galambos_quadrature(power)
+    nodes = np.asarray(host_nodes)[None, :, None]
+    weights = np.asarray(host_weights)
+    survival = np.exp(-nodes)
+    result = np.empty_like(maximum)
+    batch = max(1, _GALAMBOS_BATCH_ELEMENTS // (dimension * host_nodes.size))
+    for start in range(0, x.shape[0], batch):
+        stop = min(start + batch, x.shape[0])
+        values = x[start:stop]
+        m = maximum[start:stop, None]
+        anchor = np.argmax(values, axis=1)
+        with numpy.errstate(over="ignore"):
+            delta = np.minimum(theta * np.log1p((m - values) / values), 700)
+            rates = np.exp(-nodes * np.expm1(delta[:, None, :]))
+        rates[np.arange(stop - start), :, anchor] = 0
+        prefix = np.cumprod(1 - survival * rates, axis=2)
+        union = rates[:, :, 0] + np.sum(rates[:, :, 1:] * prefix[:, :, :-1], axis=2)
+        result[start:stop] = m[:, 0] * (1 + power * np.sum(union * weights, axis=1))
+    return np.clip(result, maximum, total)
+
+
+def _conditional_probability(thresholds: numpy.ndarray, correlation: numpy.ndarray, dof: float | None) -> numpy.ndarray:
+    """Evaluate a conditional Gaussian or Student's t probability on the CPU.
+
+    Args:
+        thresholds: Standardized upper bounds, one row per point.
+        correlation: Conditional correlation matrix.
+        dof: Student's t degrees of freedom, or None for Gaussian.
+
+    Returns:
+        Conditional joint probabilities for the supplied upper bounds.
+    """
+    dimension = correlation.shape[0]
+    if dimension == 0:
+        return numpy.ones(thresholds.shape[0])
+    if dimension == 1:
+        result = scipy.special.ndtr(thresholds[:, 0]) if dof is None else scipy.special.stdtr(dof, thresholds[:, 0])
+        return numpy.asarray(result, dtype=float).reshape(-1)
+    # Infinite upper bounds impose no constraint. Some SciPy versions do
+    # not reliably integrate multivariate t probabilities at infinite bounds.
+    if not numpy.all(numpy.isfinite(thresholds)):
+        result = numpy.zeros(thresholds.shape[0])
+        valid = ~numpy.any(numpy.isneginf(thresholds), axis=1)
+        masks = numpy.isfinite(thresholds)
+        for mask in numpy.unique(masks[valid], axis=0):
+            rows = numpy.flatnonzero(valid & numpy.all(masks == mask, axis=1))
+            indices = numpy.flatnonzero(mask)
+            result[rows] = _conditional_probability(
+                thresholds[numpy.ix_(rows, indices)], correlation[numpy.ix_(indices, indices)], dof
+            )
+        return result
+    correlation = (correlation + correlation.T) / 2
+    numpy.fill_diagonal(correlation, 1)
+    # Exact signed copies of one variate define an interval, not a numerical
+    # multivariate integration problem. In particular, SciPy's singular normal
+    # integration can be slow and inaccurate for opposing copies in 3+ dimensions.
+    signs = correlation[0]
+    if dimension > 2 and numpy.all(numpy.abs(signs) == 1) and numpy.array_equal(correlation, numpy.outer(signs, signs)):
+        upper = numpy.min(thresholds[:, signs > 0], axis=1)
+        negative = signs < 0
+        lower = (
+            -numpy.min(thresholds[:, negative], axis=1) if numpy.any(negative) else numpy.full_like(upper, -numpy.inf)
+        )
+        # Reflect upper-tail intervals before subtraction to preserve small
+        # positive probabilities when both direct CDFs would round to one.
+        reflect = lower > 0
+        lower, upper = numpy.where(reflect, -upper, lower), numpy.where(reflect, -lower, upper)
+        if dof is None:
+            return numpy.maximum(0, scipy.special.ndtr(upper) - scipy.special.ndtr(lower))
+        return numpy.maximum(0, scipy.special.stdtr(dof, upper) - scipy.special.stdtr(dof, lower))
+    # SciPy's multivariate-t CDF does not implement the correct degenerate
+    # law for a singular shape. For residual rank deficiencies use the exact
+    # normal scale-mixture representation instead of perturbing the matrix.
+    if dof is not None and numpy.linalg.eigvalsh(correlation)[0] < 1e-9:
+        if dimension == 2 and abs(correlation[0, 1]) >= 1 - 1e-14:
+            first, second = thresholds.T
+            if correlation[0, 1] > 0:
+                return scipy.special.stdtr(dof, numpy.minimum(first, second))
+            return numpy.maximum(0, scipy.special.stdtr(dof, first) - scipy.special.stdtr(dof, -second))
+        grid = numpy.arange(-80, 81) * 0.05
+        logit = math.pi * numpy.sinh(grid)
+        probability = scipy.special.expit(-numpy.abs(logit))
+        weights = 0.05 * math.pi * numpy.cosh(grid) * probability * (1 - probability)
+        shape = dof / 2
+        nodes = numpy.where(
+            grid < 0,
+            scipy.special.gammaincinv(shape, probability),
+            scipy.special.gammainccinv(shape, probability),
+        )
+        result = numpy.zeros(thresholds.shape[0])
+        for node, weight in zip(nodes, weights, strict=True):
+            result += weight * _conditional_probability(thresholds * math.sqrt(node / shape), correlation, None)
+        return result
+    if dof is None:
+        result = _multivariate_normal.cdf(thresholds, cov=correlation, allow_singular=True, abseps=1e-6, releps=1e-6)
+    else:
+        distribution = _multivariate_t(shape=correlation, df=dof, allow_singular=False, seed=0)
+        result = distribution.cdf(thresholds, maxpts=10_000 * dimension)
+    return numpy.asarray(result, dtype=float).reshape(-1)
+
+
+def _husler_reiss_exponent(x: numpy.ndarray, matrix: numpy.ndarray) -> numpy.ndarray:
+    """Compute the Hüsler-Reiss exponent using conditional normal probabilities.
+
+    Args:
+        x: Positive negative-log margins.
+        matrix: Adjusted Hüsler-Reiss lambda matrix.
+
+    Returns:
+        Hüsler-Reiss stable tail dependence function at each row of x.
+    """
+    result = numpy.zeros(x.shape[0])
+    log_x = numpy.log(x)
+    for i in range(x.shape[1]):
+        indices = numpy.flatnonzero(numpy.arange(x.shape[1]) != i)
+        lam = matrix[i, indices]
+        conditional = (lam[:, None] ** 2 + lam[None, :] ** 2 - matrix[numpy.ix_(indices, indices)] ** 2) / (
+            2 * lam[:, None] * lam[None, :]
+        )
+        thresholds = lam + (log_x[:, i, None] - log_x[:, indices]) / (2 * lam)
+        result += x[:, i] * _conditional_probability(thresholds, conditional, None)
+    return result
+
+
+def _extremal_t_exponent(x: numpy.ndarray, matrix: numpy.ndarray, nu: float) -> numpy.ndarray:
+    """Compute the extremal-t exponent using conditional Student's t probabilities.
+
+    Args:
+        x: Positive negative-log margins.
+        matrix: Correlation matrix of the extremal-t copula.
+        nu: Degrees of freedom of the extremal-t copula.
+
+    Returns:
+        Extremal-t stable tail dependence function at each row of x.
+    """
+    # Identical Gaussian components have identical spectral weights. Keep
+    # one component with the largest x from each perfectly correlated group.
+    keep = []
+    groups = []
+    remaining = set(range(x.shape[1]))
+    while remaining:
+        i = min(remaining)
+        group = [j for j in sorted(remaining) if j == i or matrix[i, j] == 1]
+        keep.append(i)
+        groups.append(group)
+        remaining.difference_update(group)
+    if len(keep) != x.shape[1]:
+        x = numpy.column_stack([numpy.max(x[:, group], axis=1) for group in groups])
+        matrix = matrix[numpy.ix_(keep, keep)]
+    if math.isinf(nu):
+        return numpy.sum(x, axis=1)
+    result = numpy.zeros(x.shape[0])
+    log_x = numpy.log(x)
+    for i in range(x.shape[1]):
+        # An exactly negatively correlated component is nonpositive whenever
+        # the anchor is positive, so it imposes no constraint on that anchor.
+        indices = numpy.flatnonzero((numpy.arange(x.shape[1]) != i) & (matrix[i] > -1))
+        rho = matrix[i, indices]
+        scale = numpy.sqrt((1 - rho) * (1 + rho))
+        conditional = (matrix[numpy.ix_(indices, indices)] - rho[:, None] * rho[None, :]) / (
+            scale[:, None] * scale[None, :]
+        )
+        with numpy.errstate(over="ignore"):
+            ratio = numpy.exp((log_x[:, i, None] - log_x[:, indices]) / nu)
+            thresholds = math.sqrt(nu + 1) * (ratio - rho) / scale
+        result += x[:, i] * _conditional_probability(thresholds, conditional, nu + 1)
+    return result
+
+
+def _matrix_extreme_value_cdf(
+    points: npt.NDArray[np.floating], matrix: npt.NDArray[np.floating], nu: float | None
+) -> npt.NDArray[np.floating]:
+    """Evaluate a matrix-parameterized extreme-value copula on the CPU.
+
+    Args:
+        points: Array with one row per point and one column per dimension.
+        matrix: Lambda matrix (Hüsler-Reiss) or correlation matrix (extremal-t).
+        nu: Degrees of freedom for extremal-t, or None for Hüsler-Reiss.
+
+    Returns:
+        Joint cumulative probabilities on PAL's active backend.
+    """
+    u = asnumpy(points)
+    parameter = asnumpy(matrix)
+    # The base CDF clips unit coordinates to the largest interior double.
+    # Remove these negligible exponent contributions before integration.
+    active = u < 1 - numpy.finfo(float).eps / 2
+    result = numpy.ones(u.shape[0])
+    for mask in numpy.unique(active, axis=0):
+        rows = numpy.flatnonzero(numpy.all(active == mask, axis=1))
+        indices = numpy.flatnonzero(mask)
+        if not indices.size:
+            continue
+        x = -numpy.log(u[numpy.ix_(rows, indices)])
+        submatrix = parameter[numpy.ix_(indices, indices)]
+        if indices.size == 1:
+            exponent = x[:, 0]
+        elif nu is None:
+            exponent = _husler_reiss_exponent(x, submatrix)
+        else:
+            exponent = _extremal_t_exponent(x, submatrix, nu)
+        result[rows] = numpy.exp(-numpy.clip(exponent, numpy.max(x, axis=1), numpy.sum(x, axis=1)))
+    return np.asarray(result)
+
+
+class GalambosCopula(_SingleParameterCopula):
     r"""A class to represent a Galambos copula.
 
     The Galambos copula is an example of a multivariate extreme value copula,
@@ -48,7 +324,9 @@ class GalambosCopula(Copula):
 
         \lambda_U = 2^{-1/\theta}
 
-    where :math:`\theta > 0` is the copula parameter.
+    where :math:`\theta > 0` is the copula parameter. Use
+    :meth:`from_tail_dependence` or :meth:`from_kendall_tau` to choose
+    :math:`\theta` from a tail dependence coefficient or a rank correlation.
 
     The multivariate extension to :math:`d` dimensions is a complicated expression
     given in Joe (1997, Chapter 5), but it can be simulated using the max stable / reciprocal
@@ -67,18 +345,60 @@ class GalambosCopula(Copula):
         theta: Dependence parameter of the copula.
     """
 
+    _pair_family = "galambos"
+    _tail = "upper"
+
     def __init__(self, theta: float, dimension: int | None = None) -> None:
         """Initialize a Galambos copula.
 
         Args:
             theta: Copula parameter (must be > 0).
             dimension: Number of variables.
+
+        Raises:
+            ValueError: If theta is not strictly positive.
         """
         if theta <= 0:
             raise ValueError("Theta must be in the range (0, inf)")
         self.theta = theta
         if dimension is not None:
             self.dimension = dimension
+
+    @classmethod
+    def _from_pair_parameter(cls, parameter: float, dimension: int | None) -> GalambosCopula:
+        """Create the copula from its parameter.
+
+        Args:
+            parameter: Value of theta.
+            dimension: Number of variables.
+
+        Returns:
+            Galambos copula with the specified parameter and dimension.
+        """
+        return cls(parameter, dimension)
+
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+
+        Returns:
+            PairSpec containing the common Galambos dependence parameter.
+        """
+        return PairSpec("galambos", float(self.theta))
+
+    def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        """Evaluate the copula using the one-dimensional spectral integral.
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+
+        Returns:
+            Galambos joint cumulative probabilities for the supplied points.
+        """
+        return np.exp(-_galambos_exponent(-np.log(points), self.theta))
 
     def _generate_unnormalised(self, n_sims: int, rng: RandomGenerator) -> npt.NDArray[np.floating]:
         """Vectorised simulation from the d-dimensional Galambos copula.
@@ -301,6 +621,10 @@ class HuslerReissCopula(Copula):
         Args:
             lambda_matrix: Symmetric matrix :math:`\lambda_{ij}` determining the
                 pairwise dependency between variables.
+
+        Raises:
+            ValueError: If lambda_matrix is not square, symmetric, nonnegative or zero on
+                the diagonal, or a valid correlation matrix cannot be constructed.
         """
         # Copy, because the values are clipped in place below.
         lambda_matrix = t.cast(npt.NDArray[np.floating], np.array(lambda_matrix, dtype=float))
@@ -422,6 +746,53 @@ class HuslerReissCopula(Copula):
         u = np.exp(-1.0 / z)
         return u.T
 
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+
+        Returns:
+            PairSpec containing the adjusted lambda for variables i and j.
+        """
+        return PairSpec("husler_reiss", float(self.adjusted_lambda_matrix[i, j]))
+
+    def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        """Evaluate the copula, using conditional normal CDFs in higher dimensions.
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+
+        Returns:
+            Hüsler-Reiss joint cumulative probabilities for the supplied points.
+        """
+        if points.shape[1] != 2:
+            return _matrix_extreme_value_cdf(points, self.adjusted_lambda_matrix, None)
+        # lambda = 0 is comonotonicity, approached by a very small value.
+        pair = PairCopula("husler_reiss", max(float(self.adjusted_lambda_matrix[0, 1]), 1e-9))
+        return pair._cdf_unrotated(points[:, 0], points[:, 1])
+
+    @classmethod
+    def from_kendall_tau_matrix(cls, tau_matrix: npt.ArrayLike) -> HuslerReissCopula:
+        r"""Create a Hüsler-Reiss copula from a matrix of Kendall's :math:`\tau`.
+
+        Each coefficient is inverted separately. The result is adjusted to a
+        valid Hüsler-Reiss matrix if necessary; see ``is_adjusted``.
+
+        Args:
+            tau_matrix: Symmetric matrix of non-negative Kendall's tau values.
+                Its diagonal is ignored.
+
+        Returns:
+            The copula whose pairs have those rank correlations.
+
+        Notes:
+            Parameter inversion raises ValueError for invalid matrices or
+            unattainable coefficients.
+        """
+        return cls(pair_parameter_matrix("kendall_tau", tau_matrix, "husler_reiss", diagonal=0.0))
+
     @property
     def tail_dependence_matrix(self) -> npt.NDArray[np.floating]:
         r"""Calculate the upper tail dependence matrix for the Hüsler-Reiss copula.
@@ -469,7 +840,7 @@ class HuslerReissCopula(Copula):
         where :math:`\Phi^{-1}` is the inverse standard normal CDF.
 
         Args:
-            tail_dependence_matrix (npt.NDArray[np.floating]): A 2D array
+            tail_dependence_matrix: A 2D array
                 representing the upper tail dependence coefficients between
                 each pair of variables.
 
@@ -496,7 +867,7 @@ class HuslerReissCopula(Copula):
         where :math:`\Phi` is the standard normal CDF.
 
         Args:
-            tail_dependence_matrix (npt.NDArray[np.floating]): A 2D array
+            tail_dependence_matrix: A 2D array
                 representing the upper tail dependence coefficients between
                 each pair of variables.
 
@@ -603,6 +974,10 @@ class ExtremalTCopula(Copula):
                 semi-definite. Only the diagonal and lower triangle are used;
                 the upper triangle is ignored and replaced by their transpose.
             nu: Degrees of freedom parameter (must be > 0).
+
+        Raises:
+            ValueError: If nu is nonpositive, or correlation_matrix is not square, has
+                values outside [-1, 1] or has a nonunit diagonal.
         """
         if nu <= 0:
             raise ValueError("Degrees of freedom nu must be in the range (0, inf)")
@@ -620,6 +995,58 @@ class ExtremalTCopula(Copula):
         self.nu = nu
         self.dimension = self.correlation_matrix.shape[0]
 
+    def _pair_spec(self, i: int, j: int) -> PairSpec:
+        """Describe the bivariate margin of variables i and j.
+
+        Args:
+            i: Index of the first variable.
+            j: Index of the second variable.
+
+        Returns:
+            PairSpec containing the correlation and degrees of freedom of the selected
+            margin.
+        """
+        return PairSpec("extremal_t", float(self.correlation_matrix[i, j]), float(self.nu))
+
+    def _cdf(self, points: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
+        """Evaluate the copula, using conditional t CDFs in higher dimensions.
+
+        Args:
+            points: Array with one row per point and one column per dimension.
+
+        Returns:
+            Extremal-t joint cumulative probabilities for the supplied points.
+        """
+        if points.shape[1] != 2:
+            return _matrix_extreme_value_cdf(points, self.correlation_matrix, self.nu)
+        rho = float(self.correlation_matrix[0, 1])
+        if rho == 1:
+            return np.min(points, axis=1)
+        if rho == -1 or math.isinf(self.nu):
+            return np.prod(points, axis=1)
+        return PairCopula("extremal_t", rho, parameter2=self.nu)._cdf_unrotated(points[:, 0], points[:, 1])
+
+    @classmethod
+    def from_kendall_tau_matrix(cls, tau_matrix: npt.ArrayLike, nu: float) -> ExtremalTCopula:
+        r"""Create an Extremal-t copula from a matrix of Kendall's :math:`\tau`.
+
+        Each coefficient is inverted separately. The degrees of freedom are not
+        determined by the rank correlation and must be supplied.
+
+        Args:
+            tau_matrix: Symmetric matrix of non-negative Kendall's tau values.
+                Its diagonal is ignored.
+            nu: Degrees of freedom parameter (must be > 0).
+
+        Returns:
+            The copula whose pairs have those rank correlations.
+
+        Notes:
+            Parameter inversion raises ValueError for invalid matrices or
+            unattainable coefficients.
+        """
+        return cls(pair_parameter_matrix("kendall_tau", tau_matrix, "extremal_t", nu, diagonal=1.0), nu)
+
     def _generate_unnormalised(self, n_sims: int, rng: RandomGenerator) -> npt.NDArray[np.floating]:
         """Exact simulation of the t-EV copula.
 
@@ -632,6 +1059,12 @@ class ExtremalTCopula(Copula):
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
+
+        Returns:
+            Uniform extremal-t draws with variables in rows and simulations in columns.
+
+        Raises:
+            ValueError: If a conditional covariance matrix cannot be Cholesky factorized.
         """
         d = self.correlation_matrix.shape[0]
 
@@ -832,7 +1265,7 @@ class ExtremalTCopula(Copula):
         from the provided upper tail dependence coefficients.
 
         Args:
-            tail_dependence_matrix (npt.NDArray[np.floating]): A 2D array
+            tail_dependence_matrix: A 2D array
                 representing the upper tail dependence coefficients between
                 each pair of variables.
             nu: Degrees of freedom parameter (must be > 0).
