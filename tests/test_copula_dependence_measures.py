@@ -635,9 +635,11 @@ def test_cdf_of_elliptical_copulas_in_three_dimensions_matches_scipy():
     t_expected = reference_value(
         "elliptical-3d-student",
         (points.tolist(), correlation.tolist(), 5.0),
-        lambda: scipy.stats.multivariate_t(shape=correlation, df=5.0).cdf(
-            scipy.stats.t.ppf(points, 5.0), maxpts=500_000, random_state=123
-        ).tolist(),
+        lambda: (
+            scipy.stats.multivariate_t(shape=correlation, df=5.0)
+            .cdf(scipy.stats.t.ppf(points, 5.0), maxpts=500_000, random_state=123)
+            .tolist()
+        ),
     )
     assert_allclose(StudentsTCopula(correlation, 5.0).cdf(points), t_expected, atol=2e-5)
 
