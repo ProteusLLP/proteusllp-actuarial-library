@@ -33,10 +33,10 @@ You can inspect it immediately:
 <!--pytest-codeblocks:cont-->
 
 ```python
-print(f"Mean: {loss.mean():,.0f}")
-print(f"Standard deviation: {loss.std():,.0f}")
-print(f"Median: {loss.percentile(50):,.0f}")
-print(f"99.5th percentile: {loss.percentile(99.5):,.0f}")
+print("Mean:", loss.mean())
+print("Standard deviation:", loss.std())
+print("Median:", loss.percentile(50))
+print("99.5th percentile:", loss.percentile(99.5))
 ```
 
 ## Arithmetic on Stochastic Variables
@@ -49,7 +49,7 @@ Standard arithmetic works element-wise across simulations:
 expenses = loss * 0.10         # 10% expense loading
 total = loss + expenses        # gross = loss + expenses
 
-print(f"Gross expected loss: {total.mean():,.0f}")
+print("Gross expected loss:", total.mean())
 ```
 
 Because `expenses` and `total` are derived from `loss`, they
@@ -67,6 +67,10 @@ motor = LogNormal(mu=14, sigma=0.5).generate()
 prop = LogNormal(mu=15, sigma=0.8).generate()
 
 combined = motor + prop
+print("Motor mean:", motor.mean())
+print("Property mean:", prop.mean())
+print("Combined mean:", combined.mean())
+print("Combined std:", combined.std())
 ```
 
 ```
@@ -94,6 +98,9 @@ prop = LogNormal(mu=15, sigma=0.8).generate()
 GaussianCopula([[1, 0.5], [0.5, 1]]).apply([motor, prop])
 
 combined = motor + prop
+print("Combined mean:", combined.mean())
+print("Combined std:", combined.std())
+print("Combined 99.5th:", combined.percentile(99.5))
 ```
 
 ```
@@ -131,6 +138,8 @@ Aggregate them to get total loss per simulation:
 
 ```python
 agg = events.aggregate()
+print("Aggregate mean:", agg.mean())
+print("Aggregate 99.5th percentile:", agg.percentile(99.5))
 ```
 
 ```
@@ -206,10 +215,10 @@ compatibility.
   simulation quality and computational cost
 - [Frequency-Severity Modelling](frequency_severity_modelling.md) —
   compound models and event-level analysis
-- [Saving and Sharing PAL Data](data_io.md) —
-  CSV/Parquet exchange, snapshots and cloud storage
 - [Coupling Groups, Copulas and Variable Reordering](coupling_groups_and_copulas.md) —
   dependency structures
+- [Saving and Sharing PAL Data](data_io.md) —
+  CSV/Parquet exchange, snapshots and cloud storage
 - [Pricing an XoL Reinsurance Program](xol_reinsurance.md) — layers,
   towers and reinstatements
 
@@ -223,13 +232,13 @@ shuffled block after the selected number of coordinates has been used.
 
 ```python
 from pal import set_random_seed
-from pal.config import SamplingMethod, set_sampling_method
+from pal.config import set_sampling_method
 from pal.distributions import Normal
 
-set_sampling_method(SamplingMethod.RQMC, dimensions=32)
+set_sampling_method("rqmc", dimensions=32)
 set_random_seed(42)
 loss_factor = Normal(mu=0, sigma=1).generate(n_sims=1024)
-set_sampling_method(SamplingMethod.MC)  # Return to ordinary Monte Carlo
+set_sampling_method("mc")  # Return to ordinary Monte Carlo
 ```
 
 You can also use `start_new_sampling_block()` from `pal.config` to separate
