@@ -9,6 +9,7 @@ from pal import FrequencySeverityModel, set_random_seed
 from pal.config import set_sampling_method
 from pal.distributions import GPD, Gamma, LogNormal, Poisson
 from pal.fitting import empirical_mean_excess
+from pal.maths import asnumpy
 
 
 def _write_figure(figure: go.Figure, folder: Path, name: str) -> None:
@@ -31,7 +32,7 @@ def _generate_figures(folder: Path) -> None:
     grid = np.linspace(0, max(losses), 250)
     figure = sample.cdf_plot("Claim sizes: empirical and fitted CDF")
     figure.update_traces(name="Empirical CDF", showlegend=True)
-    figure.add_scatter(x=grid, y=fit.distribution.cdf(grid), mode="lines", name="Fitted Gamma CDF")
+    figure.add_scatter(x=grid, y=asnumpy(fit.distribution.cdf(grid)), mode="lines", name="Fitted Gamma CDF")
     figure.update_xaxes(title_text="Claim size (£)")
     _write_figure(figure, folder, "gamma-cdf")
 
