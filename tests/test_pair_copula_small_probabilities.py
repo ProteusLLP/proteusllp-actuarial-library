@@ -14,6 +14,7 @@ import pytest
 
 from pal.copulas import FrankCopula, PairCopula, PlackettCopula
 from tests._assertions import assert_allclose, host_values
+from tests._reference_cache import stored_float_reference
 
 PAIR_FAMILIES = [
     PairCopula.Gaussian(0.6),
@@ -80,6 +81,7 @@ _REFERENCES = {
 }
 
 
+@stored_float_reference
 def _rotated_reference(family: str, theta: float, rotation: int, u: float, v: float) -> float:
     cdf = _REFERENCES[family]
     with localcontext() as context:
@@ -219,10 +221,11 @@ def test_plackett_cdf_with_strong_negative_dependence_respects_the_frechet_bound
         assert float(PairCopula.Plackett(delta).cdf(a, b)) == pytest.approx(expected, rel=1e-12, abs=1e-300)
 
 
-def _plackett_reference_high_precision(delta: float, u: float, v: float) -> Decimal:
+@stored_float_reference
+def _plackett_reference_high_precision(delta: float, u: float, v: float) -> float:
     with localcontext() as context:
         context.prec = 400
-        return _plackett_reference(Decimal(delta), Decimal(u), Decimal(v))
+        return float(_plackett_reference(Decimal(delta), Decimal(u), Decimal(v)))
 
 
 @pytest.mark.parametrize("delta", [0.01, 0.3, 0.5, 0.7, 0.999999, 1.0, 1.000001, 3.0, 500.0])
