@@ -13,7 +13,7 @@ from ._common import ReturnType
 from .base import DistributionBase
 from .bounded import MBBEFD, Beta, Uniform
 from .burr_family import Burr, GeneralizedBetaPrime, InverseBurr, InverseParalogistic, LogLogistic, Paralogistic, Pareto
-from .discrete import Bernoulli, Binomial, HyperGeometric, NegBinomial, Poisson
+from .discrete import Bernoulli, Binomial, Geometric, HyperGeometric, NegBinomial, Poisson
 from .extreme_value import GEV, GPD, InverseWeibull, Weibull
 from .gamma_family import (
     Exponential,
@@ -32,6 +32,7 @@ from .location_scale import Logistic, LogNormal, Normal, StudentsT
 AVAILABLE_DISCRETE_DISTRIBUTIONS: dict[str, t.Any] = {
     "bernoulli": Bernoulli,
     "poisson": Poisson,
+    "geometric": Geometric,
     "negbinomial": NegBinomial,
     "binomial": Binomial,
     "hypergeometric": HyperGeometric,

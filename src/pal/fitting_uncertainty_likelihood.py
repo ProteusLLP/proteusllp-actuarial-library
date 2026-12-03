@@ -97,7 +97,7 @@ def _transform_types(family: type[t.Any], names: tuple[str, ...]) -> tuple[str, 
         real.add("p")
     if family is d.GEV:
         real.add("loc")
-    probability = {"p"} if family in (d.Binomial, d.Bernoulli, d.NegBinomial) else set()
+    probability = {"p"} if family in (d.Binomial, d.Bernoulli, d.Geometric, d.NegBinomial) else set()
     return tuple(
         "logit"
         if name in probability
@@ -218,6 +218,8 @@ def _loglik(
     elif family in _discrete_families():
         if family is d.Poisson:
             rv = stats.poisson(params["mean"])
+        elif family is d.Geometric:
+            rv = stats.geom(params["p"], loc=-1)
         elif family in (d.Binomial, d.Bernoulli):
             rv = stats.binom(1 if family is d.Bernoulli else params["n"], params["p"])
         elif family is d.NegBinomial:
