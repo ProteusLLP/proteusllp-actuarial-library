@@ -35,6 +35,7 @@ version = ".".join(release.split(".")[:2])
 
 extensions = [
     "pal_llms",
+    "pal_fitting_plots",
     "sphinx.ext.autodoc",
     "sphinx.ext.autosummary",
     "sphinx.ext.napoleon",

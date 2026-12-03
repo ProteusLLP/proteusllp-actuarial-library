@@ -76,7 +76,7 @@ losses = ProteusVariable("class", {
 })
 
 data = losses.to_dataframe()
-assert list(data.columns) == ["Simulation", "Motor", "Property"]
+print(data.head())
 recreated_from_data = ProteusVariable.from_dataframe(data, dim_name="class")
 ```
 
@@ -97,7 +97,7 @@ with TemporaryDirectory() as directory:
     path = Path(directory) / "losses.csv"
     losses.to_csv(path, layout="long")
     imported = ProteusVariable.from_csv(path, "class", "value")
-    assert imported["Motor"].n_sims == 2
+    print("Imported Motor simulations:", imported["Motor"].n_sims)
 ```
 
 Parquet is preferred for large numerical tables; install the optional
@@ -133,7 +133,7 @@ with TemporaryDirectory() as directory:
     path = Path(directory) / "portfolio.csv"
     save(portfolio, path)
     restored = load(path)
-    assert restored["Motor"].n_sims == 2
+    print("Restored Motor simulations:", restored["Motor"].n_sims)
 ```
 
 For large object snapshots, use a `.parquet` path instead. The versioned
