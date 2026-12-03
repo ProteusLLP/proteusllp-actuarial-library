@@ -4,16 +4,18 @@
 #
 # Triggers:
 # - Push/PR: Runs tests and static analysis for code validation
-# - GitHub Release: Gates publishing on tests, static analysis and docs, then builds and publishes to PyPI
+# - GitHub Release: Gates publishing on CPU and real GPU tests, static analysis and docs, then builds and publishes to PyPI
 #
 # Jobs:
 # - static-analysis: Runs linting/type checking on Python 3.13
 # - test: Runs pytest with coverage on Python 3.10 through 3.15 (matrix)
 # - docs-math: Builds the documentation and validates rendered mathematics
+# - release-gpu: Runs the real GPU suite on the release commit only
 # - build: Builds Python packages using standard build tool
 # - pypi-publish: Publishes to PyPI using trusted publishing (release only)
 #
-# To release: Create a GitHub Release, which triggers automatic PyPI publishing.
+# To release: Publish a GitHub Release. PyPI publication follows only after all
+# required checks, including real GPU tests on the tagged commit, succeed.
 
 name: CI
 
@@ -142,18 +144,29 @@ jobs:
       - name: Validate rendered mathematics
         run: node scripts/check_sphinx_math.mjs docs/build/html
 
+  release-gpu:
+    if: github.event_name == 'release' && github.event.action == 'published'
+    uses: ./.github/workflows/gpu-tests.yml
+
   build:
     runs-on: ubuntu-latest
-    needs: [test, static-analysis, docs-math]
-    # Do not build or publish a release until all mandatory quality gates pass
+    needs: [test, static-analysis, docs-math, release-gpu]
+    # The release GPU job is skipped for ordinary CI. Preserve ordinary builds
+    # while requiring every quality gate to succeed for a release.
+    if: >-
+      !cancelled() &&
+      needs.test.result == 'success' &&
+      needs.static-analysis.result == 'success' &&
+      needs.docs-math.result == 'success' &&
+      (github.event_name != 'release' || needs.release-gpu.result == 'success')
 
     steps:
       - uses: actions/checkout@v7
         with:
           # Fetch full git history for version determination
           fetch-depth: 0
-          # For release events, checkout the release tag explicitly
-          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
+          # Build exactly the commit that passed the quality gates, even if a ref moves.
+          ref: ${{ github.sha }}
 
       - name: Set up Python 3.13
         uses: actions/setup-python@v7
