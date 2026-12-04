@@ -19,7 +19,7 @@ from ..stochastic_scalar import StochasticScalar
 from ..types import DistributionParameter, RandomGenerator
 
 if t.TYPE_CHECKING:
-    from ..fitting import FitResult
+    from ..fitting import FitResult, FitResultWithUncertainty
     from ..multivariate_distributions import Dirichlet as Dirichlet
     from ..multivariate_distributions import GeneralizedDirichlet as GeneralizedDirichlet
     from ..multivariate_distributions import InverseWishart as InverseWishart
@@ -53,11 +53,45 @@ class Beta(DistributionBase):
     """
 
     @classmethod
+    @t.overload
     def fit(
         cls,
         observations: t.Sequence[float] | np.ndarray,
         *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        uncertainty_method: t.Literal[UncertaintyMethod.ASYMPTOTIC, "asymptotic"],
+        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+        optimizer_options: t.Mapping[str, t.Any] | None = None,
+        initial_parameters: t.Mapping[str, float] | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+        censored: t.Sequence[bool] | np.ndarray | None = None,
+        threshold: float | None = None,
+        loc: float = 0.0,
+        scale: float = 1.0,
+    ) -> FitResultWithUncertainty[Beta]: ...
+
+    @classmethod
+    @t.overload
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
+        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+        optimizer_options: t.Mapping[str, t.Any] | None = None,
+        initial_parameters: t.Mapping[str, float] | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+        censored: t.Sequence[bool] | np.ndarray | None = None,
+        threshold: float | None = None,
+        loc: float = 0.0,
+        scale: float = 1.0,
+    ) -> FitResult[Beta]: ...
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
         optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
         optimizer_options: t.Mapping[str, t.Any] | None = None,
         initial_parameters: t.Mapping[str, float] | None = None,
@@ -254,11 +288,37 @@ class MBBEFD(DistributionBase):
     """
 
     @classmethod
+    @t.overload
     def fit(
         cls,
         observations: t.Sequence[float] | np.ndarray,
         *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        uncertainty_method: t.Literal[UncertaintyMethod.ASYMPTOTIC, "asymptotic"],
+        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+        optimizer_options: t.Mapping[str, t.Any] | None = None,
+        initial_parameters: t.Mapping[str, float] | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResultWithUncertainty[MBBEFD]: ...
+
+    @classmethod
+    @t.overload
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
+        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+        optimizer_options: t.Mapping[str, t.Any] | None = None,
+        initial_parameters: t.Mapping[str, float] | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[MBBEFD]: ...
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
         optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
         optimizer_options: t.Mapping[str, t.Any] | None = None,
         initial_parameters: t.Mapping[str, float] | None = None,
@@ -528,11 +588,31 @@ class Uniform(DistributionBase):
     """
 
     @classmethod
+    @t.overload
     def fit(
         cls,
         observations: t.Sequence[t.Any] | np.ndarray,
         *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        uncertainty_method: t.Literal[UncertaintyMethod.ASYMPTOTIC, "asymptotic"],
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResultWithUncertainty[Uniform]: ...
+
+    @classmethod
+    @t.overload
+    def fit(
+        cls,
+        observations: t.Sequence[t.Any] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[Uniform]: ...
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[t.Any] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
         weights: t.Sequence[float] | np.ndarray | None = None,
     ) -> FitResult[Uniform]:
         """Estimate distribution parameters from observed values.

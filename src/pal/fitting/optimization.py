@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import typing as t
-from dataclasses import replace
 
 import numpy as np
 from scipy import optimize
@@ -11,7 +10,7 @@ from scipy import optimize
 from .._fitting_initial import (
     _MINIMUM_EXTREME_VALUE_SHAPE,
 )
-from .results import _T, FitResult, OptimizerMethod, UncertaintyMethod
+from .results import _T, FitResult, FitResultWithUncertainty, OptimizerMethod, UncertaintyMethod
 
 
 def _minimize(
@@ -163,7 +162,7 @@ def _with_uncertainty(
     fitted: FitResult[_T],
     observations: t.Sequence[t.Any] | np.ndarray,
     *,
-    uncertainty_method: UncertaintyMethod,
+    uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"],
     censored: t.Sequence[bool] | np.ndarray | None = None,
     weights: t.Sequence[float] | np.ndarray | None = None,
     threshold_specified: bool = False,
@@ -194,4 +193,21 @@ def _with_uncertainty(
         weights=weights,
         threshold_specified=threshold_specified,
     )
-    return replace(fitted, uncertainty=result)
+    return FitResultWithUncertainty(
+        distribution=fitted.distribution,
+        parameters=fitted.parameters,
+        log_likelihood=fitted.log_likelihood,
+        aic=fitted.aic,
+        aicc=fitted.aicc,
+        converged=fitted.converged,
+        n_observations=fitted.n_observations,
+        n_censored=fitted.n_censored,
+        threshold=fitted.threshold,
+        method=fitted.method,
+        uncertainty=result,
+        n_parameters=fitted.n_parameters,
+        warnings=fitted.warnings,
+        optimizer=fitted.optimizer,
+        optimizer_fallback=fitted.optimizer_fallback,
+        threshold_specified=fitted.threshold_specified,
+    )

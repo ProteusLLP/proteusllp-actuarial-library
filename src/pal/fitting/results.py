@@ -143,3 +143,14 @@ class FitResult(t.Generic[_T]):
         from ..fitting_uncertainty import asymptotic_parameter_uncertainty
 
         return asymptotic_parameter_uncertainty(self, observations, censored=censored, weights=weights)
+
+
+@dataclass(frozen=True)
+class FitResultWithUncertainty(FitResult[_T]):
+    """A successful fit with joint parameter uncertainty.
+
+    Attributes:
+        uncertainty: Joint asymptotic parameter uncertainty, always available.
+    """
+
+    uncertainty: AsymptoticParameterUncertainty[_T] = field(kw_only=True, repr=False, compare=False)
