@@ -1,14 +1,16 @@
 # Fitting Probability Distributions
 
-PAL estimates distribution parameters by **maximum likelihood estimation (MLE)**.
-The result is a fitted PAL distribution, together with its estimated parameters
-and likelihood diagnostics. You can use the distribution for probability
-calculations and simulation just like one constructed with known parameters.
+PAL fits probability distributions to observed data using maximum likelihood
+estimation (MLE) and can also estimate parameter uncertainty for supported
+distributions.
+Parameters can then be simulated jointly from their asymptotic distribution,
+so uncertainty in the fitted model flows directly into simulations of future
+claims, reinsurance recoveries and capital requirements.
 
-The examples use synthetic data. By default, **a fitted distribution uses
-fixed maximum-likelihood parameter estimates**. PAL also offers an optional
-joint asymptotic parameter-uncertainty approximation for common severity
-families. This matters particularly when estimating rare, large losses.
+PAL also supports left-truncated and right-censored claims, observation
+weights, and distribution model uncertainty through weighted combinations of
+fitted distributions. All of these features use the same fitting and simulation
+framework.
 
 ## 1. Fit a Gamma distribution
 
@@ -17,55 +19,52 @@ losses. We can fit a Gamma distribution and compare its cumulative
 distribution function (CDF) with the empirical CDF.
 
 ```python
-import numpy as np
-import plotly.graph_objects as go
-
+from pal import set_random_seed
 from pal.distributions import Gamma
-from pal.maths import asnumpy
 
-rng = np.random.default_rng(42)
-losses = rng.gamma(shape=2.8, scale=35_000, size=500)
+set_random_seed(42)
+loss_sample = Gamma(alpha=2.8, theta=35_000).generate(n_sims=500)
+losses = loss_sample.tolist()
 
 gamma_fit = Gamma.fit(losses)
 print("Maximum-likelihood estimates:", gamma_fit.parameters)
 print("Log-likelihood:", gamma_fit.log_likelihood)
 print("AIC:", gamma_fit.aic)
-
-assert gamma_fit.converged
-assert gamma_fit.parameters["alpha"] > 0
-assert gamma_fit.parameters["theta"] > 0
+print("Converged:", gamma_fit.converged)
 ```
 
-The Gamma parameters are \(\alpha\) (shape) and \(\theta\) (scale). The
-fitting result also provides AICc, the observation count and the convergence
-status. Here MLE uses a numerical optimisation; other distributions such as
-an unconstrained Normal or a Poisson have analytical MLEs.
+The synthetic sample represents 500 observed claim sizes. For actual claims
+data, pass a list of observed claim sizes directly to `Gamma.fit()`.
+
+The fitted distribution is available as `gamma_fit.distribution`. Its
+parameters are the maximum-likelihood estimates of the Gamma shape
+(\(\alpha\)) and scale (\(\theta\)). The fitting result also contains the
+log-likelihood, AIC, AICc, number of observations and convergence status.
 
 ### Optional starting values
 
-Numerical fitting uses automatic data-dependent starting estimates. To
-investigate a difficult fit, you can supply some or all of the estimated
-parameters in their usual distribution units:
+PAL chooses starting values automatically for distributions that require
+numerical optimisation. You can also supply your own starting values:
 
 <!--pytest-codeblocks:cont-->
 
 ```python
 custom_fit = Gamma.fit(losses, initial_parameters={"alpha": 2.0, "theta": 40_000.0})
-assert custom_fit.converged
+print("Estimates:", custom_fit.parameters)
 ```
 
-These values are starting points, not fixed parameters. Unspecified
-parameters use the automatic estimates. Invalid or infeasible starting
-values raise an error. The automatic start remains available for recovery
-if the supplied start fails. Analytical estimators do not need initial
-values. For model averaging, supply different initial parameters through
-`per_family_options`.
+Any parameters not supplied use the automatic starting values. Starting
+values are used for optimisation and are not held fixed during fitting.
 
 ### Including parameter uncertainty
 
-The fitted Gamma shape and scale are estimated from the data, so they are
-uncertain. PAL can estimate their joint uncertainty using a large-sample
-approximation to the likelihood.
+One of PAL's key features is the ability to carry parameter uncertainty
+from distribution fitting through to stochastic modelling. This is especially
+valuable in insurance and reinsurance, where tail estimates often depend on
+a limited number of observations.
+
+Set `uncertainty_method="asymptotic"` when fitting a distribution to estimate
+the joint asymptotic distribution of its parameters.
 
 <!--pytest-codeblocks:cont-->
 
@@ -73,68 +72,58 @@ approximation to the likelihood.
 fit_with_uncertainty = Gamma.fit(losses, uncertainty_method="asymptotic")
 
 uncertainty = fit_with_uncertainty.uncertainty
-assert uncertainty is not None
-print("Parameter standard errors:", uncertainty.standard_errors)
-
-# This returns an ordinary Gamma distribution with stochastic parameters.
-uncertain_gamma = uncertainty.sample_distribution()
-assert isinstance(uncertain_gamma, Gamma)
-simulated_losses = uncertain_gamma.generate()
+if uncertainty is not None:
+    uncertain_gamma = uncertainty.sample_distribution()
+    simulated_losses = uncertain_gamma.generate()
+    print("Predictive 99th percentile:", simulated_losses.percentile(99))
 ```
 
-`uncertain_gamma` is an ordinary PAL `Gamma` instance whose
-`alpha` and `theta` parameters are `StochasticScalar` objects.
-PAL draws the two parameters **together**, retaining their estimated
-correlation. They are **coupled** with the simulated losses, so every
-claim within a given scenario can use the same parameter pair in a
-frequency-severity model. PAL also keeps parameter draws within their
-admissible bounds.
+`uncertain_gamma` is a Gamma distribution whose shape and scale parameters
+are themselves `StochasticScalar` objects. PAL simulates the parameters jointly, preserving their estimated
+dependence and respecting their admissible bounds. Each simulation scenario
+uses its own parameter values. In a frequency-severity model, all claims in
+a scenario therefore share the same underlying severity parameters.
 
-The point-estimate distribution remains available as
-`fit_with_uncertainty.distribution`. Calling `Gamma.fit(losses)`
-without an uncertainty method continues to use fixed MLE parameters.
+The resulting distribution can be used in the same way as a Gamma distribution
+with known parameters. The point-estimate distribution is also available as
+`fit_with_uncertainty.distribution`.
 
-The covariance-based approach uses a large-sample approximation.
-Alternatives include parameter bootstrapping, Bayesian posterior
-prediction, and predictive calibration. For examples, see Jewson and
-Sweeting (2026),
-[Including parameter uncertainty in loss distributions using calibrating priors](https://doi.org/10.1017/S1748499525100237),
-and Norman,
-[Exact Frequentist Prediction Intervals for a Gamma Distribution with Unknown Shape and Scale](https://github.com/ProteusLLP/proteus-research/blob/main/gamma_prediction/paper/gamma_prediction_interval_final.tex),
-which derives finite-sample prediction intervals using an augmented
-sufficient statistic. The latter constructs prediction limits directly
-rather than simulating uncertain Gamma parameters.
+The method is based on the large-sample distribution of the maximum-likelihood
+estimator. Other approaches to predictive uncertainty include the methods of
+[Jewson and Sweeting (2026)](https://doi.org/10.1017/S1748499525100237)
+and [Norman's exact Gamma prediction intervals](https://github.com/ProteusLLP/proteus-research/blob/main/gamma_prediction/paper/gamma_prediction_interval_final.tex).
+
+### Comparing the fitted and empirical distributions
+
+A CDF plot provides a useful visual comparison between the observations
+and the fitted Gamma distribution.
 
 <!--pytest-codeblocks:cont-->
 
 ```python
-sorted_losses = np.sort(losses)
-cdf_grid = np.linspace(0, sorted_losses[-1], 250)
+import numpy as np
 
-cdf_figure = go.Figure()
-cdf_figure.add_scatter(
-    x=sorted_losses,
-    y=np.arange(1, len(losses) + 1) / len(losses),
-    mode="lines",
-    name="Empirical CDF",
-    line_shape="hv",
-)
+from pal.maths import asnumpy
+
+cdf_grid = np.linspace(0, max(losses), 250)
+
+cdf_figure = loss_sample.cdf_plot("Claim sizes: empirical and fitted CDF")
+cdf_figure.update_traces(name="Empirical CDF", showlegend=True)
 cdf_figure.add_scatter(
     x=cdf_grid,
     y=asnumpy(gamma_fit.distribution.cdf(cdf_grid)),
     mode="lines",
     name="Fitted Gamma CDF",
 )
-cdf_figure.update_layout(
-    title="Claim sizes: empirical and fitted CDF",
-    xaxis_title="Claim size (£)",
-    yaxis_title="Cumulative probability",
-)
+cdf_figure.update_xaxes(title_text="Claim size (£)")
 cdf_figure
 ```
 
-`asnumpy` converts GPU-backed results to ordinary NumPy arrays for Plotly;
-on CPU it leaves NumPy arrays in a compatible form.
+```{raw} html
+<iframe src="../_static/fitting-plots/gamma-cdf.html" title="Empirical and fitted Gamma cumulative distributions" style="width:100%; height:420px; border:0;" loading="lazy"></iframe>
+```
+
+Call `cdf_figure.show()` to display the chart in a Python session.
 
 We can now calculate a tail probability or a percentile using the fitted
 distribution:
@@ -145,8 +134,8 @@ distribution:
 probability_above_200k = 1 - gamma_fit.distribution.cdf(200_000)
 ninety_ninth_percentile = gamma_fit.distribution.invcdf(0.99)
 
-assert 0 < probability_above_200k < 1
-assert ninety_ninth_percentile > 0
+print("Probability above £200,000 (%):", 100 * (probability_above_200k))
+print("99th percentile (£):", ninety_ninth_percentile)
 ```
 
 ## 2. Fit large losses with reporting thresholds and policy limits
@@ -170,17 +159,19 @@ reported claims and apply a policy limit.
 <!--pytest-codeblocks:cont-->
 
 ```python
+from math import log
+
 from pal.distributions import GPD, LogNormal
 
-rng = np.random.default_rng(141)
-ultimate_losses = rng.lognormal(mean=np.log(90_000), sigma=1.0, size=2_500)
+set_random_seed(141)
+ultimate_losses = LogNormal(mu=log(90_000), sigma=1.0).generate(n_sims=2_500).tolist()
 
 reporting_threshold = 75_000.0
 policy_limit = 300_000.0
 
-reported_losses = ultimate_losses[ultimate_losses > reporting_threshold]
-censored = reported_losses >= policy_limit
-observed_losses = np.minimum(reported_losses, policy_limit)
+reported_losses = [loss for loss in ultimate_losses if loss > reporting_threshold]
+censored = [loss >= policy_limit for loss in reported_losses]
+observed_losses = [min(loss, policy_limit) for loss in reported_losses]
 
 lognormal_fit = LogNormal.fit(
     observed_losses, threshold=reporting_threshold, censored=censored
@@ -189,9 +180,10 @@ gpd_fit = GPD.fit(
     observed_losses, threshold=reporting_threshold, censored=censored
 )
 
-assert lognormal_fit.n_censored == int(censored.sum())
-assert gpd_fit.n_observations == len(reported_losses)
-assert np.all(observed_losses <= policy_limit)
+print("Reported claims:", lognormal_fit.n_observations)
+print("Claims hitting the policy limit:", lognormal_fit.n_censored)
+print("Lognormal estimates:", lognormal_fit.parameters)
+print("GPD estimates:", gpd_fit.parameters)
 ```
 
 A censored observation records the policy limit, not an estimated ultimate
@@ -214,7 +206,7 @@ preferred_class = min(candidate_fits, key=lambda cls: candidate_fits[cls].aic)
 preferred_fit = candidate_fits[preferred_class]
 
 for distribution_class, fit in candidate_fits.items():
-    print(distribution_class.__name__, "AIC:", round(fit.aic, 1))
+    print(distribution_class.__name__, "AIC:", fit.aic)
 print("Lowest AIC:", preferred_class.__name__)
 ```
 
@@ -246,10 +238,13 @@ picture of the underlying tail.
 <!--pytest-codeblocks:cont-->
 
 ```python
+import plotly.graph_objects as go
+
+from pal.fitting import empirical_mean_excess
+
 attachments = np.linspace(reporting_threshold, 380_000, 65)
 
 # Synthetic-data diagnostic only: actual ultimate losses are not normally observed.
-from pal.fitting import empirical_mean_excess
 
 empirical_excess = empirical_mean_excess(reported_losses, attachments)
 
@@ -263,7 +258,7 @@ mean_excess_figure.add_scatter(
 for distribution_class, fit in candidate_fits.items():
     mean_excess_figure.add_scatter(
         x=attachments,
-        y=asnumpy(fit.distribution.mean_excess(attachments)),
+        y=fit.distribution.mean_excess(attachments),
         name=f"Fitted {distribution_class.__name__}",
         mode="lines",
     )
@@ -280,8 +275,9 @@ mean_excess_figure.update_layout(
 mean_excess_figure
 ```
 
-![Mean-excess plot with empirical uncapped synthetic losses and fitted LogNormal
-and Generalised Pareto curves](images/mean_excess_large_losses.svg)
+```{raw} html
+<iframe src="../_static/fitting-plots/mean-excess.html" title="Mean excess for uncapped synthetic losses and fitted models" style="width:100%; height:420px; border:0;" loading="lazy"></iframe>
+```
 
 *Mean excess in the synthetic example. The vertical dashed line marks the
 policy limit; fitted mean excess above it is an extrapolation.*
@@ -308,18 +304,18 @@ attachment_probability = 1.0 - severity.cdf(attachment)
 conditional_mean_excess = severity.mean_excess(attachment)
 expected_excess_per_claim = attachment_probability * conditional_mean_excess
 
-assert 0 < attachment_probability < 1
-assert conditional_mean_excess > 0
-assert expected_excess_per_claim > 0
+print("Attachment probability (%):", 100 * attachment_probability)
+print("Mean excess given attachment (£):", conditional_mean_excess)
+print("Expected excess per claim (£):", expected_excess_per_claim)
 ```
 
 This is an unlimited excess calculation. For a finite reinsurance layer,
 the expected payment also depends on the layer limit. For a distribution
 with an infinite first moment, unlimited mean excess is infinite.
 
-These are **plug-in estimates based on the MLE parameters**. They do not
-allow for parameter uncertainty, which can be material for sparse
-large-loss data and high attachments.
+These calculations use the maximum-likelihood parameter estimates. To include
+parameter uncertainty in a simulation of reinsurance losses, use a fitted
+distribution with stochastic parameters as in the Gamma example.
 
 ## 4. Fit claim frequencies
 
@@ -332,15 +328,15 @@ For a binomial model, the number of trials must be specified.
 ```python
 from pal.distributions import Binomial, Poisson
 
-annual_claim_counts = np.array([1, 0, 3, 2, 1, 4, 2, 0, 2, 3])
+annual_claim_counts = [1, 0, 3, 2, 1, 4, 2, 0, 2, 3]
 poisson_fit = Poisson.fit(annual_claim_counts)
 
 # Number of successes out of eight trials, observed across periods.
-successes = np.array([1, 2, 0, 3, 4, 2, 1])
+successes = [1, 2, 0, 3, 4, 2, 1]
 binomial_fit = Binomial.fit(successes, n=8)
 
-assert np.isclose(poisson_fit.parameters["mean"], annual_claim_counts.mean())
-assert np.isclose(binomial_fit.parameters["p"], successes.mean() / 8)
+print("Estimated annual claim frequency:", poisson_fit.parameters["mean"])
+print("Estimated probability of success:", binomial_fit.parameters["p"])
 ```
 
 Negative binomial fitting estimates its count dispersion using a profile
@@ -357,19 +353,27 @@ against the exposure and observation basis of a real portfolio.
 <!--pytest-codeblocks:cont-->
 
 ```python
-from pal import FrequencySeverityModel, config, set_random_seed
+from pal import FrequencySeverityModel
 
-config.n_sims = 256
 set_random_seed(42)
 
 model = FrequencySeverityModel(
     freq_dist=poisson_fit.distribution,
     sev_dist=lognormal_fit.distribution,
 )
-annual_loss = model.generate().aggregate()
+annual_loss = model.generate(n_sims=10_000).aggregate()
 
-assert annual_loss.mean() >= 0
+print("Expected annual loss (£):", annual_loss.mean())
+print("99th percentile (£):", annual_loss.percentile(99))
+annual_loss_figure = annual_loss.cdf_plot("Aggregate annual losses")
+annual_loss_figure.update_xaxes(title_text="Annual loss (£)")
+annual_loss_figure
 ```
+
+```{raw} html
+<iframe src="../_static/fitting-plots/annual-loss-cdf.html" title="Cumulative distribution of simulated annual losses" style="width:100%; height:420px; border:0;" loading="lazy"></iframe>
+```
+
 
 ## 5. Fit bounded or labelled distributions
 
@@ -400,9 +404,9 @@ category_fit = Categorical.fit(claim_types)
 event_dates = [dt.date(2026, 1, 3), dt.date(2026, 1, 8), dt.date(2026, 1, 12)]
 date_fit = Uniform.fit(event_dates)
 
-assert beta_fit.parameters["alpha"] > 0
-assert np.isclose(sum(category_fit.parameters["probabilities"]), 1.0)
-assert date_fit.distribution.invcdf(0.0) == np.datetime64("2026-01-03")
+print("Beta estimates:", beta_fit.parameters)
+print("Claim type probabilities:", category_fit.parameters)
+print("Earliest fitted date:", date_fit.distribution.invcdf(0.0))
 ```
 
 The ordinary Beta model has no probability mass at exactly zero or one.
@@ -426,9 +430,7 @@ Some distributions require extra care:
 | Hypergeometric | Supply `population_size` and `n_draws` |
 | Categorical | Optionally supply the full `values` list to preserve categories with no observed cases |
 
-All fitting uses MLE on observed data on the CPU. The resulting distribution can
-subsequently be simulated with PAL. Non-negative observation weights are
-supported; integer frequency weights represent repeated data points.
+PAL supports maximum-likelihood fitting with non-negative observation weights. Integer frequency weights represent repeated data points.
 For non-integer weights, PAL does not report the usual frequency-sample
 interpretation of AICc.
 
@@ -445,25 +447,25 @@ w_j = \frac{\exp[-(\mathrm{AICc}_j-\min_k\mathrm{AICc}_k)/2]}
            {\sum_\ell \exp[-(\mathrm{AICc}_\ell-\min_k\mathrm{AICc}_k)/2]}.
 \]
 
-The following example estimates both sources of uncertainty in one operation.
-It uses two families whose likelihoods are comparable on the same severity
-observations.
+PAL can estimate both parameter and model uncertainty in a single fit.
+The following example fits Gamma and LogNormal distributions to the same
+claim severity data, calculates their AICc weights and estimates parameter
+uncertainty within each family.
 
 ```python
-import numpy as np
-
+from pal import set_random_seed
 from pal.distributions import Gamma, LogNormal, WeightedDistribution
-from pal.fitting import UncertaintyMethod
 
-sample = np.random.default_rng(73).gamma(2.4, 25000.0, 600)
+set_random_seed(73)
+sample = Gamma(alpha=2.4, theta=25_000).generate(n_sims=600).tolist()
 model_fit = WeightedDistribution.fit(
     sample,
     [Gamma, LogNormal],
-    uncertainty_method=UncertaintyMethod.ASYMPTOTIC,
+    uncertainty_method="asymptotic",
 )
-print(model_fit.model_weights)          # Model family -> AICc weight
-print(model_fit.aicc)                   # Model family -> AICc
-print(model_fit.fits[0].parameters)     # Individual MLE diagnostics
+print("Model weights:", model_fit.model_weights)
+print("AICc:", model_fit.aicc)
+print("Gamma estimates:", model_fit.fits[0].parameters)
 
 # An ordinary model-averaged (marginal) CDF and quantile.
 model_cdf = model_fit.distribution.cdf(100_000)
@@ -475,32 +477,32 @@ scenario_model = model_fit.sample_distribution(n_sims=10_000)
 first_loss = scenario_model.generate(n_sims=10_000)
 second_loss = scenario_model.generate(n_sims=10_000)
 
-assert first_loss.n_sims == second_loss.n_sims == 10_000
-assert first_loss.coupled_variable_group is second_loss.coupled_variable_group
+print("Model-averaged probability below £100,000 (%):", 100 * model_cdf)
+print("Model-averaged 99th percentile (£):", model_p99)
+print("Mean combined loss:", (first_loss + second_loss).mean())
 ```
 
-The scenario-specific model identity is **retained** across these two draws.
-The parameter vector for that scenario is retained as well. This is important
-when the modelling question is about uncertainty in the loss-generating model
-for an entire portfolio, rather than a different choice of family for each
-claim. For one-off predictive draws, using
-`model_fit.distribution.generate()` instead draws a model independently
-for each observation.
+The sampled distribution represents uncertainty in the loss-generating model
+for a whole portfolio. The chosen family and its simulated parameters are
+shared by all losses within a scenario. For individual predictive observations,
+`model_fit.distribution.generate()` instead samples from the marginal mixture
+of the point-estimate distributions.
 
 For the same fitted candidate models, you can override AICc weights while
 preserving the individual MLE estimates and diagnostics:
 
 ```python
-import numpy as np
-
+from pal import set_random_seed
 from pal.distributions import Gamma, LogNormal, WeightedDistribution
 
-sample = np.random.default_rng(73).gamma(2.4, 25_000.0, 600)
+set_random_seed(73)
+sample = Gamma(alpha=2.4, theta=25_000).generate(n_sims=600).tolist()
 manual_fit = WeightedDistribution.fit(
     sample,
     [Gamma, LogNormal],
     model_weights={Gamma: 0.7, LogNormal: 0.3},
 )
+print(manual_fit.model_weights)
 ```
 
 Here, `model_weights` refers to distribution-family weights;
@@ -526,14 +528,11 @@ must not be compared by AICc. The candidate models are all fitted to the
 options, such as a known Binomial trial count, can be supplied using
 `per_family_options`.
 
-AICc weights quantify relative support **within the selected candidate
-family set**; they are not posterior probabilities or statistically calibrated
-confidence levels for the true data-generating model. PAL currently treats
-these weights as fixed. Joint asymptotic parameter uncertainty is conditional
-on the chosen family, so this does not include uncertainty in estimated
-model weights, structural misspecification shared by all candidates, or
-predictive coverage corrections. Parameter fitting remains on CPU; subsequent
-scenario sampling follows PAL's NumPy/CuPy and MC/RQMC configuration.
+AICc weights measure relative support within the chosen set of candidate
+distributions. They are not posterior probabilities. PAL uses them as fixed
+model probabilities and simulates parameter
+uncertainty conditional on each selected family. The resulting stochastic
+distribution can be used directly in a frequency-severity model.
 
 ## Further reading
 

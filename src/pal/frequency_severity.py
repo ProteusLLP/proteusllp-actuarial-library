@@ -78,7 +78,7 @@ def _get_sims_of_events(
     array([0, 2, 2, 2])
 
     Args:
-        n_events_by_sim (np.ndarray): Array of the number of events in each simulation.
+        n_events_by_sim: Array of the number of events in each simulation.
 
     Returns:
         np.ndarray: Array of simulation indices for each event.
@@ -126,10 +126,13 @@ class FrequencySeverityModel:
         within-simulation joint severity distribution.
 
         Args:
-            counts: Number of events in each simulation.
             n_sims: Number of simulations on the scenario axis.
-            rng: Random number generator supplying the draws.
+            counts: Number of events in each simulation.
             total_events: Total number of individual events across simulations.
+            rng: Random number generator supplying the draws.
+
+        Returns:
+            Packed severity draws in event-list order.
         """
         offsets = xp.cumsum(counts) - counts
         max_count = int(xp.max(counts))
@@ -166,11 +169,14 @@ class FrequencySeverityModel:
         drawing an entire coordinate for every claim ordinal.
 
         Args:
+            n_sims: Number of simulations on the scenario axis.
             counts: Number of events in each simulation.
             event_indices: Simulation indices identifying the events to generate.
-            n_sims: Number of simulations on the scenario axis.
-            rng: Random number generator supplying the draws.
             total_events: Total number of individual events across simulations.
+            rng: Random number generator supplying the draws.
+
+        Returns:
+            Packed severity draws from the indexed Sobol coordinates.
         """
         # The inverse Gaussian currently has no inverse-CDF implementation.
         # Keep its established two-coordinate sampling construction.
@@ -212,19 +218,21 @@ class FrequencySeverityModel:
     ) -> FreqSevSims:
         """Generate simulations from the Frequency-Severity model.
 
-        Parameters:
-        - n_sims (int): Number of simulations to generate. If None, uses the
-            default value from the config.
-        - rng (RandomGenerator, optional): Random number generator. Uses
-            config.rng if None.
-            n_sims: Number of simulations on the scenario axis.
-            rng: Random number generator supplying the draws.
+        Args:
+            n_sims: Number of simulations on the scenario axis. Uses
+                config.n_sims if None.
+            rng: Random number generator supplying the draws. Uses config.rng
+                if None.
 
         Returns:
             Object containing the generated simulations.
 
         Stochastic severity parameters have one value per simulation. Every
         claim in a simulation uses that simulation's parameter values.
+
+        Raises:
+            ValueError: If n_sims is invalid, frequency simulation counts are invalid
+                or the generated frequency vector has an incompatible size.
         """
         if n_sims is None:
             n_sims = config.n_sims
@@ -356,9 +364,7 @@ class FreqSevSims(_ProteusStochasticVariable):
             n_sims: Number of simulations.
 
         Raises:
-            AssertionError: If lengths of values and sim_index don't match.
-
-
+            ValueError: If values and sim_index have different lengths.
         """
         super().__init__()
         self.sim_index = xp.asarray(sim_index)
@@ -376,7 +382,11 @@ class FreqSevSims(_ProteusStochasticVariable):
             )
 
     def __str__(self):
-        """Return a readable representation of the object."""
+        """Return a readable representation of the object.
+
+        Returns:
+            Readable string containing the simulation indices and event values.
+        """
         return "Simulation Index\n" + str(self.sim_index) + "\n Values\n" + str(self.values)
 
     def _reorder_sims(self, new_order: t.Sequence[int]) -> None:
@@ -396,6 +406,12 @@ class FreqSevSims(_ProteusStochasticVariable):
 
         Args:
             sim_index: Simulation index associated with each event.
+
+        Returns:
+            Stochastic scalar containing the event values for the selected simulation.
+
+        Raises:
+            NotImplementedError: If sim_index is not a supported integer index.
         """
         # get the positions of the given simulation index
         if isinstance(sim_index, int):  # type: ignore[unecessary-check]
@@ -406,11 +422,19 @@ class FreqSevSims(_ProteusStochasticVariable):
             raise NotImplementedError
 
     def __len__(self) -> int:
-        """Return the number of simulations."""
+        """Return the number of simulations.
+
+        Returns:
+            Number of simulations, including those with no events.
+        """
         return self.n_sims
 
     def __iter__(self) -> t.Iterator[StochasticScalar]:
-        """Iterate over the simulations, preserving each simulation's event order."""
+        """Iterate over the simulations, preserving each simulation's event order.
+
+        Yields:
+            A stochastic scalar of event values for each simulation, in scenario order.
+        """
         # __getitem__ scans the entire event-index array on each access.
         # Group once rather than repeating that scan for every simulation.
         indices = self.sim_index.astype(xp.int64, copy=False)
@@ -447,7 +471,7 @@ class FreqSevSims(_ProteusStochasticVariable):
             A StochasticScalar containing the reduced values for each simulation
 
         Raises:
-            ValueError: If n_sims is not set
+            TypeError: If the event values are nonnumeric.
         """
         if host_values(self.values):
             raise TypeError("Event values must be numeric for aggregation")
@@ -539,11 +563,19 @@ class FreqSevSims(_ProteusStochasticVariable):
         return result
 
     def deep_copy(self) -> FreqSevSims:
-        """Creates a deep copy of the FreqSevSims object."""
+        """Creates a deep copy of the FreqSevSims object.
+
+        Returns:
+            Independent copy of the event-index and value arrays.
+        """
         return FreqSevSims(self.sim_index.copy(), self.values.copy(), self.n_sims)
 
     def copy(self) -> FreqSevSims:
-        """Creates a copy of the FreqSevSims object."""
+        """Creates a copy of the FreqSevSims object.
+
+        Returns:
+            Shallow copy preserving the original simulation coupling.
+        """
         result = FreqSevSims(self.sim_index.copy(), self.values.copy(), self.n_sims)
         couple_stochastic_results((result,), (self,))
         return result
@@ -553,6 +585,9 @@ class FreqSevSims(_ProteusStochasticVariable):
 
         Args:
             func: Array function to dispatch.
+
+        Returns:
+            Frequency-severity result with transformed event values.
         """
         result = FreqSevSims(self.sim_index, func(self.values), self.n_sims)
         couple_stochastic_results((result,), (self,))
@@ -591,6 +626,9 @@ class FreqSevSims(_ProteusStochasticVariable):
 
         Args:
             *operands: Operands to combine after aligning event or simulation values.
+
+        Raises:
+            ValueError: If operands have different event-to-simulation index layouts.
         """
         for other in operands:
             if not isinstance(other, FreqSevSims) or other is self:
@@ -604,10 +642,19 @@ class FreqSevSims(_ProteusStochasticVariable):
         """Apply event-wise ufuncs with atomic output and simulation-axis coupling.
 
         Args:
+            ufunc: NumPy universal function to apply.
+            method: Method of the universal function to invoke.
             *inputs: Input operands supplied to the NumPy universal function.
             **kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
-            method: Method of the universal function to invoke.
-            ufunc: NumPy universal function to apply.
+
+        Returns:
+            Event-aligned frequency-severity result, raw reduction result or output
+            destinations, or NotImplemented for unsupported dispatch methods.
+
+        Raises:
+            NotImplementedError: If in-place ufunc.at is requested.
+            TypeError: If output destinations or masks have unsupported types.
+            ValueError: If output counts, shapes or event alignment are incompatible.
         """
         if method == "at":
             raise NotImplementedError("In-place ufunc.at is unsupported on frequency-severity results")
@@ -738,10 +785,18 @@ class FreqSevSims(_ProteusStochasticVariable):
         """Dispatch supported array functions without mixing claim and scenario axes.
 
         Args:
+            func: Array function to dispatch.
             _: Types participating in NumPy dispatch; unused by PAL's implementation.
             args: Positional arguments supplied by the caller or NumPy dispatch.
-            func: Array function to dispatch.
             kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
+
+        Returns:
+            Dispatched array-function result, preserving event alignment when applicable.
+
+        Raises:
+            NotImplementedError: If the requested function is unsupported.
+            TypeError: If out is duplicated or cannot represent the result.
+            ValueError: If output shape or event alignment is incompatible.
         """
         supported = (np.where, np.sum, np.array_equal, np.minimum, np.maximum, np.mean, np.round)
         if func not in supported:
@@ -794,6 +849,9 @@ class FreqSevSims(_ProteusStochasticVariable):
 
             Args:
                 value: Value to convert, compare or assign.
+
+            Returns:
+                Operand array or value prepared on the appropriate backend.
             """
             if isinstance(value, (FreqSevSims, StochasticScalar)):
                 return self._extract_array_for_ufunc(value, host)
@@ -834,7 +892,11 @@ class FreqSevSims(_ProteusStochasticVariable):
         return new_freq_sev
 
     def __repr__(self):
-        """Return a developer-facing representation of the object."""
+        """Return a developer-facing representation of the object.
+
+        Returns:
+            Developer-facing string containing the class name and event values.
+        """
         return f"{type(self).__name__}({self.values!r})"
 
     def _is_compatible(self, other: ProteusCompatibleTypes) -> bool:
@@ -860,6 +922,12 @@ class FreqSevSims(_ProteusStochasticVariable):
 
         Args:
             n_sims: Number of simulations on the scenario axis.
+
+        Returns:
+            Frequency-severity result with complete event lists cycled to n_sims.
+
+        Raises:
+            ValueError: If n_sims is not positive.
         """
         if n_sims < 1 or self.n_sims < 1:
             raise ValueError("n_sims must be positive for frequency-severity resampling")

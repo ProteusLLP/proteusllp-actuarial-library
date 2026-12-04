@@ -62,10 +62,6 @@ class RandomizedQMCGenerator:
     instead of allocating a full paths-by-dimensions point matrix. Different
     simulation counts use separate bounded-cache designs.
 
-    Args:
-        seed: Seed for reproducible scrambling and permutations.
-        dimensions: Number of Sobol coordinates before starting a new block.
-
     Attributes:
         dimensions: Number of Sobol coordinates available per randomized block.
         max_cache_bytes: Maximum memory budget for cached Sobol blocks.
@@ -76,8 +72,11 @@ class RandomizedQMCGenerator:
         """Create an independently randomized sequence of Sobol blocks.
 
         Args:
-            dimensions: Number of Sobol coordinates available in each randomized block.
             seed: Seed controlling the reproducible randomisation of the generator.
+            dimensions: Number of Sobol coordinates available in each randomized block.
+
+        Raises:
+            ValueError: If dimensions is not an integer between 1 and 21201.
         """
         if isinstance(dimensions, bool) or not isinstance(dimensions, int) or not 1 <= dimensions <= 21201:
             raise ValueError("dimensions must be an integer between 1 and 21201")
@@ -98,6 +97,9 @@ class RandomizedQMCGenerator:
 
         Args:
             vectors: Sobol direction numbers used to construct lookup tables.
+
+        Returns:
+            Lookup tables of XOR contributions from the scrambled direction vectors.
         """
         dimensions = vectors.shape[0]
         tables = np.zeros((dimensions, 4, 256), dtype=np.uint32)
@@ -112,6 +114,15 @@ class RandomizedQMCGenerator:
 
         Args:
             n: Number of points or trials required by the operation.
+
+        Returns:
+            Scrambled Sobol block containing the Gray-code indices, lookup tables and
+            digital shifts.
+
+        Raises:
+            ValueError: If the requested dimension count exceeds the cuRAND limit.
+            RuntimeError: If the direction-vector layout is unexpected or the GPU RQMC
+                dependency is unavailable.
         """
         if xp is np:
             seed = int(self._random.integers(0, 2**32, dtype=np.uint64))
@@ -160,6 +171,12 @@ class RandomizedQMCGenerator:
 
         Args:
             n: Number of points or trials required by the operation.
+
+        Returns:
+            Cached or newly constructed Sobol block for the requested simulation count.
+
+        Raises:
+            ValueError: If n is nonpositive or exceeds the supported Sobol path count.
         """
         if n < 1:
             raise ValueError("Simulation count must be positive")
@@ -181,6 +198,9 @@ class RandomizedQMCGenerator:
 
         Args:
             n: Number of points or trials required by the operation.
+
+        Returns:
+            One randomized Sobol coordinate for each of the n paths.
         """
         block = self._active_block(n)
         j = block.dimension
@@ -205,8 +225,16 @@ class RandomizedQMCGenerator:
         Args:
             n_sims: Number of simulations on the scenario axis.
             path_indices: Indices of simulations that need draws from the active Sobol block.
-            scenario_axis: Axis of the requested output corresponding to simulations.
             size: Requested output shape or number of draws.
+            scenario_axis: Axis of the requested output corresponding to simulations.
+
+        Returns:
+            Randomized uniform draws for the selected paths, with the requested shape and
+            scenario axis.
+
+        Raises:
+            ValueError: If the scenario axis, path count or path indices are incompatible
+                with the requested design.
         """
         if not size:
             raise ValueError("Active draws require at least one scenario axis")
@@ -249,10 +277,16 @@ class RandomizedQMCGenerator:
         exactly the same sequence of independently randomized blocks.
 
         Args:
-            event_ordinals: Ordinal of each event within its own simulation.
-            event_paths: Simulation indices of the events requiring draws.
-            max_count: Maximum number of events in any simulation.
             n_sims: Number of simulations on the scenario axis.
+            event_paths: Simulation indices of the events requiring draws.
+            event_ordinals: Ordinal of each event within its own simulation.
+            max_count: Maximum number of events in any simulation.
+
+        Returns:
+            One randomized uniform per event, in the supplied event order.
+
+        Raises:
+            ValueError: If the event paths, ordinals or maximum claim count are invalid.
         """
         total_events = len(event_paths)
         if total_events != len(event_ordinals) or max_count < 0:
@@ -300,6 +334,9 @@ class RandomizedQMCGenerator:
 
         Args:
             value: Scalar or array to convert to a host NumPy array.
+
+        Returns:
+            Host NumPy array containing the supplied value.
         """
         return np.asarray(asnumpy(value))
 
@@ -307,8 +344,14 @@ class RandomizedQMCGenerator:
         """Determine the broadcast output shape of the requested random draws.
 
         Args:
-            *parameters: Distribution parameters broadcast to the requested sample shape.
             size: Requested output shape or number of draws.
+            *parameters: Distribution parameters broadcast to the requested sample shape.
+
+        Returns:
+            Broadcast output shape for the requested draws.
+
+        Raises:
+            ValueError: If any sample dimension is negative.
         """
         if size is not None:
             shape = (int(np.asarray(size).item()),) if np.isscalar(size) else tuple(int(part) for part in size)
@@ -328,8 +371,14 @@ class RandomizedQMCGenerator:
         """Generate randomized uniform values on the requested scenario axis.
 
         Args:
-            scenario_axis: Axis of the requested output corresponding to simulations.
             shape: Requested output array shape.
+            scenario_axis: Axis of the requested output corresponding to simulations.
+
+        Returns:
+            Array of randomized uniform draws with the requested shape.
+
+        Raises:
+            ValueError: If scenario_axis does not index a dimension of shape.
         """
         if not shape:
             return xp.asarray(self._next_coordinate(1)[0])
@@ -366,12 +415,16 @@ class RandomizedQMCGenerator:
         """Transform randomized Sobol uniforms to the requested quantiles.
 
         Args:
-            discrete: Whether the inverse CDF returns integer-valued counts.
             func: Inverse CDF or quantile function used to transform uniforms.
-            gpu_func: Device-compatible inverse CDF to use when available.
-            *parameters: Distribution parameters broadcast to the requested sample shape.
-            scenario_axis: Axis of the requested output corresponding to simulations.
             size: Requested output shape or number of draws.
+            *parameters: Distribution parameters broadcast to the requested sample shape.
+            discrete: Whether the inverse CDF returns integer-valued counts.
+            gpu_func: Device-compatible inverse CDF to use when available.
+            scenario_axis: Axis of the requested output corresponding to simulations.
+
+        Returns:
+            Array of transformed quantiles on the active backend, with integer dtype for
+            discrete draws.
         """
         shape = self._shape(size, *parameters)
         uniforms = self._uniform_values(shape, scenario_axis=scenario_axis)
@@ -390,8 +443,11 @@ class RandomizedQMCGenerator:
         """Draw U(0,1) values, using one coordinate per component.
 
         Args:
-            scenario_axis: Axis of the requested output corresponding to simulations.
             size: Requested output shape or number of draws.
+            scenario_axis: Axis of the requested output corresponding to simulations.
+
+        Returns:
+            Randomized uniform draws with the requested shape.
         """
         return self._uniform_values(self._shape(size), scenario_axis=scenario_axis)
 
@@ -401,10 +457,13 @@ class RandomizedQMCGenerator:
         """Draw continuous uniform values using the active Sobol coordinate.
 
         Args:
-            high: Upper endpoint of the requested random values.
             low: Lower endpoint of the requested random values.
-            scenario_axis: Axis of the requested output corresponding to simulations.
+            high: Upper endpoint of the requested random values.
             size: Requested output shape or number of draws.
+            scenario_axis: Axis of the requested output corresponding to simulations.
+
+        Returns:
+            Uniform draws between low and high, with the requested shape.
         """
         shape = self._shape(size, low, high)
         lo, hi = xp.asarray(low), xp.asarray(high)
@@ -414,8 +473,11 @@ class RandomizedQMCGenerator:
         """Draw standard normal quantiles.
 
         Args:
-            scenario_axis: Axis of the requested output corresponding to simulations.
             size: Requested output shape or number of draws.
+            scenario_axis: Axis of the requested output corresponding to simulations.
+
+        Returns:
+            Standard normal quantile draws with the requested shape.
         """
         return self._quantiles(scipy_special.ndtri, size, gpu_func=special.ndtri, scenario_axis=scenario_axis)
 
@@ -427,8 +489,11 @@ class RandomizedQMCGenerator:
         Args:
             loc: Location shift of the sampled distribution.
             scale: Positive scale of the sampled distribution.
-            scenario_axis: Axis of the requested output corresponding to simulations.
             size: Requested output shape or number of draws.
+            scenario_axis: Axis of the requested output corresponding to simulations.
+
+        Returns:
+            Normal quantile draws with the specified location and scale.
         """
         return self._quantiles(
             lambda u, mean, std: mean + std * scipy_special.ndtri(u),
@@ -444,8 +509,11 @@ class RandomizedQMCGenerator:
 
         Args:
             scale: Positive scale of the sampled distribution.
-            scenario_axis: Axis of the requested output corresponding to simulations.
             size: Requested output shape or number of draws.
+            scenario_axis: Axis of the requested output corresponding to simulations.
+
+        Returns:
+            Exponential quantile draws with the specified scale.
         """
         return self._quantiles(
             lambda u, s: -s * np.log1p(-u),
@@ -459,10 +527,13 @@ class RandomizedQMCGenerator:
         """Draw gamma quantiles.
 
         Args:
+            shape: Positive shape parameter of the Gamma distribution.
             scale: Positive scale of the sampled distribution.
-            scenario_axis: Axis of the requested output corresponding to simulations.
-            shape: Distribution shape parameter or requested output shape.
             size: Requested output shape or number of draws.
+            scenario_axis: Axis of the requested output corresponding to simulations.
+
+        Returns:
+            Gamma quantile draws with the specified shape and scale.
         """
         return self._quantiles(
             lambda u, a, s: scipy_special.gammaincinv(a, u) * s,
@@ -479,8 +550,11 @@ class RandomizedQMCGenerator:
         Args:
             a: First shape parameter of the distribution.
             b: Second shape parameter of the distribution.
-            scenario_axis: Axis of the requested output corresponding to simulations.
             size: Requested output shape or number of draws.
+            scenario_axis: Axis of the requested output corresponding to simulations.
+
+        Returns:
+            Beta quantile draws with the specified shape parameters.
         """
         return self._quantiles(
             lambda u, alpha, beta: scipy_special.betaincinv(alpha, beta, u),
@@ -502,6 +576,9 @@ class RandomizedQMCGenerator:
         Args:
             lam: Expected Poisson event count.
             size: Requested output shape or number of draws.
+
+        Returns:
+            Integer Poisson quantile draws with the specified mean.
         """
         intensity = float(lam) if isinstance(lam, (int, float, np.integer, np.floating)) else math.nan
         if xp is not np and math.isfinite(intensity) and intensity >= 0:
@@ -523,6 +600,9 @@ class RandomizedQMCGenerator:
             n: Negative binomial size parameter.
             p: Probability of success or distribution shape parameter.
             size: Requested output shape or number of draws.
+
+        Returns:
+            Integer negative binomial quantile draws.
         """
         return self._quantiles(scipy_stats.nbinom.ppf, size, n, p, discrete=True)
 
@@ -533,6 +613,9 @@ class RandomizedQMCGenerator:
             n: Number of Bernoulli trials.
             p: Probability of success or distribution shape parameter.
             size: Requested output shape or number of draws.
+
+        Returns:
+            Integer binomial quantile draws.
         """
         return self._quantiles(scipy_stats.binom.ppf, size, n, p, discrete=True)
 
@@ -540,10 +623,13 @@ class RandomizedQMCGenerator:
         """Draw hypergeometric quantiles.
 
         Args:
-            nbad: Number of unsuccessful items in the finite population.
             ngood: Number of successful items in the finite population.
+            nbad: Number of unsuccessful items in the finite population.
             nsample: Number of items drawn without replacement.
             size: Requested output shape or number of draws.
+
+        Returns:
+            Integer hypergeometric quantile draws.
         """
         return self._quantiles(
             lambda u, good, bad, sample: scipy_stats.hypergeom.ppf(u, good + bad, good, sample),
@@ -560,6 +646,9 @@ class RandomizedQMCGenerator:
         Args:
             df: Degrees of freedom of the distribution.
             size: Requested output shape or number of draws.
+
+        Returns:
+            Standard Student's t quantile draws with the specified degrees of freedom.
         """
         return self._quantiles(scipy_stats.t.ppf, size, df)
 
@@ -568,8 +657,11 @@ class RandomizedQMCGenerator:
 
         Args:
             df: Degrees of freedom of the distribution.
-            scenario_axis: Axis of the requested output corresponding to simulations.
             size: Requested output shape or number of draws.
+            scenario_axis: Axis of the requested output corresponding to simulations.
+
+        Returns:
+            Chi-squared quantile draws.
         """
         return self._quantiles(
             lambda u, degrees: 2 * scipy_special.gammaincinv(degrees / 2, u),
@@ -586,6 +678,9 @@ class RandomizedQMCGenerator:
             df: Degrees of freedom of the distribution.
             nonc: Noncentrality parameter of the chi-squared distribution.
             size: Requested output shape or number of draws.
+
+        Returns:
+            Noncentral chi-squared quantile draws.
         """
         return self._quantiles(scipy_stats.ncx2.ppf, size, df, nonc)
 
@@ -595,6 +690,9 @@ class RandomizedQMCGenerator:
         Args:
             p: Probability of success or distribution shape parameter.
             size: Requested output shape or number of draws.
+
+        Returns:
+            Integer logarithmic-series quantile draws.
         """
         return self._quantiles(scipy_stats.logser.ppf, size, p, discrete=True)
 
@@ -602,10 +700,13 @@ class RandomizedQMCGenerator:
         """Draw uniformly distributed integers using quantile mapping.
 
         Args:
-            endpoint: Whether the integer upper endpoint is inclusive.
-            high: Upper endpoint of the requested random values.
             low: Lower endpoint of the requested random values.
+            high: Upper endpoint of the requested random values.
             size: Requested output shape or number of draws.
+            endpoint: Whether the integer upper endpoint is inclusive.
+
+        Returns:
+            Uniform integer draws over the specified interval.
         """
         if high is None:
             low, high = 0, low
@@ -633,13 +734,21 @@ def _draw_active_scenarios(
     the n_sims-path design. No new stream is allocated for the active count.
 
     Args:
-        **kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
+        rng: Random number generator supplying the draws.
         method: Name of the random-generator sampling method to invoke.
         n_sims: Number of simulations on the scenario axis.
         path_indices: Indices of simulations that need draws from the active Sobol block.
-        rng: Random number generator supplying the draws.
-        scenario_axis: Axis of the requested output corresponding to simulations.
         size: Requested output shape or number of draws.
+        scenario_axis: Axis of the requested output corresponding to simulations.
+        **kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
+
+    Returns:
+        Random draws for the selected paths, preserving their original Sobol row identity
+        under RQMC.
+
+    Raises:
+        NotImplementedError: If the requested sampling method is unsupported for active
+            RQMC draws.
     """
     if not isinstance(rng, RandomizedQMCGenerator):
         # NumPy Generator uses integers(), but CuPy's legacy RandomState
@@ -658,6 +767,8 @@ def _draw_active_scenarios(
         return -kwargs.get("scale", 1.0) * xp.log1p(-uniforms)
     if method == "chisquare":
         return 2 * special.gammaincinv(kwargs["df"] / 2, uniforms)
+    if method == "gamma":
+        return kwargs.get("scale", 1.0) * special.gammaincinv(kwargs["shape"], uniforms)
     if method == "integers":
         low = kwargs["low"]
         high = kwargs["high"]
@@ -669,11 +780,14 @@ def _draw_scenarios(rng: t.Any, method: str, *args: t.Any, scenario_axis: int, *
     """Tell RQMC which axis holds simulation paths without changing NumPy's API.
 
     Args:
-        *args: Positional arguments supplied by the caller or NumPy dispatch.
-        **kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
-        method: Name of the random-generator sampling method to invoke.
         rng: Random number generator supplying the draws.
+        method: Name of the random-generator sampling method to invoke.
+        *args: Positional arguments supplied by the caller or NumPy dispatch.
         scenario_axis: Axis of the requested output corresponding to simulations.
+        **kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
+
+    Returns:
+        Draws from the requested generator method.
     """
     draw = getattr(rng, method)
     if isinstance(rng, RandomizedQMCGenerator):
@@ -690,8 +804,11 @@ def _rng_value(value: t.Any, rng: t.Any) -> t.Any:
     """Convert parameters to the backend expected by a random generator.
 
     Args:
-        rng: Random number generator supplying the draws.
         value: Value to convert, compare or assign.
+        rng: Random number generator supplying the draws.
+
+    Returns:
+        Parameter converted to the backend expected by rng.
     """
     if type(rng).__module__.startswith("numpy"):
         return asnumpy(value) if isinstance(value, xp.ndarray) else value
@@ -702,10 +819,13 @@ def _sample_rng(rng: t.Any, method: str, n_sims: int, *parameters: t.Any) -> t.A
     """Sample one PAL distribution on the generator's own backend.
 
     Args:
+        rng: Random number generator supplying the draws.
         method: Name of the random-generator sampling method to invoke.
         n_sims: Number of simulations on the scenario axis.
         *parameters: Distribution parameters broadcast to the requested sample shape.
-        rng: Random number generator supplying the draws.
+
+    Returns:
+        Array of distribution draws on the generator's backend.
     """
     converted = (_rng_value(value, rng) for value in parameters)
     return getattr(rng, method)(*converted, size=n_sims)
@@ -715,8 +835,11 @@ def _inverse_transform_uniforms(rng: t.Any, n_sims: int) -> t.Any:
     """Generate probability inputs on PAL's active backend for inverse CDFs.
 
     Args:
-        n_sims: Number of simulations on the scenario axis.
         rng: Random number generator supplying the draws.
+        n_sims: Number of simulations on the scenario axis.
+
+    Returns:
+        Uniform probabilities on PAL's active array backend.
     """
     return xp.asarray(_sample_rng(rng, "uniform", n_sims))
 
@@ -725,12 +848,16 @@ def _sample_generalized_beta_prime(rng: t.Any, n_sims: int, a: t.Any, b: t.Any, 
     """Sample GB2 as the ratio of two independent unit-scale Gamma variables.
 
     Args:
+        rng: Random number generator supplying the draws.
+        n_sims: Number of simulations on the scenario axis.
         a: Positive power parameter of the GB2 distribution.
         b: Positive GB2 scale parameter.
-        n_sims: Number of simulations on the scenario axis.
         p: Positive lower-tail beta-prime shape parameter.
         q: Upper-tail beta-prime shape parameter.
-        rng: Random number generator supplying the draws.
+
+    Returns:
+        Generalized beta prime draws obtained by scaling and transforming the Gamma
+        ratio.
     """
     numerator = _sample_rng(rng, "gamma", n_sims, p, 1.0)
     denominator = _sample_rng(rng, "gamma", n_sims, q, 1.0)
@@ -741,12 +868,15 @@ def _sample_scaled_beta(rng: t.Any, n_sims: int, alpha: t.Any, beta: t.Any, scal
     """Sample a shifted and scaled beta distribution.
 
     Args:
+        rng: Random number generator supplying the draws.
+        n_sims: Number of simulations on the scenario axis.
         alpha: First positive shape parameter of the sampled distribution.
         beta: Second positive shape parameter of the sampled distribution.
-        loc: Location shift of the sampled distribution.
-        n_sims: Number of simulations on the scenario axis.
-        rng: Random number generator supplying the draws.
         scale: Positive scale of the sampled distribution.
+        loc: Location shift of the sampled distribution.
+
+    Returns:
+        Shifted and scaled beta draws.
     """
     return _sample_rng(rng, "beta", n_sims, alpha, beta) * _rng_value(scale, rng) + _rng_value(loc, rng)
 
@@ -755,11 +885,14 @@ def _sample_shifted_gamma(rng: t.Any, n_sims: int, alpha: t.Any, theta: t.Any, l
     """Sample a shifted gamma distribution.
 
     Args:
-        alpha: First positive shape parameter of the sampled distribution.
-        loc: Location shift of the sampled distribution.
-        n_sims: Number of simulations on the scenario axis.
         rng: Random number generator supplying the draws.
+        n_sims: Number of simulations on the scenario axis.
+        alpha: First positive shape parameter of the sampled distribution.
         theta: Positive scale of the gamma distribution.
+        loc: Location shift of the sampled distribution.
+
+    Returns:
+        Shifted Gamma draws.
     """
     return _sample_rng(rng, "gamma", n_sims, alpha, theta) + _rng_value(loc, rng)
 
@@ -768,11 +901,14 @@ def _sample_students_t(rng: t.Any, n_sims: int, nu: t.Any, mu: t.Any, sigma: t.A
     """Sample a shifted and scaled Student's t distribution.
 
     Args:
-        mu: Location or mean of the sampled distribution.
+        rng: Random number generator supplying the draws.
         n_sims: Number of simulations on the scenario axis.
         nu: Degrees of freedom of the Student's t distribution.
-        rng: Random number generator supplying the draws.
+        mu: Location or mean of the sampled distribution.
         sigma: Positive dispersion of the sampled distribution.
+
+    Returns:
+        Shifted and scaled Student's t draws.
     """
     return _rng_value(mu, rng) + _rng_value(sigma, rng) * _sample_rng(rng, "standard_t", n_sims, nu)
 
@@ -784,10 +920,13 @@ def _sample_inverse_gaussian(rng: t.Any, n_sims: int, mu: t.Any, lambda_: t.Any)
     RQMC is active. It retains the ordinary generator semantics under MC.
 
     Args:
-        lambda_: Positive inverse-Gaussian shape parameter.
-        mu: Location or mean of the sampled distribution.
-        n_sims: Number of simulations on the scenario axis.
         rng: Random number generator supplying the draws.
+        n_sims: Number of simulations on the scenario axis.
+        mu: Location or mean of the sampled distribution.
+        lambda_: Positive inverse-Gaussian shape parameter.
+
+    Returns:
+        Inverse Gaussian draws from the two-variable sampling construction.
     """
     nu = xp.asarray(_sample_rng(rng, "normal", n_sims, 0, 1) ** 2)
     y = mu + (mu**2 * nu) / (2 * lambda_) - (mu / (2 * lambda_)) * xp.sqrt(4 * mu * lambda_ * nu + mu**2 * nu**2)
@@ -801,12 +940,15 @@ def _sample_generalized_inverse_gaussian(
     """Use an inverse CDF for RQMC and SciPy's established sampler for MC.
 
     Args:
-        loc: Location shift of the sampled distribution.
+        rng: Random number generator supplying the draws.
         n_sims: Number of simulations on the scenario axis.
         p: GIG index controlling the power of loss in the density.
-        rng: Random number generator supplying the draws.
+        shape: Positive SciPy shape parameter of the generalized inverse Gaussian distribution.
         scale: Positive scale of the sampled distribution.
-        shape: Distribution shape parameter or requested output shape.
+        loc: Location shift of the sampled distribution.
+
+    Returns:
+        Generalized inverse Gaussian draws using the specified SciPy parameters.
     """
     if isinstance(rng, RandomizedQMCGenerator):
         uniforms = asnumpy(rng.uniform(size=n_sims))
@@ -821,5 +963,8 @@ def _scipy_on_backend(function: t.Callable[..., t.Any], *parameters: t.Any) -> t
     Args:
         function: Probability or special function to evaluate on the appropriate backend.
         *parameters: Distribution parameters broadcast to the requested sample shape.
+
+    Returns:
+        SciPy function result converted to PAL's active array backend.
     """
     return xp.asarray(function(*(asnumpy(value) for value in parameters)))

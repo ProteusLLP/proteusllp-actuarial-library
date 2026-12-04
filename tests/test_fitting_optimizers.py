@@ -2,12 +2,12 @@
 
 import numpy as np
 import pytest
-from scipy import stats
+from scipy import optimize, stats
 
 from pal import distributions as d
-from pal import fitting
 from pal._fitting_initial import _conditional_quantiles, _gpd_initial, _support_shape
-from pal.fitting import _minimize
+from pal.fitting import gb2
+from pal.fitting.optimization import _minimize
 
 
 @pytest.mark.parametrize(
@@ -86,7 +86,7 @@ def test_gb2_uncensored_fit_does_not_evaluate_survival(monkeypatch):
     def unexpected(*args, **kwargs):
         pytest.fail("Uncensored, untruncated likelihood evaluated survival")
 
-    monkeypatch.setattr(fitting, "_gb2_log_regularized_beta", unexpected)
+    monkeypatch.setattr(gb2, "_gb2_log_regularized_beta", unexpected)
     x = stats.betaprime(2.2, 3.1, scale=10).ppf((np.arange(100) + 0.5) / 100)
     result = d.GeneralizedBetaPrime.fit(x, optimizer_options={"maxiter": 80})
     assert np.isfinite(result.log_likelihood)
@@ -129,14 +129,14 @@ def test_fitting_repeated_censor_limits_matches_independent_likelihood(family, r
 
 def test_successful_fit_uses_one_optimizer_call(monkeypatch):
     """A regular fit must not optimise from the recovery start."""
-    actual = fitting.optimize.minimize
+    actual = optimize.minimize
     calls = []
 
     def tracked(*args, **kwargs):
         calls.append(kwargs["method"])
         return actual(*args, **kwargs)
 
-    monkeypatch.setattr(fitting.optimize, "minimize", tracked)
+    monkeypatch.setattr(optimize, "minimize", tracked)
     result = _minimize(
         lambda x: float((x[0] - 2) ** 2), np.array([1.0]), "L-BFGS-B", None, 100, alternative=np.array([3.0])
     )
@@ -202,14 +202,14 @@ def test_user_initial_parameters(family, rv, initial_parameters, options):
 
 def test_initial_parameters_are_primary_optimizer_start(monkeypatch):
     """The user's estimate, rather than the statistical estimate, is used first."""
-    actual = fitting.optimize.minimize
+    actual = optimize.minimize
     starts = []
 
     def tracked(objective, x0, *args, **kwargs):
         starts.append(np.array(x0))
         return actual(objective, x0, *args, **kwargs)
 
-    monkeypatch.setattr(fitting.optimize, "minimize", tracked)
+    monkeypatch.setattr(optimize, "minimize", tracked)
     x = stats.gamma(2.5, scale=3).ppf((np.arange(100) + 0.5) / 100)
     d.Gamma.fit(x, initial_parameters={"alpha": 1.7, "theta": 4})
     np.testing.assert_allclose(starts[0], np.log([1.7, 4]))

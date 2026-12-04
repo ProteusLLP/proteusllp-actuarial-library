@@ -27,7 +27,7 @@ def set_default_n_sims(n: int) -> None:
     """Sets the default number of simulations.
 
     Args:
-        n (int): The number of simulations.
+        n: The number of simulations.
     """
     config.n_sims = n
 
@@ -36,7 +36,7 @@ def set_random_seed(seed: int) -> None:
     """Sets the random seed for the simulation.
 
     Args:
-        seed (int): The random seed.
+        seed: The random seed.
     """
     config.seed = seed
     if config.sampling_method == SamplingMethod.RQMC:
@@ -56,8 +56,11 @@ def set_sampling_method(method: SamplingMethod | Literal["mc", "pseudo", "rqmc"]
     them in independently scrambled, shuffled blocks.
 
     Args:
-        dimensions: Number of Sobol dimensions available to randomized quasi-Monte Carlo.
         method: Sampling method used for the random draws.
+        dimensions: Number of Sobol dimensions available to randomized quasi-Monte Carlo.
+
+    Raises:
+        ValueError: If method is not a supported sampling method.
     """
     try:
         selected = SamplingMethod.MC if method == "mc" else SamplingMethod(method)

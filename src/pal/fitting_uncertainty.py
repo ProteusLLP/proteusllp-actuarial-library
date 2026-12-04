@@ -16,7 +16,8 @@ from scipy import stats
 from ._maths import to_backend, xp
 from .config import config
 from .couplings import couple_stochastic_results
-from .fitting import FitResult, _prepare
+from .fitting import FitResult
+from .fitting.likelihood import _prepare
 from .qmc import _sample_rng
 from .stochastic_scalar import StochasticScalar
 
@@ -30,11 +31,14 @@ def _coordinate_value(raw: t.Any, kind: str, origin: float, scale: float, module
     """Transform one unconstrained coordinate back to its model parameter.
 
     Args:
+        raw: One unconstrained parameter coordinate, possibly array-valued.
         kind: Coordinate transformation used for the parameter.
-        module: Numerical array namespace used for evaluating the transformation.
         origin: Origin of the transformed parameter coordinate.
-        raw: Parameter vector in unconstrained fitting coordinates.
         scale: Positive scaling factor for the transformed parameter.
+        module: Numerical array namespace used for evaluating the transformation.
+
+    Returns:
+        Parameter values in their original coordinates, with the same shape as raw.
     """
     if kind == "log":
         return module.exp(raw)
@@ -59,7 +63,11 @@ class AsymptoticParameterUncertainty(t.Generic[_T]):
         covariance: Estimated covariance of the fitted natural parameters.
         fit: Original maximum-likelihood fit.
         parameter_names: Ordered names of the jointly estimated parameters.
-        transformed_covariance: Estimated covariance in unconstrained parameter coordinates.
+        transformed_covariance: Estimated covariance in unconstrained parameter coordinates. Positive
+            parameters use their logarithm, probabilities their logit, and parameters that are not
+            logarithmically transformed, such as locations, are measured from their estimate in
+            units of the fitted scale (or sigma), so these coordinates are dimensionless. Use
+            covariance for the natural parameters.
     """
 
     fit: FitResult[_T]
@@ -83,6 +91,12 @@ class AsymptoticParameterUncertainty(t.Generic[_T]):
 
         Args:
             level: Requested confidence level.
+
+        Returns:
+            Mapping from estimated parameter names to lower and upper interval bounds.
+
+        Raises:
+            ValueError: If level is nonfinite or does not lie strictly between zero and one.
         """
         if not np.isfinite(level) or not 0 < level < 1:
             raise ValueError("level must lie strictly between zero and one")
@@ -116,6 +130,9 @@ class AsymptoticParameterUncertainty(t.Generic[_T]):
 
         Args:
             raw_draws: Joint parameter samples in transformed coordinates.
+
+        Returns:
+            Boolean mask selecting rows with finite parameters and admissible likelihood support.
         """
         from . import distributions as d
 
@@ -155,8 +172,17 @@ class AsymptoticParameterUncertainty(t.Generic[_T]):
         clipping or per-parameter rejection would destroy estimated dependence.
 
         Args:
-            n_sims: Number of simulations on the scenario axis.
-            rng: Random number generator supplying the draws.
+            n_sims: Number of joint parameter draws; None uses PAL's configured simulation count.
+            rng: Random generator supplying the draws; None uses PAL's configured generator.
+
+        Returns:
+            Mapping containing the fitted fixed parameters and jointly coupled StochasticScalar
+            draws for each estimated parameter, with n_sims values per estimated parameter.
+
+        Raises:
+            ValueError: If n_sims is not a positive integer, or admissible joint draws cannot
+                be obtained within the resampling limit.
+            RuntimeError: If neither rng nor a configured PAL random generator is available.
         """
         if n_sims is None:
             n_sims = config.n_sims
@@ -175,6 +201,9 @@ class AsymptoticParameterUncertainty(t.Generic[_T]):
 
             Args:
                 count: Number of joint parameter vectors to draw.
+
+            Returns:
+                Matrix with count rows and one column per estimated parameter, in transformed coordinates.
             """
             normals = xp.stack(
                 [to_backend(_sample_rng(rng, "normal", count, 0.0, 1.0)) for _ in range(dimension)],
@@ -224,8 +253,12 @@ class AsymptoticParameterUncertainty(t.Generic[_T]):
         """Create the fitted PAL family with correlated stochastic parameters.
 
         Args:
-            n_sims: Number of simulations on the scenario axis.
-            rng: Random number generator supplying the draws.
+            n_sims: Number of joint parameter draws; None uses PAL's configured simulation count.
+            rng: Random generator supplying the draws; None uses PAL's configured generator.
+
+        Returns:
+            A distribution of the fitted family whose estimated parameters vary jointly across
+            simulations; fixed parameters retain their fitted values.
         """
         return type(self.fit.distribution)(**self.parameter_samples(n_sims, rng))
 
@@ -234,8 +267,14 @@ def _observed_hessian(objective: t.Callable[[np.ndarray], float], center: np.nda
     """Centered finite-difference Hessian in transformed coordinates.
 
     Args:
-        center: Fitted parameter vector in transformed coordinates.
         objective: Negative log-likelihood function evaluated in transformed coordinates.
+        center: Fitted parameter vector in transformed coordinates.
+
+    Returns:
+        Symmetric matrix of second derivatives evaluated at center.
+
+    Raises:
+        ValueError: If the objective at center or any estimated Hessian entry is nonfinite.
     """
     size = len(center)
     steps = 5e-4 * (1.0 + np.abs(center))
@@ -280,19 +319,29 @@ def asymptotic_parameter_uncertainty(
     subsequent PAL parameter draws use the configured simulation backend.
 
     Args:
-        censored: Right-censoring indicators aligned with observed values.
         fit: Fitted distribution and its likelihood diagnostics.
         observations: Observations used to obtain the fitted likelihood.
+        censored: Right-censoring indicators aligned with observed values.
+        weights: Original fitting weights; integer frequency weights are required for covariance.
         threshold_specified: Whether a left-truncation threshold was supplied.
-        weights: Observation weights used in the original fitted likelihood.
+
+    Returns:
+        Joint uncertainty estimate containing the original fit, estimated parameter names,
+        covariance in natural and transformed coordinates, and methods for joint simulation.
+
+    Raises:
+        ValueError: If the fit has not converged, the observations, censoring or weights are
+            invalid or inconsistent with the fit, the total frequency weight is too small, a fitted
+            parameter is at a boundary, or the observed information is nonfinite or not positive definite.
     """
     from . import distributions as d
-    from .fitting import _other_families, _supported_families
-    from .fitting_remaining import _input
+    from .fitting.families import _other_families, _supported_families
+    from .fitting_remaining._common import _discrete_families, _input
     from .fitting_uncertainty_likelihood import _loglik, _parameter_names, _transform_types
 
     if not fit.converged:
         raise ValueError("Parameter uncertainty requires a converged maximum-likelihood fit")
+    threshold_specified = threshold_specified or fit.threshold_specified
     family = type(fit.distribution)
     params = fit.parameters
     names = _parameter_names(family, params, fit.threshold)
@@ -312,6 +361,10 @@ def asymptotic_parameter_uncertainty(
             if indicators.shape != source_weights.shape:
                 raise ValueError("censored must match observations")
             c = indicators[source_weights > 0]
+        if np.any(c) and (family in _discrete_families() or family is d.MBBEFD):
+            # The fit rejects censoring for these families, and their likelihood
+            # has no censored term, so the information would silently ignore it.
+            raise ValueError(f"{family.__name__} uncertainty does not support censored observations")
 
     if not np.all(np.isfinite(x)):
         raise ValueError("observations must be finite")
@@ -378,6 +431,9 @@ def asymptotic_parameter_uncertainty(
 
         Args:
             raw: Parameter vector in unconstrained fitting coordinates.
+
+        Returns:
+            Negative log-likelihood, or positive infinity when the trial likelihood is nonfinite.
         """
         trial = dict(params)
         for i, name in enumerate(names):

@@ -26,6 +26,10 @@ def _is_scalar_constant(variable: ProteusStochasticVariable) -> bool:
 
     Args:
         variable: Stochastic variable whose coupling or data is being processed.
+
+    Returns:
+        True only for a length-one StochasticScalar, which may broadcast
+        without acting as a scenario-dependent input.
     """
     from .stochastic_scalar import StochasticScalar
 
@@ -41,8 +45,16 @@ def validate_stochastic_axes(variables: t.Iterable[ProteusStochasticVariable], n
     groups, including when a later input is incompatible.
 
     Args:
-        n_sims: Number of simulations on the scenario axis.
         variables: Stochastic variables to process in their existing order.
+        n_sims: Required simulation count, or None to infer it from the inputs.
+
+    Returns:
+        The supplied or inferred simulation count, one for constants alone,
+        or None when no variables or count are supplied.
+
+    Raises:
+        ValueError: If any nonconstant input has a different simulation count
+            from the supplied or inferred axis.
     """
     has_constant = False
     for variable in variables:
@@ -74,9 +86,14 @@ def couple_stochastic_results(
     weak references, so linking outputs does not prolong temporary lifetimes.
 
     Args:
-        inputs: Input operands supplied to the NumPy universal function.
-        n_sims: Number of simulations on the scenario axis.
-        results: New stochastic results to associate with the input coupling groups.
+        results: Completed stochastic results on the original simulation axis.
+        inputs: Upstream stochastic variables whose alignment the results must retain.
+        n_sims: Required simulation count, or None to infer it from inputs and results.
+
+    Raises:
+        ValueError: If no results are supplied, simulation counts are incompatible,
+            or the full simulation axis cannot be determined. Validation completes
+            before any coupling groups are merged.
     """
     output_leaves = tuple(results)
     sources = tuple(inputs)
@@ -132,15 +149,26 @@ class CouplingGroup:
 
         Args:
             obj: Candidate object to test or wrap.
+
+        Returns:
+            Whether the object's identifier belongs to the group.
         """
         return obj._uid in self._refs  # type: ignore[misc]  # pyright: ignore[reportPrivateUsage]
 
     def __len__(self) -> int:
-        """Return the number of entries."""
+        """Return the number of entries.
+
+        Returns:
+            Number of live variables currently held by the group.
+        """
         return len(self._refs)
 
     def __iter__(self) -> t.Iterator[ProteusStochasticVariable]:
-        """Iterate over the entries in their stored order."""
+        """Iterate over the entries in their stored order.
+
+        Yields:
+            Live variables in their stored order; collected variables are omitted.
+        """
         # yield live objects only
         yield from self._refs.values()
 
@@ -185,8 +213,13 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
         """Return the underlying numpy array for compatibility with numpy functions.
 
         Args:
-            copy: Whether to return a copy rather than sharing existing storage.
             dtype: Requested data type for the converted or reduced array.
+            copy: Whether to force a separate copy; None or False does not prevent
+                a copy needed for conversion from GPU values or a different dtype.
+
+        Returns:
+            The values as a NumPy array, with the requested dtype. A true copy
+            flag creates a separate array; otherwise storage may be shared.
         """
         result = asnumpy(self.values, dtype=dtype)
         if copy is True:
@@ -203,6 +236,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise self > other, using the concrete variable's stochastic dispatch.
         """
         return super().__gt__(other)  # type: ignore[return-value]
 
@@ -211,6 +247,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise self >= other, using the concrete variable's stochastic dispatch.
         """
         return super().__ge__(other)  # type: ignore[return-value]
 
@@ -219,6 +258,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise self < other, using the concrete variable's stochastic dispatch.
         """
         return super().__lt__(other)  # type: ignore[return-value]
 
@@ -227,6 +269,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise self <= other, using the concrete variable's stochastic dispatch.
         """
         return super().__le__(other)  # type: ignore[return-value]
 
@@ -235,6 +280,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the comparison.
+
+        Returns:
+            Elementwise self == other, using the concrete variable's stochastic dispatch.
         """
         return super().__eq__(other)  # type: ignore[return-value]
 
@@ -243,6 +291,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the comparison.
+
+        Returns:
+            Elementwise self != other, using the concrete variable's stochastic dispatch.
         """
         return super().__ne__(other)  # type: ignore[return-value]
 
@@ -253,6 +304,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise self + other, using the concrete variable's stochastic dispatch.
         """
         return super().__add__(other)  # type: ignore[return-value]
 
@@ -261,6 +315,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise other + self, using the concrete variable's stochastic dispatch.
         """
         return super().__radd__(other)  # type: ignore[return-value]
 
@@ -269,6 +326,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise self - other, using the concrete variable's stochastic dispatch.
         """
         return super().__sub__(other)  # type: ignore[return-value]
 
@@ -277,6 +337,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise other - self, using the concrete variable's stochastic dispatch.
         """
         return super().__rsub__(other)  # type: ignore[return-value]
 
@@ -285,6 +348,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise self * other, using the concrete variable's stochastic dispatch.
         """
         return super().__mul__(other)  # type: ignore[return-value]
 
@@ -293,6 +359,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise other * self, using the concrete variable's stochastic dispatch.
         """
         return super().__rmul__(other)  # type: ignore[return-value]
 
@@ -301,6 +370,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise self / other, using the concrete variable's stochastic dispatch.
         """
         return super().__truediv__(other)  # type: ignore[return-value]
 
@@ -309,6 +381,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise other / self, using the concrete variable's stochastic dispatch.
         """
         return super().__rtruediv__(other)  # type: ignore[return-value]
 
@@ -317,6 +392,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise self ** other, using the concrete variable's stochastic dispatch.
         """
         return super().__pow__(other)  # type: ignore[return-value]
 
@@ -325,6 +403,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise other ** self, using the concrete variable's stochastic dispatch.
         """
         return super().__rpow__(other)  # type: ignore[return-value]
 
@@ -333,6 +414,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise self // other, using the concrete variable's stochastic dispatch.
         """
         return super().__floordiv__(other)  # type: ignore[return-value]
 
@@ -341,6 +425,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise other // self, using the concrete variable's stochastic dispatch.
         """
         return super().__rfloordiv__(other)  # type: ignore[return-value]
 
@@ -349,6 +436,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise self % other, using the concrete variable's stochastic dispatch.
         """
         return super().__mod__(other)  # type: ignore[return-value]
 
@@ -357,6 +447,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            Elementwise other % self, using the concrete variable's stochastic dispatch.
         """
         return super().__rmod__(other)  # type: ignore[return-value]
 
@@ -365,6 +458,10 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            The elementwise floor quotient and remainder of self divided by other,
+            with both results coupled to the stochastic operands.
         """
         # Validate both scenario axes before the operation or any group merge.
         if isinstance(other, ProteusStochasticVariable):
@@ -386,6 +483,10 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             other: Other operand of the arithmetic or comparison operation.
+
+        Returns:
+            The elementwise floor quotient and remainder of other divided by self,
+            with both results coupled to the stochastic operands.
         """
         # Validate both scenario axes before the operation or any group merge.
         if isinstance(other, ProteusStochasticVariable):
@@ -403,12 +504,20 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
         return quotient, remainder  # type: ignore[return-value]
 
     def __pos__(self) -> Self:
-        """Unary positive operation returning instance of same type."""
+        """Unary positive operation returning instance of same type.
+
+        Returns:
+            The stochastic elementwise positive values, retaining simulation alignment.
+        """
         # Unary positive is identity - use numpy's positive ufunc
         return np.positive(self)  # type: ignore[return-value]
 
     def __abs__(self) -> Self:
-        """Absolute value operation returning instance of same type."""
+        """Absolute value operation returning instance of same type.
+
+        Returns:
+            The stochastic elementwise absolute values, retaining simulation alignment.
+        """
         # Use numpy ufunc to ensure proper handling through __array_ufunc__
         return np.abs(self)  # type: ignore[return-value]
 
@@ -417,6 +526,10 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             ndigits: Number of decimal places to round to.
+
+        Returns:
+            The stochastic values rounded to ndigits decimal places, or to integers
+            when ndigits is None, retaining simulation alignment.
         """
         # Use numpy function to ensure proper handling through __array_ufunc__
         if ndigits is None:
@@ -424,17 +537,29 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
         return np.round(self, ndigits)  # type: ignore[return-value]
 
     def __floor__(self) -> Self:
-        """Floor operation returning instance of same type."""
+        """Floor operation returning instance of same type.
+
+        Returns:
+            The stochastic values rounded down, retaining simulation alignment.
+        """
         # Use numpy ufunc to ensure proper handling through __array_ufunc__
         return np.floor(self)  # type: ignore[return-value]
 
     def __ceil__(self) -> Self:
-        """Ceiling operation returning instance of same type."""
+        """Ceiling operation returning instance of same type.
+
+        Returns:
+            The stochastic values rounded up, retaining simulation alignment.
+        """
         # Use numpy ufunc to ensure proper handling through __array_ufunc__
         return np.ceil(self)  # type: ignore[return-value]
 
     def __trunc__(self) -> Self:
-        """Truncate to integer returning instance of same type."""
+        """Truncate to integer returning instance of same type.
+
+        Returns:
+            The stochastic values truncated toward zero, retaining simulation alignment.
+        """
         # Use numpy ufunc to ensure proper handling through __array_ufunc__
         return np.trunc(self)  # type: ignore[return-value]
 
@@ -442,7 +567,14 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
     __hash__ = None  # type: ignore[assignment]
 
     def __bool__(self) -> bool:
-        """Prevent ambiguous truth value evaluation."""
+        """Prevent ambiguous truth value evaluation.
+
+        Returns:
+            No value; truth-value evaluation always raises TypeError.
+
+        Raises:
+            TypeError: Always; use any() or all() to reduce stochastic truth values.
+        """
         raise TypeError(
             f"Ambiguous truth value for {self.__class__.__name__}. Use .any() or .all()."  # noqa: E501
         )
@@ -468,10 +600,14 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
         and let numpy handle the function, which matches numpy's default behavior.
 
         Args:
+            func: Array function to dispatch.
             _: Types participating in NumPy dispatch; unused by PAL's implementation.
             args: Positional arguments supplied by the caller or NumPy dispatch.
-            func: Array function to dispatch.
             kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
+
+        Returns:
+            The function result after direct stochastic positional arguments have
+            been converted to NumPy arrays; no stochastic result wrapping is applied.
         """
         # Convert arguments that are our type to arrays
         converted_args: list[t.Any] = []
@@ -497,6 +633,9 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Returns:
             A new instance of self with the upsampled values.
+
+        Raises:
+            NotImplementedError: If the concrete variable does not implement upsampling.
         """
         raise NotImplementedError
 
@@ -537,5 +676,8 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
 
         Args:
             new_order: Permutation of simulation positions to apply.
+
+        Raises:
+            NotImplementedError: If the concrete variable does not implement reordering.
         """
         raise NotImplementedError

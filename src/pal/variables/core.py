@@ -45,8 +45,6 @@ Example:
 # standard library imports
 from __future__ import annotations
 
-import itertools
-import os
 import typing as t
 from numbers import Number
 
@@ -54,25 +52,20 @@ from numbers import Number
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
-import plotly.graph_objects as go  # type: ignore
 import scipy.stats
-from plotly.subplots import make_subplots  # type: ignore
 
-from . import maths as pnp
+from .. import maths as pnp
 
 # local imports
-from ._compat import Self
-from ._maths import asnumpy, xp
-from .couplings import ProteusStochasticVariable, couple_stochastic_results
-from .frequency_severity import FreqSevSims
-from .stochastic_scalar import StochasticScalar
-from .types import VectorLike
-
-T = t.TypeVar("T")
-
-__all__ = [
-    "ProteusVariable",
-]
+from .._compat import Self
+from .._maths import asnumpy, xp
+from ..couplings import ProteusStochasticVariable, couple_stochastic_results
+from ..frequency_severity import FreqSevSims
+from ..stochastic_scalar import StochasticScalar
+from ..types import VectorLike
+from ._common import T
+from .plotting import _PlottingMixin
+from .tabular import _TabularMixin
 
 
 def _format_number(val: int | float) -> str:
@@ -80,6 +73,9 @@ def _format_number(val: int | float) -> str:
 
     Args:
         val: Value to format or assign.
+
+    Returns:
+        Formatted string with magnitude-dependent precision.
     """
     if isinstance(val, int) or abs(val) >= 100:
         return f"{val:,.0f}"
@@ -92,8 +88,11 @@ def _resample_freqsev(value: FreqSevSims, indices: StochasticScalar) -> FreqSevS
     """Select complete frequency-severity simulations using positional indices.
 
     Args:
-        indices: Selected simulation positions.
         value: Value to convert, compare or assign.
+        indices: Selected simulation positions.
+
+    Returns:
+        Frequency-severity object containing the claims of the selected simulations.
     """
     source_counts = xp.bincount(value.sim_index, minlength=value.n_sims)
     source_starts = xp.cumsum(source_counts) - source_counts
@@ -118,7 +117,7 @@ def _resample_freqsev(value: FreqSevSims, indices: StochasticScalar) -> FreqSevS
     return result
 
 
-class ProteusVariable(t.Generic[T]):
+class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
     """A generic, homogeneous container for multivariate variables in simulations.
 
         ProteusVariable is a hierarchical structure that holds multiple variables of
@@ -192,7 +191,9 @@ class ProteusVariable(t.Generic[T]):
                 support PAL variable operations.
 
         Raises:
-            TypeError: If values is not a mapping type.
+            TypeError: If values is not a mapping.
+            ValueError: If dimension names repeat within the hierarchy or stochastic
+                simulation counts do not match.
         """
         self.dim_name: str = dim_name
         # The mapping mutability contract is tracked in
@@ -229,7 +230,11 @@ class ProteusVariable(t.Generic[T]):
                         raise ValueError("Number of simulations do not match.")
 
     def __len__(self) -> int:
-        """Return the number of elements in the variable."""
+        """Return the number of elements in the variable.
+
+        Returns:
+            Number of top-level dimension entries.
+        """
         return len(self.values)
 
     def __array__(self, dtype: t.Any = None, copy: bool | None = None) -> npt.NDArray[t.Any]:
@@ -314,6 +319,14 @@ class ProteusVariable(t.Generic[T]):
             Args:
                 *items: Named dimension entries used to construct the variable.
                 **kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
+
+            Returns:
+                Recursively constructed variable containing the ufunc results, or the
+                result of applying the ufunc to leaf operands.
+
+            Raises:
+                TypeError: If no compatible variable is present or dimension structures
+                    cannot be aligned.
             """
             # If none of the items is a ProteusVariable (i.e. a container), then
             # assume they are leaf nodes (e.g., numbers or stochastic types) and
@@ -398,7 +411,11 @@ class ProteusVariable(t.Generic[T]):
             kwargs: Keyword arguments to pass to the function.
 
         Returns:
-            A new ProteusVariable with the function applied to its values.
+            Function result, either a variable preserving its dimension structure or
+            a scalar or array according to the requested operation.
+
+        Raises:
+            NotImplementedError: If the array function is not supported.
         """
         # Special handling for mean() to preserve ProteusVariable structure
         if func.__name__ == "mean" and len(args) == 1 and args[0] is self:
@@ -497,13 +514,24 @@ class ProteusVariable(t.Generic[T]):
         )
 
     def __bool__(self) -> bool:
-        """Evaluate the truth value according to the variable's semantics."""
+        """Evaluate the truth value according to the variable's semantics.
+
+        Returns:
+            Never returns a truth value.
+
+        Raises:
+            ValueError: Always, because the truth value of a variable is ambiguous.
+        """
         raise ValueError(
             "ProteusVariable does not have a single truth value. Use explicit checks on its values instead."
         )
 
     def __iter__(self) -> t.Iterator[T]:
-        """Iterate over the values in the variable."""
+        """Iterate over the values in the variable.
+
+        Returns:
+            Iterator over top-level dimension values in insertion order.
+        """
         return iter(self.values.values())
 
     def __contains__(self, value: object) -> bool:
@@ -513,6 +541,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             value: Value to convert, compare or assign.
+
+        Returns:
+            True if a top-level value compares equal to the supplied value.
         """
         return value in self.values.values()
 
@@ -520,11 +551,18 @@ class ProteusVariable(t.Generic[T]):
         """Return a reverse iterator over the values.
 
         Required for Sequence protocol compatibility.
+
+        Returns:
+            Iterator over top-level values in reverse insertion order.
         """
         return reversed(list(self.values.values()))
 
     def __repr__(self) -> str:
-        """Return a developer-facing representation of the object."""
+        """Return a developer-facing representation of the object.
+
+        Returns:
+            String representation of the dimension hierarchy and its entries.
+        """
         lines = [f"ProteusVariable ({self.dim_name}):"]
         max_key_len = max(len(k) for k in self.values)
         for key, val in self.values.items():
@@ -543,6 +581,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing self plus other, evaluated recursively.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a + b))
 
@@ -551,6 +592,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing other plus self, evaluated recursively.
         """
         return self.__add__(other)
 
@@ -559,6 +603,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing self minus other, evaluated recursively.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a - b))
 
@@ -567,6 +614,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing other minus self, evaluated recursively.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: b - a))
 
@@ -575,6 +625,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing the elementwise product of self and other.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a * b))
 
@@ -583,6 +636,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing the elementwise product of other and self.
         """
         return self.__mul__(other)
 
@@ -591,6 +647,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing self divided by other, evaluated recursively.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a / b))
 
@@ -599,6 +658,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing other divided by self, evaluated recursively.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: b / a))
 
@@ -607,6 +669,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing self raised to the power other, evaluated recursively.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a**b))
 
@@ -615,11 +680,18 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable containing other raised to the power self, evaluated recursively.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: b**a))
 
     def __neg__(self) -> Self:
-        """Return the negation of the variable."""
+        """Return the negation of the variable.
+
+        Returns:
+            Variable containing the negated leaf values.
+        """
         return t.cast(Self, self._binary_operation(self, lambda a, _: -a))
 
     # Comparison operations
@@ -628,6 +700,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise less-than comparisons.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a < b))
 
@@ -636,6 +711,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise comparisons testing other less than or equal to self.
         """
         return self.__ge__(other)
 
@@ -644,6 +722,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise less-than-or-equal comparisons.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a <= b))
 
@@ -652,6 +733,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise comparisons testing other strictly less than self.
         """
         return self.__gt__(other)
 
@@ -660,6 +744,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise greater-than comparisons.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a > b))
 
@@ -668,6 +755,10 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise comparisons testing other greater than or equal to
+            self.
         """
         return self.__le__(other)
 
@@ -676,6 +767,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise greater-than-or-equal comparisons.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a >= b))
 
@@ -684,6 +778,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to combine with this variable.
+
+        Returns:
+            Variable of elementwise comparisons testing other strictly greater than self.
         """
         return self.__lt__(other)
 
@@ -693,6 +790,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to compare with this variable.
+
+        Returns:
+            Variable of elementwise equality comparisons.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a == b))
 
@@ -701,6 +801,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             other: Scalar or variable operand to compare with this variable.
+
+        Returns:
+            Variable of elementwise inequality comparisons.
         """
         return t.cast(Self, self._binary_operation(other, lambda a, b: a != b))
 
@@ -712,6 +815,18 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             selector: Stochastic selector identifying the dimension entry for each simulation or event.
+
+        Returns:
+            Stochastic scalar or frequency-severity object containing the selected
+            simulation or event values.
+
+        Raises:
+            IndexError: If a positional selector is out of range.
+            KeyError: If a named selector does not exist.
+            TypeError: If selectors or leaf types or dtypes are incompatible, or nested
+                selection is requested.
+            ValueError: If the variable is empty or simulation counts or event indices do
+                not match.
         """
         if not self.values:
             raise ValueError("Cannot select from an empty ProteusVariable")
@@ -848,6 +963,13 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             key: Key identifying a member of the variable.
+
+        Returns:
+            Selected dimension entry, or stochastic values selected per simulation or
+            event.
+
+        Raises:
+            TypeError: If key is not an integer, string or supported stochastic selector.
         """
         if isinstance(key, (StochasticScalar, FreqSevSims)):
             return self._stochastic_getitem(key)
@@ -865,6 +987,9 @@ class ProteusVariable(t.Generic[T]):
         Args:
             key: Key identifying a member of the variable.
             value: Value to convert, compare or assign.
+
+        Raises:
+            TypeError: If key is neither an integer nor a string.
         """
         if isinstance(key, int):
             dict_key = list(self.values.keys())[key]
@@ -881,6 +1006,9 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             value: Value to convert, compare or assign.
+
+        Returns:
+            Number of top-level values equal to the supplied value.
         """
         return list(self.values.values()).count(value)
 
@@ -890,10 +1018,12 @@ class ProteusVariable(t.Generic[T]):
         Required for Sequence protocol compatibility.
 
         Args:
+            value: Value to convert, compare or assign.
             start: First position included in the selection.
             stop: Exclusive end position of the selection.
-            value: Value to convert, compare or assign.
 
+        Returns:
+            Position of the first matching value in the requested range.
 
         Raises:
             ValueError: If value is not found.
@@ -928,6 +1058,10 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             n_sims: Number of simulations on the scenario axis.
+
+        Returns:
+            Upsampled variable with coupling groups preserved, or self if already large
+            enough.
         """
         if self.n_sims == n_sims:
             return self
@@ -941,8 +1075,14 @@ class ProteusVariable(t.Generic[T]):
         """Expand the variable to the requested simulation count.
 
         Args:
-            group_indices: Indices identifying the members of each group.
             n_sims: Number of simulations on the scenario axis.
+            group_indices: Indices identifying the members of each group.
+
+        Returns:
+            New variable with stochastic leaves expanded to n_sims.
+
+        Raises:
+            ValueError: If a stochastic leaf has no simulation count.
         """
         new_values: dict[str, t.Any] = {}
 
@@ -972,7 +1112,11 @@ class ProteusVariable(t.Generic[T]):
         return ProteusVariable(dim_name=self.dim_name, values=new_values)  # type: ignore[arg-type, return-value]
 
     def sum(self) -> T:
-        """Return the sum across the outer dimension."""
+        """Return the sum across the outer dimension.
+
+        Returns:
+            Sum of the top-level values.
+        """
         return sum(self)  # type: ignore[arg-type]
 
     def validate_freqsev_consistency(self, _is_nested: bool = False) -> tuple[bool, str, npt.NDArray[t.Any] | None]:
@@ -1050,259 +1194,6 @@ class ProteusVariable(t.Generic[T]):
         except Exception as e:
             return False, f"Error validating FreqSevSims consistency: {str(e)}", None
 
-    def to_dataframe(
-        self,
-        layout: str = "auto",
-        *,
-        dimension_columns: t.Sequence[str] | None = None,
-        simulation_column: str = "Simulation",
-        event_column: str = "Event",
-        values_column: str = "value",
-    ) -> pd.DataFrame:
-        """Export as wide, nested MultiIndex, or long-form tabular data.
-
-        Auto selects MultiIndex for regular nested stochastic variables and
-        long form for claim lists or other heterogeneous data.
-        Use pal.serialization.save for object persistence and coupling.
-
-        Args:
-            dimension_columns: Columns defining the hierarchy of variable dimensions.
-            event_column: Column identifying individual events within a simulation.
-            layout: Plotly layout settings for the figure.
-            simulation_column: Column identifying the simulation index.
-            values_column: Column containing the variable values.
-        """
-        from .data_interchange import to_dataframe
-
-        return to_dataframe(
-            self,
-            layout=layout,
-            dimension_columns=dimension_columns,
-            simulation_column=simulation_column,
-            event_column=event_column,
-            values_column=values_column,
-        )
-
-    @classmethod
-    def from_dataframe(
-        cls,
-        data: pd.DataFrame,
-        dim_name: str | None = None,
-        values_column: str = "value",
-        simulation_column: str | None = "Simulation",
-        *,
-        dimension_columns: t.Sequence[str] | None = None,
-        event_column: str = "Event",
-        n_sims: int | None = None,
-        couple: bool = True,
-    ) -> ProteusVariable[t.Any]:
-        """Read tables; couple leaves sharing the imported scenario IDs by default.
-
-        Args:
-            couple: Whether to couple restored stochastic leaves.
-            data: Input data used to construct the variable.
-            dim_name: Name of the dimension used for the result.
-            dimension_columns: Columns defining the hierarchy of variable dimensions.
-            event_column: Column identifying individual events within a simulation.
-            n_sims: Number of simulations on the scenario axis.
-            simulation_column: Column identifying the simulation index.
-            values_column: Column containing the variable values.
-        """
-        from .data_interchange import from_dataframe
-
-        return from_dataframe(
-            data,
-            dim_name,
-            values_column,
-            simulation_column,
-            dimension_columns=dimension_columns,
-            event_column=event_column,
-            n_sims=n_sims,
-            couple=couple,
-        )
-
-    def to_csv(
-        self,
-        file_name: str | os.PathLike[str] | t.IO[t.Any],
-        layout: str = "auto",
-        *,
-        dimension_columns: t.Sequence[str] | None = None,
-        simulation_column: str = "Simulation",
-        event_column: str = "Event",
-        values_column: str = "value",
-        storage_options: t.Mapping[str, t.Any] | None = None,
-    ) -> None:
-        """Export ordinary CSV to a local path, cloud URI or file-like object.
-
-        Args:
-            dimension_columns: Columns defining the hierarchy of variable dimensions.
-            event_column: Column identifying individual events within a simulation.
-            file_name: File path or supported storage URL.
-            layout: Plotly layout settings for the figure.
-            simulation_column: Column identifying the simulation index.
-            storage_options: Options passed to the storage filesystem.
-            values_column: Column containing the variable values.
-        """
-        from .storage import open_file
-
-        frame = self.to_dataframe(
-            layout=layout,
-            dimension_columns=dimension_columns,
-            simulation_column=simulation_column,
-            event_column=event_column,
-            values_column=values_column,
-        )
-        with open_file(file_name, "wb", storage_options=storage_options) as output:
-            frame.to_csv(output, index=isinstance(frame.columns, pd.MultiIndex), encoding="utf-8")
-
-    @classmethod
-    def from_csv(
-        cls,
-        file_name: str | os.PathLike[str] | t.IO[t.Any],
-        dim_name: str | None = None,
-        values_column: str = "value",
-        simulation_column: str | None = "Simulation",
-        *,
-        dimension_columns: t.Sequence[str] | None = None,
-        event_column: str = "Event",
-        n_sims: int | None = None,
-        header_rows: int | None = None,
-        storage_options: t.Mapping[str, t.Any] | None = None,
-        couple: bool = True,
-    ) -> ProteusVariable[t.Any]:
-        """Import CSV from any filesystem, including PAL's MultiIndex headers.
-
-        header_rows overrides automatic detection for external pandas CSV.
-        Existing positional arguments for one-dimensional imports are retained.
-
-        Args:
-            couple: Whether to couple restored stochastic leaves.
-            dim_name: Name of the dimension used for the result.
-            dimension_columns: Columns defining the hierarchy of variable dimensions.
-            event_column: Column identifying individual events within a simulation.
-            file_name: File path or supported storage URL.
-            header_rows: Number of header rows describing the variable dimensions.
-            n_sims: Number of simulations on the scenario axis.
-            simulation_column: Column identifying the simulation index.
-            storage_options: Options passed to the storage filesystem.
-            values_column: Column containing the variable values.
-        """
-        import csv
-
-        from .storage import open_file
-
-        with open_file(file_name, "rb", storage_options=storage_options) as input_file:
-            if header_rows is None and simulation_column is not None:
-                # Read only the first few records; do not load large claim lists
-                # or download remote files merely to identify header rows.
-                reader = csv.reader(
-                    line.decode("utf-8-sig") if isinstance(line, bytes) else line for line in input_file
-                )
-                rows = [row for _, row in zip(range(33), reader, strict=False)]
-                for i in range(2, len(rows)):
-                    row = rows[i]
-                    if (
-                        row
-                        and row[0] == simulation_column
-                        and all(not cell for cell in row[1:])
-                        and all(rows[k] and rows[k][0] for k in range(i))
-                    ):
-                        header_rows = i
-                        break
-                input_file.seek(0)
-            if header_rows is not None:
-                if header_rows < 2:
-                    raise ValueError("MultiIndex CSV requires at least two header rows")
-                frame: pd.DataFrame = pd.read_csv(input_file, header=list(range(header_rows)), index_col=0)
-            else:
-                frame = pd.read_csv(input_file)
-        return cls.from_dataframe(
-            frame,
-            dim_name,
-            values_column,
-            simulation_column,
-            dimension_columns=dimension_columns,
-            event_column=event_column,
-            n_sims=n_sims,
-            couple=couple,
-        )
-
-    def to_parquet(
-        self,
-        file_name: str | os.PathLike[str] | t.IO[t.Any],
-        layout: str = "auto",
-        *,
-        dimension_columns: t.Sequence[str] | None = None,
-        simulation_column: str = "Simulation",
-        event_column: str = "Event",
-        values_column: str = "value",
-        storage_options: t.Mapping[str, t.Any] | None = None,
-    ) -> None:
-        """Export ordinary Parquet to a local path, cloud URI or binary stream.
-
-        Args:
-            dimension_columns: Columns defining the hierarchy of variable dimensions.
-            event_column: Column identifying individual events within a simulation.
-            file_name: File path or supported storage URL.
-            layout: Plotly layout settings for the figure.
-            simulation_column: Column identifying the simulation index.
-            storage_options: Options passed to the storage filesystem.
-            values_column: Column containing the variable values.
-        """
-        from .storage import open_file
-
-        frame = self.to_dataframe(
-            layout=layout,
-            dimension_columns=dimension_columns,
-            simulation_column=simulation_column,
-            event_column=event_column,
-            values_column=values_column,
-        )
-        with open_file(file_name, "wb", storage_options=storage_options) as output:
-            frame.to_parquet(output, index=isinstance(frame.columns, pd.MultiIndex))
-
-    @classmethod
-    def from_parquet(
-        cls,
-        file_name: str | os.PathLike[str] | t.IO[t.Any],
-        dim_name: str | None = None,
-        values_column: str = "value",
-        simulation_column: str | None = "Simulation",
-        *,
-        dimension_columns: t.Sequence[str] | None = None,
-        event_column: str = "Event",
-        n_sims: int | None = None,
-        storage_options: t.Mapping[str, t.Any] | None = None,
-        couple: bool = True,
-    ) -> ProteusVariable[t.Any]:
-        """Read ordinary Parquet, including nested pandas MultiIndex columns.
-
-        Args:
-            couple: Whether to couple restored stochastic leaves.
-            dim_name: Name of the dimension used for the result.
-            dimension_columns: Columns defining the hierarchy of variable dimensions.
-            event_column: Column identifying individual events within a simulation.
-            file_name: File path or supported storage URL.
-            n_sims: Number of simulations on the scenario axis.
-            simulation_column: Column identifying the simulation index.
-            storage_options: Options passed to the storage filesystem.
-            values_column: Column containing the variable values.
-        """
-        from .storage import open_file
-
-        with open_file(file_name, "rb", storage_options=storage_options) as input_file:
-            frame: pd.DataFrame = pd.read_parquet(input_file)
-        return cls.from_dataframe(
-            frame,
-            dim_name,
-            values_column,
-            simulation_column,
-            dimension_columns=dimension_columns,
-            event_column=event_column,
-            n_sims=n_sims,
-            couple=couple,
-        )
-
     @classmethod
     def from_dict(
         cls,
@@ -1375,6 +1266,13 @@ class ProteusVariable(t.Generic[T]):
 
         Args:
             correlation_type: Correlation statistic to calculate.
+
+        Returns:
+            Pairwise correlation matrix in top-level dimension order.
+
+        Raises:
+            ValueError: If the requested correlation statistic is unsupported.
+            TypeError: If the first entry has no values attribute.
         """
         # validate type
         correlation_type = correlation_type.lower()
@@ -1406,513 +1304,6 @@ class ProteusVariable(t.Generic[T]):
 
         return np.atleast_2d(np.corrcoef(values))
 
-    def histogram_plot(self, title: str | None = None) -> go.Figure:
-        """Return overlaid Plotly histograms for the contained variables.
-
-        Args:
-            title: Optional title for the histogram.
-
-        Returns:
-            A Plotly figure.
-
-        Raises:
-            TypeError: If the variable does not contain numeric or ``StochasticScalar`` values.
-        """
-        items = self._stochastic_scalar_items()
-        fig = go.Figure(layout=go.Layout(title=title))
-        for label, value in items:
-            # Passing the PAL object directly preserves Plotly's backend-neutral
-            # array serialization, including GPU-backed stochastic scalars.
-            fig.add_trace(go.Histogram(x=value, name=label))
-        return fig
-
-    def show_histogram(self, title: str | None = None) -> go.Figure:
-        """Show and return histograms for the contained variables.
-
-        This method is retained for backwards compatibility. New code can use
-        :meth:`histogram_plot` and explicitly call ``.show()`` when required.
-
-        Args:
-            title: Optional title for the histogram.
-
-        Returns:
-            The Plotly figure that was displayed.
-        """
-        fig = self.histogram_plot(title=title)
-        if os.getenv("PAL_SUPPRESS_PLOTS", "").lower() != "true":
-            # Type ignore: plotly-stubs has incomplete type information
-            fig.show()  # type: ignore[misc]
-        return fig
-
-    def box_plot(
-        self,
-        title: str | None = None,
-        lower_percentile: float = 0.5,
-        upper_percentile: float = 99.5,
-    ) -> go.Figure:
-        """Return overlaid Plotly box plots for the contained variables.
-
-        The boxes show the first quartile, median, and third quartile. Whiskers
-        show the configured lower and upper percentiles, and the mean is marked
-        on each box. Raw simulation points and outliers are not displayed.
-
-        Args:
-            title: Optional title for the box plot.
-            lower_percentile: Lower whisker percentile, from 0 to 100.
-            upper_percentile: Upper whisker percentile, from 0 to 100.
-
-        Returns:
-            A Plotly figure.
-
-        Raises:
-            TypeError: If the variable does not contain numeric or ``StochasticScalar`` values.
-            ValueError: If the whisker percentiles are outside 0 to 100 or out of order.
-        """
-        if not 0 <= lower_percentile <= upper_percentile <= 100:
-            raise ValueError("Whisker percentiles must satisfy 0 <= lower_percentile <= upper_percentile <= 100.")
-
-        items = self._stochastic_scalar_items()
-        fig = go.Figure(
-            layout=go.Layout(
-                title=title,
-                xaxis=go.layout.XAxis(title=self.dim_name),
-                yaxis=go.layout.YAxis(title="Value"),
-            )
-        )
-        box_color = "#2F6B7C"
-        for label, value in items:
-            quartiles = t.cast(list[float], value.percentile([25, 50, 75]))
-            fig.add_trace(
-                go.Box(
-                    x=[label],
-                    q1=[quartiles[0]],
-                    median=[quartiles[1]],
-                    q3=[quartiles[2]],
-                    lowerfence=[value.percentile(lower_percentile)],
-                    upperfence=[value.percentile(upper_percentile)],
-                    mean=[float(value.mean())],
-                    boxpoints=False,
-                    orientation="v",
-                    marker={"color": box_color},
-                    line={"color": box_color},
-                    name=label,
-                    showlegend=False,
-                )
-            )
-        return fig
-
-    def show_box_plot(
-        self,
-        title: str | None = None,
-        lower_percentile: float = 0.5,
-        upper_percentile: float = 99.5,
-    ) -> go.Figure:
-        """Show and return box plots for the contained variables.
-
-        This method is retained for consistency with the other plotting helpers.
-        New code can use :meth:`box_plot` and explicitly call ``.show()`` when required.
-
-        Args:
-            title: Optional title for the box plot.
-            lower_percentile: Lower whisker percentile, from 0 to 100.
-            upper_percentile: Upper whisker percentile, from 0 to 100.
-
-        Returns:
-            The Plotly figure that was displayed.
-        """
-        fig = self.box_plot(
-            title=title,
-            lower_percentile=lower_percentile,
-            upper_percentile=upper_percentile,
-        )
-        if os.getenv("PAL_SUPPRESS_PLOTS", "").lower() != "true":
-            # Type ignore: plotly-stubs has incomplete type information
-            fig.show()  # type: ignore[misc]
-        return fig
-
-    def percentile_fan_plot(
-        self,
-        title: str | None = None,
-        percentiles: t.Sequence[float] = (
-            0.1,
-            0.5,
-            1.0,
-            2.5,
-            5.0,
-            10.0,
-            25.0,
-            50.0,
-            75.0,
-            90.0,
-            95.0,
-            97.5,
-            98.0,
-            99.0,
-            99.5,
-        ),
-    ) -> go.Figure:
-        """Return a percentile fan plot across the contained dimensions.
-
-        The percentile sequence must be sorted, contain 50, and have a central
-        percentile with an equal number of percentiles on either side. Shaded
-        bands are drawn between each pair of adjacent percentile levels,
-        followed by the median and mean lines.
-
-        Args:
-            title: Optional title for the plot.
-            percentiles: Ordered percentile levels from 0 to 100. The default
-                draws fourteen adjacent bands from 0.1-0.5 through 99-99.5.
-
-        Returns:
-            A Plotly figure.
-
-        Raises:
-            TypeError: If the variable does not contain numeric or ``StochasticScalar`` values.
-            ValueError: If the percentiles are invalid for a fan plot.
-        """
-        percentile_values = tuple(percentiles)
-        if (
-            len(percentile_values) < 3
-            or len(percentile_values) % 2 == 0
-            or any(not 0 <= percentile <= 100 for percentile in percentile_values)
-            or tuple(sorted(percentile_values)) != percentile_values
-            or percentile_values[len(percentile_values) // 2] != 50
-        ):
-            raise ValueError(
-                "percentiles must be sorted, contain 50 as the central percentile, "
-                "and have an equal number of levels on either side."
-            )
-
-        items = self._stochastic_scalar_items()
-        labels = [label for label, _ in items]
-        fig = go.Figure(
-            layout=go.Layout(
-                title=title,
-                xaxis=go.layout.XAxis(title=self.dim_name),
-                yaxis=go.layout.YAxis(title="Value"),
-            )
-        )
-        pair_count = len(percentile_values) - 1
-        outer_color = (0, 188, 254)
-        inner_color = (28, 45, 145)
-
-        def band_color(index: int) -> str:
-            """Construct the fill color for a percentile band.
-
-            Args:
-                index: Index or slice selecting entries.
-            """
-            band_center = index + 0.5
-            center = pair_count / 2
-            distance_from_center = abs(band_center - center)
-            outer_distance = center - 0.5
-            fraction = 1 - max(distance_from_center - 0.5, 0) / max(outer_distance - 0.5, 1)
-            channels = [
-                round(outer_channel + fraction * (inner_channel - outer_channel))
-                for outer_channel, inner_channel in zip(outer_color, inner_color, strict=False)
-            ]
-            return "#" + "".join(f"{channel:02X}" for channel in channels)
-
-        def transparent_band_color(color: str) -> str:
-            """Construct a translucent fill color for a percentile band.
-
-            Args:
-                color: Plot color to use for the selected series or band.
-            """
-            return f"rgba({int(color[1:3], 16)}, {int(color[3:5], 16)}, {int(color[5:7], 16)}, 0.56)"
-
-        for band_index in range(pair_count):
-            lower_percentile = percentile_values[band_index]
-            upper_percentile = percentile_values[band_index + 1]
-            lower_values = [value.percentile(lower_percentile) for _, value in items]
-            upper_values = [value.percentile(upper_percentile) for _, value in items]
-            color = band_color(band_index)
-            band_name = f"{lower_percentile:g}-{upper_percentile:g}th percentile"
-            fig.add_trace(
-                go.Scatter(
-                    x=labels,
-                    y=lower_values,
-                    mode="lines",
-                    line={"color": color, "width": 0},
-                    name=band_name,
-                    legendgroup=band_name,
-                    showlegend=False,
-                )
-            )
-            fig.add_trace(
-                go.Scatter(
-                    x=labels,
-                    y=upper_values,
-                    mode="lines",
-                    line={"color": color, "width": 0},
-                    fill="tonexty",
-                    fillcolor=transparent_band_color(color),
-                    name=band_name,
-                    legendgroup=band_name,
-                    legendgrouptitle={"text": "Percentile bands"} if band_index == 0 else None,
-                )
-            )
-
-        median_values = [value.percentile(50.0) for _, value in items]
-        mean_values = [float(value.mean()) for _, value in items]
-        fig.add_trace(
-            go.Scatter(
-                x=labels,
-                y=median_values,
-                mode="lines+markers",
-                line={"color": "#163B4D", "width": 2},
-                name="Median",
-            )
-        )
-        fig.add_trace(
-            go.Scatter(
-                x=labels,
-                y=mean_values,
-                mode="lines+markers",
-                line={"color": "#E76F2F", "width": 2, "dash": "dash"},
-                name="Mean",
-            )
-        )
-        return fig
-
-    def show_percentile_fan_plot(
-        self,
-        title: str | None = None,
-        percentiles: t.Sequence[float] = (
-            0.1,
-            0.5,
-            1.0,
-            2.5,
-            5.0,
-            10.0,
-            25.0,
-            50.0,
-            75.0,
-            90.0,
-            95.0,
-            97.5,
-            98.0,
-            99.0,
-            99.5,
-        ),
-    ) -> go.Figure:
-        """Show and return a percentile fan plot for the contained variables.
-
-        Args:
-            percentiles: Percentile levels to display in the fan plot.
-            title: Title of the plot.
-        """
-        fig = self.percentile_fan_plot(title=title, percentiles=percentiles)
-        if os.getenv("PAL_SUPPRESS_PLOTS", "").lower() != "true":
-            # Type ignore: plotly-stubs has incomplete type information
-            fig.show()  # type: ignore[misc]
-        return fig
-
-    def cdf_plot(self, title: str | None = None) -> go.Figure:
-        """Return empirical CDF plots for the contained variables.
-
-        Args:
-            title: Optional title for the CDF plot.
-
-        Returns:
-            A Plotly figure.
-
-        Raises:
-            TypeError: If the variable does not contain numeric or ``StochasticScalar`` values.
-        """
-        items = self._stochastic_scalar_items()
-        fig = go.Figure(layout=go.Layout(title=title))
-        for label, value in items:
-            sorted_values = StochasticScalar(xp.sort(value.values))
-            cumulative_probabilities = StochasticScalar(xp.arange(value.n_sims) / value.n_sims)
-            fig.add_trace(
-                go.Scatter(
-                    x=sorted_values,
-                    y=cumulative_probabilities,
-                    name=label,
-                )
-            )
-        # Type ignore: plotly-stubs has incomplete type information
-        fig.update_xaxes(title_text="Value")  # type: ignore[misc]
-        # Type ignore: plotly-stubs has incomplete type information
-        fig.update_yaxes(title_text="Cumulative Probability")  # type: ignore[misc]
-        return fig
-
-    def show_cdf(self, title: str | None = None) -> go.Figure:
-        """Show and return empirical CDFs for the contained variables.
-
-        This method is retained for backwards compatibility. New code can use
-        :meth:`cdf_plot` and explicitly call ``.show()`` when required.
-
-        Args:
-            title: Optional title for the CDF plot.
-
-        Returns:
-            The Plotly figure that was displayed.
-        """
-        fig = self.cdf_plot(title=title)
-        if os.getenv("PAL_SUPPRESS_PLOTS", "").lower() != "true":
-            # Type ignore: plotly-stubs has incomplete type information
-            fig.show()  # type: ignore[misc]
-        return fig
-
-    def rank_scatter_plot(self, frames: bool = False, title: str | None = None) -> go.Figure:
-        """Return pairwise scatter plots of simulation ranks.
-
-        Each unordered pair of contained ``StochasticScalar`` variables is plotted.
-        By default the pairs are shown together as a triangular subplot matrix. When
-        ``frames=True``, one pair is shown at a time using Plotly frames with a slider.
-
-        Args:
-            frames: Show one variable pair per Plotly frame instead of subplots.
-            title: Optional figure title.
-
-        Returns:
-            A Plotly figure.
-        """
-        return self._pair_scatter(use_ranks=True, frames=frames, title=title)
-
-    def value_scatter_plot(self, frames: bool = False, title: str | None = None) -> go.Figure:
-        """Return pairwise scatter plots of simulated values.
-
-        Each unordered pair of contained ``StochasticScalar`` variables is plotted.
-        By default the pairs are shown together as a triangular subplot matrix. When
-        ``frames=True``, one pair is shown at a time using Plotly frames with a slider.
-
-        Args:
-            frames: Show one variable pair per Plotly frame instead of subplots.
-            title: Optional figure title.
-
-        Returns:
-            A Plotly figure.
-        """
-        return self._pair_scatter(use_ranks=False, frames=frames, title=title)
-
-    def _stochastic_scalar_items(self) -> list[tuple[str, StochasticScalar]]:
-        """Return top-level stochastic values, treating numeric values as constants."""
-        items: list[tuple[str, StochasticScalar]] = []
-        for label, value in self.values.items():
-            if isinstance(value, StochasticScalar):
-                items.append((label, value))
-            elif isinstance(value, Number) and not isinstance(value, complex):
-                numeric_value = t.cast(int | float, value)
-                items.append((label, StochasticScalar([float(numeric_value)])))
-            else:
-                raise TypeError(
-                    "Plotting requires a ProteusVariable containing numeric or StochasticScalar "
-                    f"values; {label!r} contains {type(value).__name__}."
-                )
-        return items
-
-    def _pair_scatter(self, use_ranks: bool, frames: bool, title: str | None) -> go.Figure:
-        """Build a pairwise rank or value scatter figure.
-
-        Args:
-            frames: Data frames to combine into the result.
-            title: Title of the plot.
-            use_ranks: Whether to plot or calculate using ranks rather than raw values.
-        """
-        items = self._stochastic_scalar_items()
-        if len(items) < 2:
-            raise ValueError("Pairwise scatter plots require at least two variables.")
-
-        pairs = list(itertools.combinations(range(len(items)), 2))
-
-        def axis_title(label: str) -> str:
-            """Construct the axis title for the selected component.
-
-            Args:
-                label: Label used to identify a plotted or indexed item.
-            """
-            return f"Rank - {label}" if use_ranks else label
-
-        def scatter_trace(i: int, j: int) -> go.Scattergl:
-            """Construct a scatter trace for the selected component pair.
-
-            Args:
-                i: Index of the first plotted component.
-                j: Index of the second plotted component.
-            """
-            label_x, value_x = items[i]
-            label_y, value_y = items[j]
-            x = value_x.ranks if use_ranks else value_x
-            y = value_y.ranks if use_ranks else value_y
-            return go.Scattergl(
-                x=x,
-                y=y,
-                mode="markers",
-                marker={"size": 4, "opacity": 0.5},
-                name=f"{label_x} vs {label_y}",
-                showlegend=False,
-            )
-
-        if frames:
-            frame_objects: list[go.Frame] = []
-            for i, j in pairs:
-                label_x, _ = items[i]
-                label_y, _ = items[j]
-                pair_name = f"{label_x} vs {label_y}"
-                frame_objects.append(
-                    go.Frame(
-                        name=pair_name,
-                        data=[scatter_trace(i, j)],
-                        layout=go.Layout(
-                            xaxis={"title": axis_title(label_x)},
-                            yaxis={"title": axis_title(label_y)},
-                        ),
-                    )
-                )
-
-            first_i, first_j = pairs[0]
-            first_x, _ = items[first_i]
-            first_y, _ = items[first_j]
-            slider_steps = [
-                {
-                    "args": [
-                        [frame.name],
-                        {
-                            "frame": {"duration": 0, "redraw": True},
-                            "mode": "immediate",
-                            "transition": {"duration": 0},
-                        },
-                    ],
-                    "label": frame.name,
-                    "method": "animate",
-                }
-                for frame in frame_objects
-            ]
-            return go.Figure(
-                data=[scatter_trace(first_i, first_j)],
-                frames=frame_objects,
-                layout=go.Layout(
-                    title=title,
-                    xaxis={"title": axis_title(first_x)},
-                    yaxis={"title": axis_title(first_y)},
-                    sliders=[{"active": 0, "steps": slider_steps}],
-                ),
-            )
-
-        grid_size = len(items) - 1
-        subplot_titles = [""] * (grid_size * grid_size)
-        for i, j in pairs:
-            label_x, _ = items[i]
-            label_y, _ = items[j]
-            subplot_titles[i * grid_size + (j - 1)] = f"{label_x} vs {label_y}"
-
-        fig = make_subplots(rows=grid_size, cols=grid_size, subplot_titles=subplot_titles)
-        for i, j in pairs:
-            label_x, _ = items[i]
-            label_y, _ = items[j]
-            row = i + 1
-            col = j
-            fig.add_trace(scatter_trace(i, j), row=row, col=col)
-            # Type ignore: plotly-stubs has incomplete type information
-            fig.update_xaxes(title_text=axis_title(label_x), row=row, col=col)  # type: ignore[misc]
-            fig.update_yaxes(title_text=axis_title(label_y), row=row, col=col)  # type: ignore[misc]
-
-        fig.update_layout(title=title, showlegend=False)
-        return fig
-
     def _binary_operation(
         self,
         other: object,
@@ -1921,8 +1312,14 @@ class ProteusVariable(t.Generic[T]):
         """Apply the binary operation recursively to aligned dimension entries.
 
         Args:
-            operation: Binary operation to apply to matching leaves.
             other: Scalar or variable operand to combine with this variable.
+            operation: Binary operation to apply to matching leaves.
+
+        Returns:
+            Variable containing the recursively combined dimension entries.
+
+        Raises:
+            ValueError: If variable dimensions do not match.
         """
         if isinstance(other, ProteusVariable):
             if self.dimensions != other.dimensions:
@@ -1949,8 +1346,15 @@ class ProteusVariable(t.Generic[T]):
         """Helper method to get value at simulation for a single element.
 
         Args:
-            sim_no: Index of the simulation to extract.
             x: Input value or array to evaluate.
+            sim_no: Index of the simulation to extract.
+
+        Returns:
+            Selected simulation value, resampled stochastic object or recursively
+            selected variable.
+
+        Raises:
+            TypeError: If the input value type does not support simulation selection.
         """
         if isinstance(x, ProteusVariable):
             # Type ignore: Private helper method with runtime type checks ensures

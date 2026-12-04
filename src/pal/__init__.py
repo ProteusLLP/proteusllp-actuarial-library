@@ -67,6 +67,7 @@ from . import contracts as contracts  # noqa: E402
 from . import copulas as copulas  # noqa: E402
 from . import correlation as correlation  # noqa: E402
 from . import couplings as couplings  # noqa: E402
+from . import dependence as dependence  # noqa: E402
 from . import frequency_severity as frequency_severity  # noqa: E402
 from . import maths as maths  # noqa: E402
 from . import multivariate_distributions as multivariate_distributions  # noqa: E402

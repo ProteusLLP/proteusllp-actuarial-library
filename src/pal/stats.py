@@ -50,6 +50,10 @@ def tvar(values: npt.ArrayLike, p: NumberOrList) -> NumberOrList:
         >>> ss = StochasticScalar([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
         >>> tvar(ss, 80)  # Automatic conversion via __array__()
         9.0
+
+    Raises:
+        ValueError: If the input is empty or a requested percentile requires more
+            data points than are available.
     """
     values_array = np.asarray(getattr(values, "values", values))
     n_sims = len(values_array)

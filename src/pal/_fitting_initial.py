@@ -68,6 +68,10 @@ def _gpd_initial(x: np.ndarray, censored: np.ndarray, weights: np.ndarray) -> tu
 
     Returns:
         A feasible shape and positive scale in natural coordinates.
+
+    Raises:
+        ValueError: If the preliminary exposure-to-event estimate gives a nonpositive or
+            nonfinite GPD scale.
     """
     exposure = float(np.dot(weights, x))
     events = float(np.sum(weights[~censored]))
@@ -84,6 +88,9 @@ def _gpd_initial(x: np.ndarray, censored: np.ndarray, weights: np.ndarray) -> tu
     return 0.0, scale
 
 
+_MINIMUM_EXTREME_VALUE_SHAPE = -1.0
+
+
 def _support_shape(raw: float, scale: float, left: float, right: float) -> float:
     """Map an unconstrained shape to one satisfying finite observed-data support.
 
@@ -94,12 +101,14 @@ def _support_shape(raw: float, scale: float, left: float, right: float) -> float
         right: Distance from the location to the largest observation.
 
     Returns:
-        Shape satisfying 1 + shape * (x - loc) / scale > 0 on the sample.
+        Shape satisfying 1 + shape * (x - loc) / scale > 0 on the sample and
+        at least -1. Below -1 the density is unbounded at the upper endpoint,
+        so the likelihood has no maximum there and a fit would run along a
+        ridge towards a spurious optimum.
     """
     distance = max(0.0, left if raw >= 0 else right)
-    if distance == 0:
-        return raw
-    return raw / (1 + abs(raw) * (distance / scale))
+    shape = raw if distance == 0 else raw / (1 + abs(raw) * (distance / scale))
+    return max(shape, _MINIMUM_EXTREME_VALUE_SHAPE)
 
 
 def _gpd_shape_coordinate(shape: float, scale: float, largest: float) -> float:
@@ -109,6 +118,10 @@ def _gpd_shape_coordinate(shape: float, scale: float, largest: float) -> float:
         shape: Feasible natural GPD shape.
         scale: Positive natural scale.
         largest: Largest observed excess.
+
+    Returns:
+        Unconstrained shape coordinate recovering the supplied feasible shape under the
+        observed-support transformation.
     """
     return shape if shape >= 0 else shape / (1 + shape * largest / scale)
 
@@ -127,6 +140,14 @@ def _initial_coordinates(
         names: Ordered names of free parameters.
         linear: Parameters that are not log transformed.
         square_root: Nonnegative parameters encoded by their square roots.
+
+    Returns:
+        Optimiser vector in names order, retaining linear parameters, taking square roots
+        of designated nonnegative parameters and logarithms of the remaining positive parameters.
+
+    Raises:
+        ValueError: If a square-root coordinate is negative or a logarithmic coordinate
+            is nonpositive.
     """
     values = []
     for name in names:
@@ -153,11 +174,16 @@ def _shape_coordinate(shape: float, scale: float, left: float, right: float) -> 
         left: Distance from location to the smallest observation.
         right: Distance from location to the largest observation.
 
+    Returns:
+        Unconstrained coordinate that maps back to the supplied support-safe shape.
+
     Raises:
         ValueError: If scale or shape violates the sample support.
     """
     if scale <= 0:
         raise ValueError("initial scale must be positive")
+    if shape < _MINIMUM_EXTREME_VALUE_SHAPE:
+        raise ValueError("initial shape does not support a finite likelihood: it must be at least -1")
     distance = max(0.0, left if shape >= 0 else right)
     denominator = 1 - abs(shape) * distance / scale
     if denominator <= 0:
@@ -188,6 +214,11 @@ def _override_initial(
     Returns:
         Primary and recovery coordinates. The automatic start becomes the
         recovery start when user estimates are supplied.
+
+    Raises:
+        TypeError: If supplied is not a mapping.
+        ValueError: If a supplied parameter is unknown or nonfinite, changes a fixed parameter,
+            cannot be encoded feasibly, or yields a nonfinite or penalised starting likelihood.
     """
     if supplied is None:
         return automatic, alternative

@@ -27,6 +27,9 @@ def _raw(value: t.Any) -> t.Any:
 
     Args:
         value: Value to inspect or evaluate.
+
+    Returns:
+        Underlying simulation values for a stochastic scalar, otherwise the input unchanged.
     """
     return value.values if isinstance(value, StochasticScalar) else value
 
@@ -35,9 +38,12 @@ def _model_indices(weights: np.ndarray, n_sims: int, rng: t.Any) -> StochasticSc
     """Draw one categorical model per simulation using PAL MC/RQMC uniforms.
 
     Args:
+        weights: Component weights or observation weights, according to the operation.
         n_sims: Number of simulations to generate.
         rng: Random number generator supplying the simulation draws.
-        weights: Component weights or observation weights, according to the operation.
+
+    Returns:
+        A stochastic scalar of sampled component indices, one per simulation.
     """
     uniform = to_backend(_inverse_transform_uniforms(rng, n_sims))
     cumulative = to_backend(np.cumsum(weights)[:-1])
@@ -68,8 +74,14 @@ class WeightedDistribution(DistributionBase):
 
         Args:
             distributions: Component distributions used in the mixture.
-            model_indices: Component index selected for each simulation.
             weights: Component weights or observation weights, according to the operation.
+            model_indices: Component index selected for each simulation.
+
+        Raises:
+            TypeError: If the candidates are not PAL distribution instances or model indices
+                are not integers.
+            ValueError: If weights are invalid, candidates mix discrete and continuous
+                distributions, or model indices are out of range.
         """
         members = tuple(distributions)
         probabilities = np.asarray(weights, dtype=float)
@@ -118,22 +130,35 @@ class WeightedDistribution(DistributionBase):
 
         Shared fitting options include weights, censored and threshold when
         supported by each candidate. per_family_options supplies any differing
-        family-specific fitting options, such as a Binomial trial count.
+        family-specific fitting options, such as a Binomial trial count. A
+        candidate that fails to fit, or whose estimator is nonregular, stops the
+        averaging with its error rather than being dropped silently.
 
         Args:
-            families: Candidate distribution classes to fit.
-            fit_options: Shared fitting options supplied to every candidate.
-            model_weights: User-specified model probabilities; omitted weights use information criteria.
             observations: Observed values used to estimate the distribution parameters.
-            per_family_options: Fitting options overriding shared settings for individual candidates.
+            families: Candidate distribution classes to fit.
             uncertainty_method: Optional method for estimating joint parameter uncertainty.
+            per_family_options: Fitting options overriding shared settings for individual candidates.
+            model_weights: User-specified model probabilities; omitted weights use information criteria.
+            **fit_options: Shared fitting options supplied to every candidate.
+
+        Returns:
+            Candidate fit results, normalized model weights and their fitted probability
+            mixture.
+
+        Raises:
+            TypeError: If families are not PAL distribution classes or uncertainty_method is
+                specified twice.
+            ValueError: If candidates, shared data options, model weights, support endpoints or
+                AICc scores are incompatible with model averaging.
+            RuntimeError: If a candidate fit does not converge.
         """
         candidates = tuple(families)
         if not candidates or len(set(candidates)) != len(candidates):
             raise ValueError("families must be nonempty and contain no duplicates")
         if any(not isinstance(f, type) or not issubclass(f, DistributionBase) for f in candidates):
             raise TypeError("families must contain PAL distribution classes")
-        from .distributions import MBBEFD, Categorical, HyperGeometric, Uniform
+        from .distributions import GPD, MBBEFD, Categorical, HyperGeometric, Pareto, Uniform
 
         if any(f in (Categorical, HyperGeometric, MBBEFD, Uniform) for f in candidates):
             raise ValueError("AICc model averaging does not support nonregular or mixed-measure families")
@@ -152,6 +177,13 @@ class WeightedDistribution(DistributionBase):
             fit = t.cast(t.Any, family).fit(observations, uncertainty_method=uncertainty_method, **kwargs)
             if not fit.converged:
                 raise RuntimeError(f"{family.__name__} fit did not converge")
+            # AICc penalises each parameter by 2 because a regular maximum-likelihood
+            # estimate adds about one chi-squared degree of freedom. An estimated
+            # support endpoint has no such penalty, which is why Uniform is excluded.
+            if family is Pareto and fit.threshold <= 0:
+                raise ValueError("Pareto without a threshold estimates its lower endpoint, which AICc does not support")
+            if family is GPD and not np.isclose(fit.parameters["loc"], fit.threshold, rtol=0, atol=1e-12):
+                raise ValueError("A GPD with free location estimates a support endpoint, which AICc does not support")
             fitted.append(fit)
 
         scores = np.array([f.aicc for f in fitted], dtype=float)
@@ -182,6 +214,12 @@ class WeightedDistribution(DistributionBase):
 
         Args:
             limit: Policy limit or array of limits in the same units as the loss.
+
+        Returns:
+            Weighted limited expected loss at each supplied limit, in the input limit shape.
+
+        Raises:
+            ValueError: If component parameters or model weights are stochastic.
         """
         if self._sources():
             raise ValueError("lev requires fixed component parameters and model weights")
@@ -201,6 +239,10 @@ class WeightedDistribution(DistributionBase):
 
         Args:
             extra: Additional stochastic inputs participating in the coupling operation.
+
+        Returns:
+            Tuple of stochastic parameter sources, including an additional stochastic input
+            when supplied.
         """
         sources = [p for p in self._params.values() if isinstance(p, StochasticScalar)]
         if isinstance(extra, StochasticScalar):
@@ -213,6 +255,9 @@ class WeightedDistribution(DistributionBase):
         FrequencySeverityModel copies a distribution and expands its _params
         to claim indices. Reading parameters here supports that generic
         mechanism without any compound-model-specific code.
+
+        Returns:
+            Tuple of component distributions reconstructed from their effective parameters.
         """
         result: list[DistributionBase] = []
         for i, distribution in enumerate(self.distributions):
@@ -229,8 +274,14 @@ class WeightedDistribution(DistributionBase):
         """Evaluate the distribution selected on each aligned scenario path.
 
         Args:
+            method: Probability function to call, either cdf or invcdf.
             argument: Probability-function input used to preserve simulation coupling.
-            method: Sampling method used for the random draws.
+
+        Returns:
+            Probability or quantile evaluated using the component selected for each simulation.
+
+        Raises:
+            RuntimeError: If no scenario model has been selected.
         """
         if self.model_indices is None:
             raise RuntimeError("No scenario model has been selected")
@@ -252,6 +303,10 @@ class WeightedDistribution(DistributionBase):
 
         Args:
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
+
+        Returns:
+            Mixture cumulative probabilities, or selected-component probabilities for
+            scenario-indexed model choices.
         """
         if self.model_indices is not None:
             return self._evaluate_selected("cdf", x)
@@ -273,6 +328,13 @@ class WeightedDistribution(DistributionBase):
 
         Args:
             u: Cumulative probability in the interval from zero to one.
+
+        Returns:
+            Mixture quantiles or selected-component quantiles, preserving simulation coupling.
+
+        Raises:
+            ValueError: If probabilities are nonfinite or outside the unit interval, or the
+                mixture quantile cannot be bracketed.
         """
         if self.model_indices is not None:
             return self._evaluate_selected("invcdf", u)
@@ -337,6 +399,13 @@ class WeightedDistribution(DistributionBase):
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            New weighted distribution with one sampled component index per simulation.
+
+        Raises:
+            ValueError: If n_sims is not a positive integer.
+            RuntimeError: If no PAL random generator is configured.
         """
         if n_sims is None:
             n_sims = config.n_sims
@@ -357,6 +426,13 @@ class WeightedDistribution(DistributionBase):
         Args:
             n_sims: Number of simulations; None uses the configured simulation count.
             rng: Random number generator; omitted values use the configured generator.
+
+        Returns:
+            Stochastic scalar of losses coupled to stochastic parameters and model choices.
+
+        Raises:
+            ValueError: If n_sims is not a positive integer.
+            RuntimeError: If no PAL random generator is configured.
         """
         if n_sims is None:
             n_sims = config.n_sims
@@ -411,6 +487,14 @@ class ModelAveragingResult:
         Args:
             n_sims: Number of simulations to generate.
             rng: Random number generator supplying the simulation draws.
+
+        Returns:
+            Weighted distribution with sampled component parameters and one retained model
+            choice per scenario.
+
+        Raises:
+            ValueError: If n_sims is not a positive integer.
+            RuntimeError: If no PAL random generator is configured.
         """
         if n_sims is None:
             n_sims = config.n_sims

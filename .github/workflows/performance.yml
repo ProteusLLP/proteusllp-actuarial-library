@@ -1,5 +1,7 @@
 name: Performance benchmarks
 
+# Full CPU reports are advisory and run weekly or during release CI.
+# Manual runs can also request the separate GPU performance profile on main.
 on:
   workflow_dispatch:
     inputs:
@@ -13,22 +15,7 @@ on:
         default: false
   schedule:
     - cron: "0 7 * * 1"
-  pull_request:
-    branches: [main]
-    paths:
-      - "benchmarks/**"
-      - ".github/workflows/performance.yml"
-      - "src/pal/frequency_severity.py"
-      - "src/pal/couplings.py"
-      - "src/pal/copulas.py"
-      - "src/pal/distributions.py"
-      - "src/pal/_mean_excess.py"
-      - "src/pal/fitting.py"
-      - "src/pal/fitting_remaining.py"
-      - "src/pal/_severity_probability.py"
-      - "src/pal/_lev.py"
-      - "src/pal/_lev_integrals.py"
-      - "src/pal/_gig.py"
+  workflow_call:
 
 permissions:
   contents: read
@@ -39,6 +26,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
@@ -95,6 +84,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
@@ -119,6 +110,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
@@ -150,6 +143,8 @@ jobs:
       PAL_USE_GPU: "1"
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"

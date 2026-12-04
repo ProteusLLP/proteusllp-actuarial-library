@@ -12,15 +12,10 @@ import typing as t
 import numpy as np
 from scipy import stats
 
-from .fitting import (
-    _frozen_distribution,
-    _gamma_logsf,
-    _gb2_terms,
-    _log_likelihood,
-    _other_families,
-    _supported_families,
-)
-from .fitting_remaining import _continuous_families, _discrete_families
+from .fitting.families import _frozen_distribution, _other_families, _supported_families
+from .fitting.gb2 import _gb2_terms
+from .fitting.likelihood import _gamma_logsf, _log_likelihood, _transformed_gamma_loglik
+from .fitting_remaining._common import _continuous_families, _discrete_families
 
 
 def _parameter_names(family: type[t.Any], parameters: dict[str, t.Any], threshold: float) -> tuple[str, ...]:
@@ -30,6 +25,16 @@ def _parameter_names(family: type[t.Any], parameters: dict[str, t.Any], threshol
         family: PAL distribution class selecting the likelihood parameterisation.
         parameters: Distribution parameter names or values used for the transformation.
         threshold: Left-truncation threshold used in the conditional likelihood.
+
+    Returns:
+        Identifiable estimated parameter names in the order used for joint uncertainty,
+        excluding fixed support and experiment parameters.
+
+    Raises:
+        ValueError: If the fit requires nonregular, simplex-constrained or integer inference,
+            a required support endpoint is not fixed, or a fitted parameter is at an
+            unsupported boundary for the Gaussian approximation.
+        NotImplementedError: If no asymptotic-uncertainty implementation is available for the family.
     """
     from . import distributions as d
 
@@ -76,6 +81,10 @@ def _transform_types(family: type[t.Any], names: tuple[str, ...]) -> tuple[str, 
     Args:
         family: PAL distribution class selecting the likelihood parameterisation.
         names: Ordered names of the parameters to transform.
+
+    Returns:
+        Coordinate kinds aligned with names: linear, log, logit, shiftlog for g above one,
+        or lowerlog for an extreme-value shape above minus one half.
     """
     from . import distributions as d
 
@@ -88,7 +97,7 @@ def _transform_types(family: type[t.Any], names: tuple[str, ...]) -> tuple[str, 
         real.add("p")
     if family is d.GEV:
         real.add("loc")
-    probability = {"p"} if family in (d.Binomial, d.Bernoulli, d.NegBinomial) else set()
+    probability = {"p"} if family in (d.Binomial, d.Bernoulli, d.Geometric, d.NegBinomial) else set()
     return tuple(
         "logit"
         if name in probability
@@ -108,8 +117,12 @@ def _mbbefd_log_likelihood(pars: dict[str, float], x: np.ndarray, w: np.ndarray)
 
     Args:
         pars: Distribution parameters in natural coordinates.
-        w: Observation weights aligned with the sample.
         x: Observed losses at which the log-likelihood is evaluated.
+        w: Observation weights aligned with the sample.
+
+    Returns:
+        Weighted log-likelihood of the mixed interior-density and total-loss-atom model,
+        or negative infinity for inadmissible parameters, losses or interior densities.
     """
     g, b = pars["g"], pars["b"]
     if g <= 1 or b <= 0 or np.any((x <= 0) | (x > 1)):
@@ -143,13 +156,21 @@ def _loglik(
     """Re-evaluate the same conditional likelihood used for the fitted MLE.
 
     Args:
-        c: Right-censoring flags aligned with the observations.
         family: PAL distribution class selecting the likelihood parameterisation.
         params: Natural distribution parameters at which to evaluate the likelihood.
+        x: Observed values at which the log-likelihood is evaluated.
+        c: Right-censoring flags aligned with the observations.
+        w: Observation weights aligned with the sample.
         threshold: Left-truncation threshold used in the conditional likelihood.
         threshold_specified: Whether a left-truncation threshold was supplied.
-        w: Observation weights aligned with the sample.
-        x: Observed losses at which the log-likelihood is evaluated.
+
+    Returns:
+        The fitted family's weighted log-likelihood, using its censoring conventions and
+        conditioning on the reporting threshold where applicable.
+
+    Raises:
+        ValueError: If the family has no likelihood implementation here or requires discrete
+            HyperGeometric information rather than a continuous Hessian.
     """
     from . import distributions as d
 
@@ -162,6 +183,8 @@ def _loglik(
             terms = np.where(c, survival, density) - truncation
             value = float(np.dot(w, terms))
             return value if np.isfinite(value) else -np.inf
+        if family in (d.TransformedGamma, d.InverseTransformedGamma):
+            return _transformed_gamma_loglik(params, x, c, w, threshold, inverse=family is d.InverseTransformedGamma)
         if family is d.LogGamma:
             alpha, beta = params["alpha"], params["beta"]
             lx = np.log(x)
@@ -195,6 +218,8 @@ def _loglik(
     elif family in _discrete_families():
         if family is d.Poisson:
             rv = stats.poisson(params["mean"])
+        elif family is d.Geometric:
+            rv = stats.geom(params["p"], loc=-1)
         elif family in (d.Binomial, d.Bernoulli):
             rv = stats.binom(1 if family is d.Bernoulli else params["n"], params["p"])
         elif family is d.NegBinomial:
