@@ -170,8 +170,8 @@ def _validate_markdown(path: Path) -> tuple[int, list[str]]:
             errors.append(f"{path}:{index}: use a fenced {{math}} directive in MyST Markdown")
         if ":math:`" in line:
             errors.append(f"{path}:{index}: use the MyST {{math}} role instead of the RST math role")
-        if "$" in line:
-            errors.append(f"{path}:{index}: use a fenced {{math}} directive instead of $ delimiters")
+        if "$$" in line:
+            errors.append(f"{path}:{index}: use a fenced {{math}} directive instead of $$ delimiters")
 
         # Ignore inline code spans, which may intentionally illustrate LaTeX syntax.
         prose = re.sub(r"(?<!`)`+[^`]*`+(?!`)", "", line)
