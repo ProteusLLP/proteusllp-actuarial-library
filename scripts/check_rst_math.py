@@ -173,6 +173,13 @@ def _validate_markdown(path: Path) -> tuple[int, list[str]]:
         if "$$" in line:
             errors.append(f"{path}:{index}: use a fenced {{math}} directive instead of $$ delimiters")
 
+        # Ignore inline code spans, which may intentionally illustrate LaTeX syntax.
+        prose = re.sub(r"(?<!`)`+[^`]*`+(?!`)", "", line)
+        if re.search(r"\\(?:\(|\)|\[|\])", prose):
+            errors.append(
+                f"{path}:{index}: use the MyST {{math}} role or fenced {{math}} directive, not LaTeX delimiters"
+            )
+
     if active_fence is not None and math_fence_line:
         errors.append(f"{path}:{math_fence_line}: unterminated MyST math fence")
 

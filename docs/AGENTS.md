@@ -17,6 +17,7 @@ Review edited prose as part of the whole document, not only as a description of 
 - Keep formulas consistent with the implemented parameterisation.
 - Check symbols, parameter domains and limiting cases against code and a reliable reference.
 - Use display mathematics for substantive formulas rather than ASCII approximations.
+- In MyST Markdown, use the `{math}` inline role or single-dollar delimiters for inline mathematics, and fenced `{math}` directives for display equations. Do not use bare LaTeX delimiters, which MyST does not parse as mathematics.
 - Treat rendered mathematics as part of correctness: a formula that is valid in source but broken in Sphinx is not complete.
 
 ## Examples
