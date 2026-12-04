@@ -1,7 +1,6 @@
 """Regression tests for Markdown mathematics validation."""
 
-import subprocess
-import sys
+import runpy
 from pathlib import Path
 
 import pytest
@@ -25,10 +24,5 @@ def test_markdown_math_delimiters(tmp_path: Path, markdown: str, valid: bool) ->
     """Accept supported inline markup and reject unsupported prose delimiters."""
     source = tmp_path / "tutorial.md"
     source.write_text(markdown, encoding="utf-8")
-    result = subprocess.run(
-        [sys.executable, str(CHECKER), str(source)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == (0 if valid else 1), result.stdout + result.stderr
+    namespace = runpy.run_path(str(CHECKER))
+    assert namespace["main"]([str(source)]) == (0 if valid else 1)
