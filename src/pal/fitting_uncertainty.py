@@ -349,7 +349,7 @@ def asymptotic_parameter_uncertainty(
     is_severity = family in (*_supported_families(), *_other_families())
 
     if is_severity:
-        x, c, w = _prepare(observations, fit.threshold, censored, weights, allow_any_real=family is d.GEV)
+        x, c, w = _prepare(observations, fit.threshold, censored, weights, allow_any_real=family in (d.GEV, d.Gumbel))
     else:
         x, w = _input(observations, weights)
         x = np.asarray(x, dtype=float)

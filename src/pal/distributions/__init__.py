@@ -45,6 +45,8 @@ from .discrete import NegBinomial as NegBinomial
 from .discrete import Poisson as Poisson
 from .extreme_value import GEV as GEV
 from .extreme_value import GPD as GPD
+from .extreme_value import Frechet as Frechet
+from .extreme_value import Gumbel as Gumbel
 from .extreme_value import InverseWeibull as InverseWeibull
 from .extreme_value import Weibull as Weibull
 from .gamma_family import Exponential as Exponential

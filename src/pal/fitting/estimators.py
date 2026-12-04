@@ -64,6 +64,8 @@ def _fit_other(
         names = ("p", "chi", "psi")
     elif family is _distributions.GEV:
         names = ("shape", "scale", "loc")
+    elif family is _distributions.Gumbel:
+        names = ("scale", "loc")
     elif family in (_distributions.Exponential, _distributions.InverseExponential):
         names = ("scale",)
     elif family in (_distributions.TransformedGamma, _distributions.InverseTransformedGamma):
@@ -95,11 +97,14 @@ def _fit_other(
         lam = max(mean**3 / max(variance, np.finfo(float).tiny), np.finfo(float).tiny)
         initial = [-0.5, np.log(lam), np.log(lam) - 2 * np.log(mean)]
         alternative = np.array([0.5, np.log(scale), -np.log(scale)])
-    elif family is _distributions.GEV:
+    elif family in (_distributions.GEV, _distributions.Gumbel):
         gumbel_scale = spread * np.sqrt(6) / np.pi
         gumbel_loc = mean - np.euler_gamma * gumbel_scale
         initial = [0.0, np.log(gumbel_scale), (gumbel_loc - median) / spread]
         alternative = np.array([0.0, np.log(spread), 0.0])
+        if family is _distributions.Gumbel:
+            initial = initial[1:]
+            alternative = alternative[1:]
     elif family in (_distributions.Exponential, _distributions.InverseExponential):
         initial = [np.log(max(mean, 1e-10))]
     elif family is _distributions.InverseTransformedGamma:
@@ -161,6 +166,8 @@ def _fit_other(
         """
         if family is _distributions.GeneralizedInverseGaussian:
             return {"p": float(raw[0]), "chi": float(np.exp(raw[1])), "psi": float(np.exp(raw[2])), "loc": 0.0}
+        if family is _distributions.Gumbel:
+            return {"scale": float(np.exp(raw[0])), "loc": float(median + spread * raw[1])}
         if family is _distributions.GEV:
             gev_scale = float(np.exp(raw[1]))
             loc = float(median + spread * raw[2])
@@ -246,6 +253,8 @@ def _fit_other(
             Optimisation vector in the selected family's parameter order, using log-positive
             coordinates, a linear GIG p coordinate, and support-safe scaled coordinates for GEV.
         """
+        if family is _distributions.Gumbel:
+            return np.array([np.log(params["scale"]), (params["loc"] - median) / spread])
         if family is _distributions.GEV:
             loc, scale = params["loc"], params["scale"]
             shape = _shape_coordinate(params["shape"], scale, loc - smallest, largest - loc)

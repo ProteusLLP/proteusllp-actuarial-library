@@ -106,7 +106,9 @@ def fit_distribution(
         raise ValueError("free_location is supported only for GPD")
     if free_location and threshold > 0:
         raise ValueError("The GPD location is not identifiable from a left-truncated sample")
-    x, c, w = _prepare(observations, threshold, censored, weights, allow_any_real=family is _distributions.GEV)
+    x, c, w = _prepare(
+        observations, threshold, censored, weights, allow_any_real=family in (_distributions.GEV, _distributions.Gumbel)
+    )
     if initial_parameters is not None and family in (_distributions.Pareto, _distributions.Exponential):
         raise ValueError(f"{family.__name__} uses an analytical fit and does not require initial_parameters")
     if family is not _distributions.Exponential and np.ptp(x) == 0:

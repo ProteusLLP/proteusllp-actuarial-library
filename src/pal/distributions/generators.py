@@ -14,7 +14,7 @@ from .base import DistributionBase
 from .bounded import MBBEFD, Beta, Uniform
 from .burr_family import Burr, GeneralizedBetaPrime, InverseBurr, InverseParalogistic, LogLogistic, Paralogistic, Pareto
 from .discrete import Bernoulli, Binomial, Geometric, HyperGeometric, NegBinomial, Poisson
-from .extreme_value import GEV, GPD, InverseWeibull, Weibull
+from .extreme_value import GEV, GPD, Frechet, Gumbel, InverseWeibull, Weibull
 from .gamma_family import (
     Exponential,
     Gamma,
@@ -47,6 +47,8 @@ AVAILABLE_CONTINUOUS_DISTRIBUTIONS: dict[str, t.Any] = {
     "gamma": Gamma,
     "transformedgamma": TransformedGamma,
     "gev": GEV,
+    "gumbel": Gumbel,
+    "frechet": Frechet,
     "gpd": GPD,
     "generalizedinversegaussian": GeneralizedInverseGaussian,
     "inversegaussian": InverseGaussian,
