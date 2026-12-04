@@ -22,7 +22,7 @@ from ..stochastic_scalar import StochasticScalar
 from ..types import DistributionParameter, RandomGenerator
 
 if t.TYPE_CHECKING:
-    from ..fitting import FitResult
+    from ..fitting import FitResult, FitResultWithUncertainty
     from ..multivariate_distributions import Dirichlet as Dirichlet
     from ..multivariate_distributions import GeneralizedDirichlet as GeneralizedDirichlet
     from ..multivariate_distributions import InverseWishart as InverseWishart
@@ -36,6 +36,7 @@ if t.TYPE_CHECKING:
     from ..multivariate_distributions import Wishart as Wishart
 from ..qmc import RandomizedQMCGenerator  # noqa: F401  (forward reference in RandomGenerator)
 from ._common import ReturnType, _special_call
+from ._fit_base import _DiscreteFit
 from .base import DiscreteDistributionBase, DistributionBase
 
 
@@ -143,7 +144,7 @@ def _geometric_ppf(u: t.Any, p: t.Any) -> t.Any:
     return xp.where(valid_p & valid_u, k, xp.nan)
 
 
-class Geometric(DiscreteDistributionBase):
+class Geometric(_DiscreteFit):
     r"""Geometric distribution counting failures before the first success.
 
     The probability mass function is
@@ -165,26 +166,6 @@ class Geometric(DiscreteDistributionBase):
             p: Probability of success on each trial, strictly positive and at most one.
         """
         super().__init__(p=p)
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[Geometric]:
-        """Estimate the success probability by maximum likelihood.
-
-        Args:
-            observations: Observed nonnegative integer counts.
-            uncertainty_method: Optional asymptotic parameter uncertainty method.
-            weights: Nonnegative observation weights; None gives equal weights.
-
-        Returns:
-            FitResult containing the fitted distribution and likelihood diagnostics.
-        """
-        return fit_remaining(cls, observations, weights=weights, uncertainty_method=uncertainty_method)
 
     @override
     def cdf(self, x: DistributionParameter) -> ReturnType:
@@ -224,7 +205,7 @@ class Geometric(DiscreteDistributionBase):
         return mean_excess_remaining(self, threshold)
 
 
-class Poisson(DiscreteDistributionBase):
+class Poisson(_DiscreteFit):
     r"""Poisson Distribution.
 
     The probability mass function (PMF) is:
@@ -241,28 +222,6 @@ class Poisson(DiscreteDistributionBase):
 
         F(k) = e^{-\lambda} \sum_{i=0}^{\lfloor k \rfloor} \frac{\lambda^i}{i!}
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[Poisson]:
-        """Estimate distribution parameters from observed values.
-
-        Args:
-            observations: Observed nonnegative integer counts; zero counts are allowed.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_remaining(cls, observations, weights=weights, uncertainty_method=uncertainty_method)
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return conditional expected numeric excess above an attachment.
@@ -325,7 +284,7 @@ class Poisson(DiscreteDistributionBase):
         return StochasticScalar(_sample_rng(rng, "poisson", n_sims, mean))
 
 
-class NegBinomial(DiscreteDistributionBase):
+class NegBinomial(_DiscreteFit):
     r"""Negative Binomial Distribution.
 
     The probability mass function (PMF) is:
@@ -339,28 +298,6 @@ class NegBinomial(DiscreteDistributionBase):
 
     Often used to model overdispersed count data.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[NegBinomial]:
-        """Estimate distribution parameters from observed values.
-
-        Args:
-            observations: Observed nonnegative integer counts; zero counts are allowed.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_remaining(cls, observations, weights=weights, uncertainty_method=uncertainty_method)
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return conditional expected numeric excess above an attachment.
@@ -443,11 +380,33 @@ class Binomial(DiscreteDistributionBase):
     """
 
     @classmethod
+    @t.overload
     def fit(
         cls,
         observations: t.Sequence[float] | np.ndarray,
         *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        uncertainty_method: t.Literal[UncertaintyMethod.ASYMPTOTIC, "asymptotic"],
+        n: int | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResultWithUncertainty[Binomial]: ...
+
+    @classmethod
+    @t.overload
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
+        n: int | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[Binomial]: ...
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
         n: int | None = None,
         weights: t.Sequence[float] | np.ndarray | None = None,
     ) -> FitResult[Binomial]:
@@ -544,11 +503,35 @@ class HyperGeometric(DiscreteDistributionBase):
     """
 
     @classmethod
+    @t.overload
     def fit(
         cls,
         observations: t.Sequence[float] | np.ndarray,
         *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        uncertainty_method: t.Literal[UncertaintyMethod.ASYMPTOTIC, "asymptotic"],
+        population_size: int | None = None,
+        n_draws: int | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResultWithUncertainty[HyperGeometric]: ...
+
+    @classmethod
+    @t.overload
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
+        population_size: int | None = None,
+        n_draws: int | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[HyperGeometric]: ...
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
         population_size: int | None = None,
         n_draws: int | None = None,
         weights: t.Sequence[float] | np.ndarray | None = None,
@@ -688,11 +671,37 @@ class Bernoulli(Binomial):
     """
 
     @classmethod
+    @t.overload
     def fit(
         cls,
         observations: t.Sequence[float] | np.ndarray,
         *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        uncertainty_method: t.Literal[UncertaintyMethod.ASYMPTOTIC, "asymptotic"],
+        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+        optimizer_options: t.Mapping[str, t.Any] | None = None,
+        n: int | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResultWithUncertainty[Bernoulli]: ...
+
+    @classmethod
+    @t.overload
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
+        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+        optimizer_options: t.Mapping[str, t.Any] | None = None,
+        n: int | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[Bernoulli]: ...
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
         optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
         optimizer_options: t.Mapping[str, t.Any] | None = None,
         n: int | None = None,
@@ -748,11 +757,33 @@ class Categorical(DistributionBase):
     """
 
     @classmethod
+    @t.overload
     def fit(
         cls,
         observations: t.Sequence[t.Any] | np.ndarray,
         *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        uncertainty_method: t.Literal[UncertaintyMethod.ASYMPTOTIC, "asymptotic"],
+        values: t.Sequence[t.Any] | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResultWithUncertainty[Categorical]: ...
+
+    @classmethod
+    @t.overload
+    def fit(
+        cls,
+        observations: t.Sequence[t.Any] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
+        values: t.Sequence[t.Any] | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+    ) -> FitResult[Categorical]: ...
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[t.Any] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
         values: t.Sequence[t.Any] | None = None,
         weights: t.Sequence[float] | np.ndarray | None = None,
     ) -> FitResult[Categorical]:

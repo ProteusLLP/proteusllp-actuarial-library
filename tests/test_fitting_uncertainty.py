@@ -10,7 +10,7 @@ from scipy import stats
 
 from pal.config import set_random_seed, set_sampling_method
 from pal.distributions import GPD, Gamma, LogNormal, Pareto
-from pal.fitting import UncertaintyMethod
+from pal.fitting import FitResultWithUncertainty, UncertaintyMethod
 from pal.maths import asnumpy
 from pal.stochastic_scalar import StochasticScalar
 from pal.types import SamplingMethod
@@ -149,11 +149,17 @@ def test_fit_populates_uncertainty_when_requested() -> None:
     standard = Gamma.fit(observations)
     assert standard.uncertainty is None
     fitted = Gamma.fit(observations, uncertainty_method=UncertaintyMethod.ASYMPTOTIC)
-    assert fitted.uncertainty is not None
+    assert isinstance(fitted, FitResultWithUncertainty)
     assert fitted.parameters == standard.parameters
     assert fitted.log_likelihood == standard.log_likelihood
     assert fitted.uncertainty.standard_errors["alpha"] > 0
     assert fitted.uncertainty.standard_errors["theta"] > 0
+    with_string = Gamma.fit(observations, uncertainty_method="asymptotic")
+    assert isinstance(with_string, FitResultWithUncertainty)
+    assert with_string.parameters == fitted.parameters
+    assert np.allclose(with_string.uncertainty.covariance, fitted.uncertainty.covariance)
+    with pytest.raises(ValueError, match="Too few observations"):
+        Gamma.fit([1.0, 2.0, 3.0], uncertainty_method="asymptotic")
     random_severity = fitted.uncertainty.sample_distribution(256, rng=np.random.default_rng(51))
     assert random_severity.generate(256).n_sims == 256
 

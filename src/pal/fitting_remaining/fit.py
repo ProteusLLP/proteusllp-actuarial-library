@@ -11,10 +11,34 @@ from ..fitting import UncertaintyMethod
 from ..fitting.optimization import _with_uncertainty
 
 if t.TYPE_CHECKING:
-    from ..fitting import FitResult
+    from ..fitting import FitResult, FitResultWithUncertainty
 from ._common import _T, _continuous_families, _discrete_families
 from .estimators import _fit_categorical, _fit_continuous, _fit_discrete, _fit_mbbefd, _fit_uniform
 
+
+@t.overload
+def fit_remaining(
+    distribution: type[_T],
+    observations: t.Sequence[t.Any] | np.ndarray,
+    *,
+    weights: t.Sequence[float] | np.ndarray | None = None,
+    censored: t.Sequence[bool] | np.ndarray | None = None,
+    threshold: float | None = None,
+    uncertainty_method: t.Literal[UncertaintyMethod.ASYMPTOTIC, "asymptotic"],
+    **options: t.Any,
+) -> FitResultWithUncertainty[_T]: ...
+
+@t.overload
+def fit_remaining(
+    distribution: type[_T],
+    observations: t.Sequence[t.Any] | np.ndarray,
+    *,
+    weights: t.Sequence[float] | np.ndarray | None = None,
+    censored: t.Sequence[bool] | np.ndarray | None = None,
+    threshold: float | None = None,
+    uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
+    **options: t.Any,
+) -> FitResult[_T]: ...
 
 def fit_remaining(
     distribution: type[_T],
@@ -23,7 +47,7 @@ def fit_remaining(
     weights: t.Sequence[float] | np.ndarray | None = None,
     censored: t.Sequence[bool] | np.ndarray | None = None,
     threshold: float | None = None,
-    uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+    uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
     **options: t.Any,
 ) -> FitResult[_T]:
     """Fit a PAL distribution not represented by the severity fitting engine.

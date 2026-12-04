@@ -19,8 +19,38 @@ from .families import _other_families, _supported_families
 from .gb2 import _fit_gb2
 from .likelihood import _log_likelihood, _prepare
 from .optimization import _boundary_warnings, _minimize, _with_uncertainty
-from .results import _T, FitResult, OptimizerMethod, UncertaintyMethod, _FitMethod
+from .results import _T, FitResult, FitResultWithUncertainty, OptimizerMethod, UncertaintyMethod, _FitMethod
 
+
+@t.overload
+def fit_distribution(
+    distribution: type[_T],
+    observations: t.Sequence[float] | np.ndarray,
+    *,
+    threshold: float = 0.0,
+    censored: t.Sequence[bool] | np.ndarray | None = None,
+    weights: t.Sequence[float] | np.ndarray | None = None,
+    free_location: bool = False,
+    optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+    optimizer_options: t.Mapping[str, t.Any] | None = None,
+    initial_parameters: t.Mapping[str, float] | None = None,
+    uncertainty_method: t.Literal[UncertaintyMethod.ASYMPTOTIC, "asymptotic"],
+) -> FitResultWithUncertainty[_T]: ...
+
+@t.overload
+def fit_distribution(
+    distribution: type[_T],
+    observations: t.Sequence[float] | np.ndarray,
+    *,
+    threshold: float = 0.0,
+    censored: t.Sequence[bool] | np.ndarray | None = None,
+    weights: t.Sequence[float] | np.ndarray | None = None,
+    free_location: bool = False,
+    optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+    optimizer_options: t.Mapping[str, t.Any] | None = None,
+    initial_parameters: t.Mapping[str, float] | None = None,
+    uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
+) -> FitResult[_T]: ...
 
 def fit_distribution(
     distribution: type[_T],
@@ -33,7 +63,7 @@ def fit_distribution(
     optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
     optimizer_options: t.Mapping[str, t.Any] | None = None,
     initial_parameters: t.Mapping[str, float] | None = None,
-    uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+    uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
 ) -> FitResult[_T]:
     """Fit a supported PAL distribution by maximum likelihood.
 
