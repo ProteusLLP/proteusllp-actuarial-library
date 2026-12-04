@@ -193,4 +193,21 @@ def _with_uncertainty(
         weights=weights,
         threshold_specified=threshold_specified,
     )
-    return FitResultWithUncertainty(**(vars(fitted) | {"uncertainty": result}))
+    return FitResultWithUncertainty(
+        distribution=fitted.distribution,
+        parameters=fitted.parameters,
+        log_likelihood=fitted.log_likelihood,
+        aic=fitted.aic,
+        aicc=fitted.aicc,
+        converged=fitted.converged,
+        n_observations=fitted.n_observations,
+        n_censored=fitted.n_censored,
+        threshold=fitted.threshold,
+        method=fitted.method,
+        uncertainty=result,
+        n_parameters=fitted.n_parameters,
+        warnings=fitted.warnings,
+        optimizer=fitted.optimizer,
+        optimizer_fallback=fitted.optimizer_fallback,
+        threshold_specified=fitted.threshold_specified,
+    )

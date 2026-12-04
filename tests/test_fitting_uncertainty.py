@@ -2,7 +2,7 @@
 
 import inspect
 import warnings
-from dataclasses import replace
+from dataclasses import fields, replace
 
 import numpy as np
 import pytest
@@ -134,7 +134,7 @@ def test_uncertainty_method_is_an_option_in_every_distribution_fit() -> None:
         if inspect.isclass(cls)
         and issubclass(cls, d.DistributionBase)
         and cls.__module__.startswith(d.__name__)
-        and "fit" in cls.__dict__
+        and callable(getattr(cls, "fit", None))
     ]
     assert len(families) >= 30
     for family in families:
@@ -150,8 +150,10 @@ def test_fit_populates_uncertainty_when_requested() -> None:
     assert standard.uncertainty is None
     fitted = Gamma.fit(observations, uncertainty_method=UncertaintyMethod.ASYMPTOTIC)
     assert isinstance(fitted, FitResultWithUncertainty)
-    assert fitted.parameters == standard.parameters
-    assert fitted.log_likelihood == standard.log_likelihood
+    for field in fields(standard):
+        if field.name not in {"distribution", "uncertainty"}:
+            assert getattr(fitted, field.name) == getattr(standard, field.name)
+    assert type(fitted.distribution) is type(standard.distribution)
     assert fitted.uncertainty.standard_errors["alpha"] > 0
     assert fitted.uncertainty.standard_errors["theta"] > 0
     with_string = Gamma.fit(observations, uncertainty_method="asymptotic")
@@ -200,7 +202,7 @@ def test_regular_families_support_uncertainty(family_name: str, kind: str) -> No
     }[kind]()
     options = {"n": 12} if kind == "binomial" else {}
     fit = getattr(d, family_name).fit(sample, uncertainty_method=UncertaintyMethod.ASYMPTOTIC, **options)
-    assert fit.uncertainty is not None
+    assert isinstance(fit, FitResultWithUncertainty)
     assert np.linalg.eigvalsh(fit.uncertainty.covariance).min() > 0
     sampled = fit.uncertainty.parameter_samples(128, rng=np.random.default_rng(47))
     for name in fit.uncertainty.parameter_names:
