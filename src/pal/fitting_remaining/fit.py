@@ -28,6 +28,7 @@ def fit_remaining(
     **options: t.Any,
 ) -> FitResultWithUncertainty[_T]: ...
 
+
 @t.overload
 def fit_remaining(
     distribution: type[_T],
@@ -39,6 +40,7 @@ def fit_remaining(
     uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
     **options: t.Any,
 ) -> FitResult[_T]: ...
+
 
 def fit_remaining(
     distribution: type[_T],

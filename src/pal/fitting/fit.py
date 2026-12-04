@@ -37,6 +37,7 @@ def fit_distribution(
     uncertainty_method: t.Literal[UncertaintyMethod.ASYMPTOTIC, "asymptotic"],
 ) -> FitResultWithUncertainty[_T]: ...
 
+
 @t.overload
 def fit_distribution(
     distribution: type[_T],
@@ -51,6 +52,7 @@ def fit_distribution(
     initial_parameters: t.Mapping[str, float] | None = None,
     uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
 ) -> FitResult[_T]: ...
+
 
 def fit_distribution(
     distribution: type[_T],

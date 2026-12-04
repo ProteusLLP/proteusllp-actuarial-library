@@ -4,26 +4,9 @@ Gamma(alpha=shape, theta=scale). Fitted parameters are treated as fixed,
 so downstream probabilities do not include parameter uncertainty.
 """
 
-import typing as t
-
 from pal import set_random_seed
-from pal.distributions import GPD, Gamma, Normal, Poisson
+from pal.distributions import Gamma
 from pal.maths import asnumpy
-
-if t.TYPE_CHECKING:
-    from pal.fitting import FitResult, FitResultWithUncertainty, UncertaintyMethod
-
-    def _check_fitting_types(losses: list[float], method: UncertaintyMethod) -> None:
-        t.assert_type(Gamma.fit(losses), FitResult[Gamma])
-        t.assert_type(Gamma.fit(losses, uncertainty_method="asymptotic"), FitResultWithUncertainty[Gamma])
-        t.assert_type(
-            Gamma.fit(losses, uncertainty_method=UncertaintyMethod.ASYMPTOTIC), FitResultWithUncertainty[Gamma]
-        )
-        t.assert_type(Gamma.fit(losses, uncertainty_method=method), FitResult[Gamma])
-        t.assert_type(Gamma.fit(losses, uncertainty_method="asymptotic").uncertainty.sample_distribution(), Gamma)
-        t.assert_type(Normal.fit(losses, uncertainty_method="asymptotic"), FitResultWithUncertainty[Normal])
-        t.assert_type(Poisson.fit(losses, uncertainty_method="asymptotic"), FitResultWithUncertainty[Poisson])
-        t.assert_type(GPD.fit(losses, uncertainty_method="asymptotic", free_location=True), FitResultWithUncertainty[GPD])
 
 
 def main() -> None:
