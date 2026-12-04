@@ -38,7 +38,7 @@ data, pass a list of observed claim sizes directly to `Gamma.fit()`.
 
 The fitted distribution is available as `gamma_fit.distribution`. Its
 parameters are the maximum-likelihood estimates of the Gamma shape
-(\(\alpha\)) and scale (\(\theta\)). The fitting result also contains the
+({math}`\alpha`) and scale ({math}`\theta`). The fitting result also contains the
 log-likelihood, AIC, AICc, number of observations and convergence status.
 
 ### Optional starting values
@@ -217,8 +217,8 @@ is reliable.
 
 ## 3. Examine the tail with a mean-excess plot
 
-For a pre-limit claim severity \(X\), the theoretical mean excess above
-attachment \(d\) is
+For a pre-limit claim severity {math}`X`, the theoretical mean excess above
+attachment {math}`d` is
 
 ```{math}
 e(d) = \mathbb{E}[X-d \mid X>d].
@@ -287,7 +287,7 @@ properly account for censoring. Above the policy limit the fitted mean
 excess is model extrapolation, so its sensitivity to the assumed family
 and sample size is important.
 
-For a pre-limit loss \(X\), attachment \(d\), and fitted survival probability,
+For a pre-limit loss {math}`X`, attachment {math}`d`, and fitted survival probability,
 the expected unlimited excess loss **per claim** is
 
 ```{math}
@@ -441,11 +441,16 @@ are estimated from a finite sample, and the *family* itself may be uncertain.
 PAL represents the second uncertainty as a weighted mixture of candidate
 distributions:
 
-\[
-F(x) = \sum_{j=1}^m w_j F_j(x), \qquad
-w_j = \frac{\exp[-(\mathrm{AICc}_j-\min_k\mathrm{AICc}_k)/2]}
-           {\sum_\ell \exp[-(\mathrm{AICc}_\ell-\min_k\mathrm{AICc}_k)/2]}.
-\]
+```{math}
+F(x) = \sum_{j=1}^m w_j F_j(x).
+```
+
+The AICc weights are
+
+```{math}
+w_j = \frac{\exp(-\Delta_j/2)}{\sum_{\ell=1}^m \exp(-\Delta_\ell/2)},
+\qquad \Delta_j = \mathrm{AICc}_j-\min_k\mathrm{AICc}_k.
+```
 
 PAL can estimate both parameter and model uncertainty in a single fit.
 The following example fits Gamma and LogNormal distributions to the same
