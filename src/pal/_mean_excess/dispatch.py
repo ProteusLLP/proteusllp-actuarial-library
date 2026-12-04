@@ -104,6 +104,9 @@ def severity_mean_excess(distribution: DistributionBase, threshold: float | np.n
         if isinstance(value, StochasticScalar):
             raise ValueError("mean excess requires scalar distribution parameters")
         pars[key] = float(value)
+    if family is dist.Gumbel:
+        family = dist.GEV
+        pars["shape"] = 0.0
     frozen = None if family in (dist.LogGamma, dist.GeneralizedBetaPrime) else _frozen_distribution(family, pars)
     inputs = np.asarray(threshold, dtype=float)
     result = np.full(inputs.shape, np.nan, dtype=float)
