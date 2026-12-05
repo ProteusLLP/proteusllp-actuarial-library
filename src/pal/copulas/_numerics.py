@@ -10,6 +10,7 @@ import numpy
 import numpy.typing as npt
 from numpy import errstate
 
+from .._beta import betainc
 from .._maths import special
 from .._maths import xp as np
 
@@ -49,7 +50,7 @@ def _student_t_tail_from_beta(values: t.Any, dof: float) -> t.Any:
     # least 0.15, so the subtraction is harmless.
     squared = values * values
     central = squared < 1
-    beta = special.betainc(
+    beta = betainc(
         np.where(central, 0.5, dof / 2),
         np.where(central, dof / 2, 0.5),
         np.where(central, squared, dof) / (dof + squared),
