@@ -71,11 +71,9 @@ the joint asymptotic distribution of its parameters.
 ```python
 fit_with_uncertainty = Gamma.fit(losses, uncertainty_method="asymptotic")
 
-uncertainty = fit_with_uncertainty.uncertainty
-if uncertainty is not None:
-    uncertain_gamma = uncertainty.sample_distribution()
-    simulated_losses = uncertain_gamma.generate()
-    print("Predictive 99th percentile:", simulated_losses.percentile(99))
+uncertain_gamma = fit_with_uncertainty.uncertainty.sample_distribution()
+simulated_losses = uncertain_gamma.generate()
+print("Predictive 99th percentile:", simulated_losses.percentile(99))
 ```
 
 `uncertain_gamma` is a Gamma distribution whose shape and scale parameters

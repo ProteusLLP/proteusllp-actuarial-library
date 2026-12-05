@@ -9,7 +9,7 @@ import numpy as np
 from .._compat import override
 from .._maths import scalar_or_array, special, xp
 from .._severity_probability import _burr_terms
-from ..fitting import OptimizerMethod, UncertaintyMethod, fit_distribution, mean_excess
+from ..fitting import mean_excess
 from ..qmc import (
     _sample_generalized_beta_prime,
 )
@@ -17,7 +17,6 @@ from ..stochastic_scalar import StochasticScalar
 from ..types import DistributionParameter, RandomGenerator
 
 if t.TYPE_CHECKING:
-    from ..fitting import FitResult
     from ..multivariate_distributions import Dirichlet as Dirichlet
     from ..multivariate_distributions import GeneralizedDirichlet as GeneralizedDirichlet
     from ..multivariate_distributions import InverseWishart as InverseWishart
@@ -31,10 +30,10 @@ if t.TYPE_CHECKING:
     from ..multivariate_distributions import Wishart as Wishart
 from ..qmc import RandomizedQMCGenerator  # noqa: F401  (forward reference in RandomGenerator)
 from ._common import ReturnType, _special_call
-from .base import DistributionBase
+from ._fit_base import _AnalyticalSeverityFit, _SeverityFit
 
 
-class Burr(DistributionBase):
+class Burr(_SeverityFit):
     r"""Burr Distribution.
 
     The cumulative distribution function (CDF) is:
@@ -46,52 +45,6 @@ class Burr(DistributionBase):
     where :math:`c` is the power parameter, :math:`k` is the shape parameter,
     :math:`\sigma` is the scale parameter, and :math:`\mu` is the location parameter.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[Burr]:
-        """Estimate distribution parameters by maximum likelihood.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return the theoretical mean loss in excess of the attachment.
@@ -244,7 +197,7 @@ class Burr(DistributionBase):
         return _special_call(evaluate, u, *self._params.values())
 
 
-class GeneralizedBetaPrime(DistributionBase):
+class GeneralizedBetaPrime(_SeverityFit):
     r"""Generalized beta prime distribution (GB2).
 
     This is a flexible positive severity distribution with separate control over
@@ -271,52 +224,6 @@ class GeneralizedBetaPrime(DistributionBase):
     Burr XII is the special case p=1, and the log-logistic distribution
     has p=q=1. The upper-tail power exponent is aq.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[GeneralizedBetaPrime]:
-        """Fit positive severity observations by maximum likelihood.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Calculate the theoretical expected severity above the attachment.
@@ -411,7 +318,7 @@ class GeneralizedBetaPrime(DistributionBase):
         return StochasticScalar(_sample_generalized_beta_prime(rng, n_sims, a, b, p, q))
 
 
-class LogLogistic(DistributionBase):
+class LogLogistic(_SeverityFit):
     r"""Log-Logistic Distribution.
 
     The cumulative distribution function (CDF) is:
@@ -423,52 +330,6 @@ class LogLogistic(DistributionBase):
     where :math:`\alpha` is the shape parameter, :math:`\sigma` is the scale parameter,
     and :math:`\mu` is the location parameter.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[LogLogistic]:
-        """Estimate distribution parameters by maximum likelihood.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return the theoretical mean loss in excess of the attachment.
@@ -597,7 +458,7 @@ class LogLogistic(DistributionBase):
         return result
 
 
-class Pareto(DistributionBase):
+class Pareto(_AnalyticalSeverityFit):
     r"""Pareto Distribution.
 
     The cumulative distribution function (CDF) is:
@@ -612,48 +473,6 @@ class Pareto(DistributionBase):
     The Pareto distribution is a power-law probability distribution often used
     to model heavy-tailed phenomena in actuarial science and economics.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[Pareto]:
-        """Fit this distribution by maximum likelihood, with truncation and censoring.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Accepted for API compatibility; ignored by the analytical estimator.
-            optimizer_options: Accepted for API compatibility; ignored by the analytical estimator.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return the theoretical mean loss in excess of the attachment.
@@ -702,7 +521,7 @@ class Pareto(DistributionBase):
         return (1 - u) ** (-1 / shape) * scale
 
 
-class Paralogistic(DistributionBase):
+class Paralogistic(_SeverityFit):
     r"""ParaLogistic Distribution.
 
     The cumulative distribution function (CDF) is:
@@ -715,52 +534,6 @@ class Paralogistic(DistributionBase):
     where :math:`\alpha > 0` is the shape parameter, :math:`\sigma > 0` is the
     scale parameter, and :math:`\mu` is the location parameter.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[Paralogistic]:
-        """Estimate distribution parameters by maximum likelihood.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return the theoretical mean loss in excess of the attachment.
@@ -888,7 +661,7 @@ class Paralogistic(DistributionBase):
         return loc + scale * (((1 - u) ** (-1 / shape)) - 1) ** (1 / shape)
 
 
-class InverseBurr(DistributionBase):
+class InverseBurr(_SeverityFit):
     r"""Inverse Burr Distribution.
 
     The cumulative distribution function (CDF) is:
@@ -902,52 +675,6 @@ class InverseBurr(DistributionBase):
     parameter, :math:`\sigma > 0` is the scale parameter, and :math:`\mu` is the
     location parameter.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[InverseBurr]:
-        """Estimate distribution parameters by maximum likelihood.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return the theoretical mean loss in excess of the attachment.
@@ -1091,7 +818,7 @@ class InverseBurr(DistributionBase):
         return self._scale * power_transformed + self._loc  # type: ignore[no-any-return]
 
 
-class InverseParalogistic(DistributionBase):
+class InverseParalogistic(_SeverityFit):
     r"""Inverse ParaLogistic Distribution.
 
     The cumulative distribution function (CDF) is:
@@ -1105,52 +832,6 @@ class InverseParalogistic(DistributionBase):
     where :math:`\alpha > 0` is the shape parameter, :math:`\sigma > 0` is the
     scale parameter, and :math:`\mu` is the location parameter.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[InverseParalogistic]:
-        """Fit the distribution using right-censored, left-truncated observations.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Compute the mean residual loss above the attachment.
