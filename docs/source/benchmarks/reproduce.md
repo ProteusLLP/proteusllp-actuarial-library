@@ -11,6 +11,7 @@ root. The commands below are for a POSIX shell.
 ```bash
 pip install -e .
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export GITHUB_SHA=$(git rev-parse HEAD)
 mkdir -p results
 python -m benchmarks.benchmark_numerical --output results/numerical.json \
     --summary results/numerical.md --plots results/convergence.html
@@ -44,7 +45,8 @@ python -m benchmarks.archive_numerical results --id pal-nb-1-example-cpu \
     --notes "Review notes, workload limitations and hardware details."
 ```
 
-The archive command accepts only a full publication-profile result with
+Run from a clean checkout; the recorded commit must identify the code that
+actually produced the results. The archive command accepts only a full publication-profile result with
 a known source commit, version, backend and complete replicate data.
 It writes a documentation page and copies the source artifacts into a
 versioned static directory. The generated manifest records SHA-256
