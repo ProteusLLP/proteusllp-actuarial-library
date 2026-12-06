@@ -1,0 +1,76 @@
+name: Numerical benchmark
+
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/benchmark_numerical.py'
+      - '.github/workflows/numerical-benchmark.yml'
+  workflow_dispatch:
+    inputs:
+      run_gpu:
+        description: Also run the publication profile on the dedicated GPU runner
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e .
+      - name: Run numerical benchmark
+        env:
+          PROFILE: ${{ github.event_name == 'pull_request' && '--smoke' || '' }}
+        run: |
+          python -m benchmarks.benchmark_numerical $PROFILE --output results/numerical.json --summary results/numerical.md
+          pip freeze > results/dependencies.txt
+      - name: Display summary
+        if: always()
+        run: |
+          if [ -f results/numerical.md ]; then cat results/numerical.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pal-numerical-cpu
+          path: results/
+          retention-days: 90
+
+  gpu:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_gpu && github.ref == 'refs/heads/main'
+    runs-on: proteus-gpu
+    timeout-minutes: 45
+    env:
+      PAL_USE_GPU: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[gpu]" "cupy-cuda12x[ctk]"
+      - name: Run numerical benchmark
+        run: |
+          nvidia-smi
+          python -m benchmarks.benchmark_numerical --output results/numerical.json --summary results/numerical.md
+          pip freeze > results/dependencies.txt
+      - name: Display summary
+        if: always()
+        run: |
+          if [ -f results/numerical.md ]; then cat results/numerical.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pal-numerical-gpu
+          path: results/
+          retention-days: 90
