@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'benchmarks/benchmark_numerical.py'
+      - 'benchmarks/numerical_extensions.py'
+      - 'benchmarks/profile_portfolio.py'
       - '.github/workflows/numerical-benchmark.yml'
   workflow_dispatch:
     inputs:
@@ -11,6 +13,14 @@ on:
         description: Also run the publication profile on the dedicated GPU runner
         type: boolean
         default: false
+      portfolio:
+        description: Include the expensive 100-line, 500-layer portfolio profile
+        type: boolean
+        default: false
+      portfolio_sizes:
+        description: Portfolio simulation counts (comma-separated; 1000000 requires substantial memory)
+        type: string
+        default: '10000,100000'
 
 permissions:
   contents: read
@@ -36,10 +46,18 @@ jobs:
         run: |
           python -m benchmarks.benchmark_numerical $PROFILE --output results/numerical.json --summary results/numerical.md
           pip freeze > results/dependencies.txt
+      - name: Portfolio scaling and peak memory
+        if: github.event_name == 'workflow_dispatch' && inputs.portfolio
+        env:
+          PORTFOLIO_SIZES: ${{ inputs.portfolio_sizes }}
+        run: |
+          python -m benchmarks.profile_memory --cases portfolio --sizes "$PORTFOLIO_SIZES" --portfolio-lobs 100 --portfolio-layers 500 --output results/portfolio.json --summary results/portfolio.md
       - name: Display summary
         if: always()
         run: |
-          if [ -f results/numerical.md ]; then cat results/numerical.md >> "$GITHUB_STEP_SUMMARY"; fi
+          for report in results/numerical.md results/portfolio.md; do
+            if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -64,10 +82,18 @@ jobs:
           nvidia-smi
           python -m benchmarks.benchmark_numerical --output results/numerical.json --summary results/numerical.md
           pip freeze > results/dependencies.txt
+      - name: Portfolio scaling and peak memory
+        if: github.event_name == 'workflow_dispatch' && inputs.portfolio
+        env:
+          PORTFOLIO_SIZES: ${{ inputs.portfolio_sizes }}
+        run: |
+          python -m benchmarks.profile_memory --cases portfolio --sizes "$PORTFOLIO_SIZES" --portfolio-lobs 100 --portfolio-layers 500 --output results/portfolio.json --summary results/portfolio.md
       - name: Display summary
         if: always()
         run: |
-          if [ -f results/numerical.md ]; then cat results/numerical.md >> "$GITHUB_STEP_SUMMARY"; fi
+          for report in results/numerical.md results/portfolio.md; do
+            if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
