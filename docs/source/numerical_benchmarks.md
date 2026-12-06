@@ -135,7 +135,7 @@ the result.
 ```bash
 pip install -e .
 python -m benchmarks.benchmark_numerical --smoke
-python -m benchmarks.benchmark_numerical
+python -m benchmarks.benchmark_numerical --plots convergence.html
 ```
 
 For GPU measurements, install the GPU extra and set PAL_USE_GPU=1 before
@@ -144,7 +144,7 @@ same machine for complementary throughput and memory results.
 
 The numerical runner generates a JSON file containing every reference,
 deterministic check, seed, replicate estimate, runtime and summary, plus
-a Markdown report. Deterministic checks record their declared error scale and tolerance;
+a Markdown report and optional standalone HTML convergence charts. Deterministic checks record their declared error scale and tolerance;
 the original Gamma LEV and mean-excess checks use relative tolerance 1e-8.
 Simulation error and timing are descriptive, not CI pass/fail thresholds.
 A smoke run is not evidence of statistical performance.
@@ -167,6 +167,12 @@ methods and simulation methods should be compared at matched accuracy,
 not just at matched numbers of grid points and paths.
 
 ## Computational scaling
+
+A manual publication run also archives the existing core CPU/GPU throughput
+suite and the supplemental CPU high-precision mean-excess sweep, fitting
+optimizer comparisons, LEV and mean-excess timings. These use their own
+recorded hardware and dependency metadata; timings on different runners
+are not directly comparable.
 
 The existing portfolio workload is a complementary stress test:
 100 independent frequency–severity lines and an adjacent 500-layer tower.
