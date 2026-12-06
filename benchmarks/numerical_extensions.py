@@ -100,7 +100,7 @@ def check(rows: list[dict], name: str, actual: float, expected: float, tolerance
     rows.append({
         "case": name, "estimate": float(actual), "reference": float(expected),
         "relative_error": float(error), "error_scale": float(denominator),
-        "tolerance": tolerance, "pass": math.isfinite(error) and error <= tolerance, **context,
+        "tolerance": tolerance, "pass": bool(math.isfinite(error) and error <= tolerance), **context,
     })
 
 
