@@ -251,12 +251,52 @@ def report(data: dict) -> str:
     return "\n".join(lines)
 
 
+def write_plots(data: dict, path: Path) -> None:
+    """Create a self-contained interactive convergence and efficiency report."""
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    metrics = sorted({row["metric"] for row in data["summary"]})
+    fig = make_subplots(rows=1, cols=2, subplot_titles=("Convergence", "Computational cost"))
+    buttons = []
+    for i, metric in enumerate(metrics):
+        for method, color in (("MC", "#64748b"), ("RQMC", "#167c80")):
+            rows = sorted(
+                (row for row in data["summary"] if row["metric"] == metric and row["method"] == method),
+                key=lambda row: row["n"],
+            )
+            for col, field in ((1, "n"), (2, "median_seconds")):
+                fig.add_trace(
+                    go.Scatter(
+                        x=[row[field] for row in rows],
+                        y=[row["relative_rmse"] if row["relative_rmse"] > 0 else None for row in rows],
+                        mode="lines+markers", name=method, legendgroup=method,
+                        showlegend=col == 1, visible=i == 0, line={"color": color},
+                    ),
+                    row=1, col=col,
+                )
+        visible = [4 * i <= j < 4 * (i + 1) for j in range(4 * len(metrics))]
+        buttons.append({"label": metric, "method": "update",
+                        "args": [{"visible": visible}, {"title": metric}]})
+    fig.update_xaxes(type="log", title_text="Simulation paths", row=1, col=1)
+    fig.update_xaxes(type="log", title_text="Median runtime (seconds)", row=1, col=2)
+    fig.update_yaxes(type="log", title_text="Relative RMSE", tickformat=".1%", row=1, col=1)
+    fig.update_yaxes(type="log", title_text="Relative RMSE", tickformat=".1%", row=1, col=2)
+    fig.update_layout(
+        title=metrics[0], template="plotly_white",
+        updatemenus=[{"buttons": buttons, "x": 0, "y": 1.2, "xanchor": "left"}],
+        margin={"t": 125}, height=520,
+    )
+    fig.write_html(path, include_plotlyjs=True)
+
+
 def main() -> int:
     """Run the fixed benchmark protocol or its reduced smoke profile."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--output", type=Path, default=Path("pal-numerical-benchmark.json"))
     parser.add_argument("--summary", type=Path, default=Path("pal-numerical-benchmark.md"))
+    parser.add_argument("--plots", type=Path, help="Optional standalone HTML convergence plots")
     args = parser.parse_args()
     sizes = [1024] if args.smoke else [4096, 16384, 65536, 262144]
     replicates = 2 if args.smoke else 32
@@ -278,6 +318,9 @@ def main() -> int:
         path.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     args.summary.write_text(report(data), encoding="utf-8")
+    if args.plots is not None:
+        args.plots.parent.mkdir(parents=True, exist_ok=True)
+        write_plots(data, args.plots)
     print(report(data))
     return int(not all(row["pass"] for row in deterministic))
 
