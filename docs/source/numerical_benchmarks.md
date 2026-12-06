@@ -5,7 +5,7 @@ computational performance of stochastic actuarial models. The benchmark
 specifications, independent reference calculations and experimental code
 are public, so results can be independently reproduced.
 
-:::{grid} 1 1 2 2
+::::{grid} 1 1 2 2
 :gutter: 3
 
 :::{grid-item-card} Numerical accuracy
@@ -37,7 +37,7 @@ Measure CPU and GPU throughput, memory and end-to-end portfolio scaling.
 
 Browse versioned reports, convergence charts and downloadable raw results.
 :::
-:::
+::::
 
 ## Reference calculations
 
