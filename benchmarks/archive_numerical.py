@@ -120,9 +120,10 @@ def archive(source: Path, slug: str, notes: str, root: Path = ROOT) -> Path:
     ])
     for filename in [*(p.name for p in files), "manifest.json"]:
         lines.append(f"- {{download}}`{filename} <../../../_static/benchmarks/{slug}/{filename}>`")
-    lines.extend(["", "## Numerical report", "",
-                  f"```{{include}} ../../../_static/benchmarks/{slug}/numerical.md",
-                  ":start-line: 2", ":heading-offset: 1", "```", ""])
+    report = (source / "numerical.md").read_text(encoding="utf-8").splitlines()[2:]
+    lines.extend(["", "## Numerical report", ""])
+    lines.extend(re.sub(r"^(#{2,5}) ", r"\1# ", line) for line in report)
+    lines.append("")
     assets.mkdir(parents=True)
     page.parent.mkdir(parents=True, exist_ok=True)
     manifest = {"protocol": data["protocol"], "pal_version": data["pal_version"],
