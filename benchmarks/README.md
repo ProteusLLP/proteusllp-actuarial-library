@@ -141,6 +141,8 @@ finite-mean identity relating LEV to mean excess. Timings are descriptive.
 
 Run `python -m benchmarks.benchmark_numerical --smoke` for a functional check,
 or omit `--smoke` for the fixed publication profile. See the
-[protocol](../docs/source/numerical_benchmarks.md) for model definitions,
+[protocol](../docs/source/benchmarks/methodology.md) for model definitions,
 independent references, MC/RQMC accuracy and timing methodology.
 The numerical benchmark workflow provides downloadable raw replicate results.
+See the [publication and archive instructions](../docs/source/benchmarks/reproduce.md)
+for preparing permanent, reviewed documentation entries.
