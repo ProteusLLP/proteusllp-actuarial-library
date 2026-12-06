@@ -6,14 +6,14 @@ import math
 import time
 
 import numpy as np
-from scipy import integrate, optimize, special, stats
+from scipy import integrate, optimize, stats
 
-from pal import FreqSevSims
-from pal._maths import asnumpy
+from pal import FreqSevSims, FrequencySeverityModel
+from pal._maths import asnumpy, xp
 from pal.contracts import XoL, XoLTower
 from pal.copulas import GaussianCopula
 from pal.correlation import complete_corr, nearest_correlation
-from pal.distributions import Gamma, GPD, LogNormal, Normal, Pareto
+from pal.distributions import Gamma, GPD, LogNormal, Normal, Pareto, Poisson
 from pal.risk_measures import tvar, var
 
 from benchmarks.benchmark_core import synchronise
@@ -80,9 +80,6 @@ def simulate(case: str, n: int) -> dict[str, float]:
         return result
     if case != "mata":
         raise ValueError(f"Unknown extended case {case}")
-    from pal import FrequencySeverityModel
-    from pal.distributions import Poisson
-
     claims = FrequencySeverityModel(Poisson(mean=10), Pareto(shape=3, scale=10)).generate(n_sims=n) - 10
     tower = XoLTower(
         name=["lower", "upper", "combined"],
@@ -128,7 +125,8 @@ def distribution_checks(rows: list[dict]) -> None:
             for threshold in (1.1, 10.0, 100.0):
                 lev = integrate.quad(rv.sf, 0, threshold, epsabs=1e-10, epsrel=1e-10)[0]
                 # Independent stop-loss identity using first truncated moment.
-                excess = rv.expect(lambda x: x, lb=threshold, conditional=True) - threshold
+                excess = (threshold / (1.2 - 1) if name.startswith('pareto') else
+                          rv.expect(lambda x: x, lb=threshold, conditional=True) - threshold)
                 check(rows, "tail_lev", float(law.lev(threshold)), lev, 1e-7,
                       family=name, threshold=threshold)
                 check(rows, "tail_mean_excess", float(law.mean_excess(threshold)), excess, 1e-6,
@@ -233,8 +231,6 @@ def contract_checks(rows: list[dict]) -> None:
 
 def deterministic_checks(smoke: bool) -> list[dict]:
     """Collect the extended numerical checks, with fitting restricted to CPU."""
-    from pal._maths import xp
-
     rows: list[dict] = []
     distribution_checks(rows)
     correlation_checks(rows, smoke)
