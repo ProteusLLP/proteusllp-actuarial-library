@@ -5,6 +5,10 @@ on:
     paths:
       - 'benchmarks/benchmark_numerical.py'
       - 'benchmarks/numerical_extensions.py'
+      - 'benchmarks/archive_numerical.py'
+      - 'benchmarks/test_archive_numerical.py'
+      - 'docs/source/benchmarks/**'
+      - 'docs/source/numerical_benchmarks.md'
       - 'benchmarks/profile_portfolio.py'
       - '.github/workflows/numerical-benchmark.yml'
   workflow_dispatch:
@@ -44,6 +48,8 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -e .
+      - name: Test publication archive
+        run: python -m unittest benchmarks.test_archive_numerical
       - name: Run numerical benchmark
         env:
           PROFILE: ${{ github.event_name == 'pull_request' && '--smoke' || '' }}
