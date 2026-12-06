@@ -164,6 +164,7 @@ A small model, end to end
    :caption: Project
    :hidden:
 
+   numerical_benchmarks
    development
    contributing
    license
