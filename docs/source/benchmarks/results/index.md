@@ -12,12 +12,7 @@ of performance.
 
 ## Archive
 
-```{toctree}
-:maxdepth: 1
-:glob:
-
-runs/*
-```
+<!-- benchmark-archive -->
 
 Benchmark records are immutable after publication. Corrections should be
 published as a new record and linked from the superseded entry.
