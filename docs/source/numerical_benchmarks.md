@@ -13,6 +13,9 @@ in full; no proprietary data or calibrated insurance portfolio is required.
 | Compound Poisson–Gamma | Annual frequency 3; Gamma severity as above | Mean, variance, 99.5th percentile and exceedance probability at the exact 99.5th percentile |
 | Occurrence XoL | 5,000 excess of 3,000, unlimited aggregate recoveries | Expected annual ceded loss |
 | Gaussian copula | Two uniform marginals, latent correlation 0.7 | Probability both marginals exceed 0.9 |
+| Pareto severity | Shape 2.5, scale 1,000 | Mean, 99.5th percentile and TVaR |
+| Gaussian capital model | 10 normal marginals, means 4 times standard deviations 100, 200, …, 1,000; common correlation 0.35 | Portfolio VaR, TVaR, diversification and each line's TVaR allocation |
+| Mata reinstatement example | Poisson frequency 10, Lomax shape 3 and scale 10; one free reinstatement | Capped annual pure premiums of two layers and a combined layer |
 | Gamma severity numerical functions | Unit scale, shapes 0.2, 2, 20; thresholds 0.01, 0.1, 1, 10, 50 | Limited expected value and conditional mean excess |
 
 The compound loss is the sum of independent Gamma severities, with an
@@ -34,6 +37,61 @@ and quadrature, so they are not independent of every underlying numerical
 dependency. The separate high-precision mean-excess sweep described in the
 [benchmark README](https://github.com/ProteusLLP/proteusllp-actuarial-library/tree/main/benchmarks)
 complements these comparisons.
+
+## Extended validation
+
+**Heavy-tailed severity.** Pareto quantiles and TVaR follow directly from
+the survival function. The shape 2.5 gives finite variance but substantial
+tail variability. A separate function sweep includes Gamma, LogNormal,
+Pareto and positive- and negative-shape GPD distributions. Inverse CDFs
+are assessed at probabilities from 1e-10 to 1 − 1e-10. CDF errors are
+normalised by the smaller tail probability to avoid masking upper-tail
+inaccuracy. LEV and mean-excess checks also include a Pareto with shape 1.2.
+
+**Capital.** Let the vector of normal losses have mean vector $\mu$ and
+covariance $\Sigma$. For total loss $S$, its standard deviation is
+$s=\sqrt{\mathbf{1}^T\Sigma\mathbf{1}}$. At confidence level $p$ the
+portfolio VaR and TVaR are
+
+```{math}
+\operatorname{VaR}_p(S) = \mathbf{1}^T\mu + s\Phi^{-1}(p),
+\qquad
+\operatorname{TVaR}_p(S) = \mathbf{1}^T\mu + s\frac{\phi(\Phi^{-1}(p))}{1-p}.
+```
+
+The TVaR allocation to line i is
+
+```{math}
+\mu_i + \frac{(\Sigma\mathbf{1})_i}{s}\frac{\phi(\Phi^{-1}(p))}{1-p}.
+```
+
+Diversification is the sum of standalone VaRs less portfolio VaR.
+The model allows negative losses and is a numerical benchmark, not a
+calibrated capital model.
+
+**Reinsurance.** In addition to the unlimited layer, fixed event fixtures
+test occurrence limits, aggregate deductibles, aggregate caps, paid
+reinstatement premiums and a disjoint tower path by path, including
+empty years. A separate experiment reproduces the 10 xs 10, 10 xs 20
+and 20 xs 10 pure premiums from Mata (2000), *Pricing Excess of Loss
+Reinsurance with Reinstatements*, ASTIN Bulletin 30(2), 349–368, Table 2.
+The reference values 6.6128, 2.4103 and 9.2173 are rounded published
+values, not exact infinite-precision answers.
+
+**Fitting.** A deterministic quantile-spaced LogNormal sample is fitted
+with and without truncation and censoring. The complete-data MLE and
+observed-information covariance are available analytically; the
+censored likelihood is optimised separately using SciPy. Report
+parameter and likelihood errors, convergence and covariance agreement.
+This is a CPU numerical check of the asymptotic uncertainty estimate,
+not a finite-sample coverage study.
+
+**Correlation repair and completion.** The nearest correlation to an
+infeasible negative equicorrelation matrix has off-diagonal entries
+−1/(d−1), by symmetry and the PSD constraint. The maximum-determinant
+completion of an AR(1) path graph with adjacent correlation 0.6 has
+entries 0.6 raised to the index distance. Compare matrix entries and
+record elapsed time over increasing dimensions.
 
 ## Experimental design
 
@@ -86,7 +144,8 @@ same machine for complementary throughput and memory results.
 
 The numerical runner generates a JSON file containing every reference,
 deterministic check, seed, replicate estimate, runtime and summary, plus
-a Markdown report. The deterministic relative-error tolerance is 1e-8.
+a Markdown report. Deterministic checks record their declared error scale and tolerance;
+the original Gamma LEV and mean-excess checks use relative tolerance 1e-8.
 Simulation error and timing are descriptive, not CI pass/fail thresholds.
 A smoke run is not evidence of statistical performance.
 
@@ -100,13 +159,31 @@ versus runtime plots for every estimand, with MC and RQMC plotted together.
 Report failures, limitations and unfavourable cases. Repeat experiments on
 additional machines before generalising hardware speedups.
 
-PAL-NB-1 is the first protocol. Future protocols should add heavy-tailed
-severity, likelihood fitting including censoring, correlation repair,
-higher-dimensional dependence, and realistic multi-line reinsurance
-portfolios. Alternative packages may be compared only where model
+PAL-NB-1 is the first protocol. Additional fitting families, alternative
+copulas and uncertainty-coverage experiments can be introduced in future
+protocol versions. Alternative packages may be compared only where model
 definitions, numerical targets and error measures are comparable. FFT
 methods and simulation methods should be compared at matched accuracy,
 not just at matched numbers of grid points and paths.
+
+## Computational scaling
+
+The existing portfolio workload is a complementary stress test:
+100 independent frequency–severity lines and an adjacent 500-layer tower.
+It measures an end-to-end net 99.5th percentile and peak process RSS;
+GPU results also record memory-pool observations, not total peak VRAM.
+The publication workflow can opt into this profile on CPU and optionally
+GPU, with 10,000 and 100,000 paths by default. A million paths is available
+as a manual choice on adequately provisioned hardware; resource failures
+must be retained rather than omitted. The workflow does not claim GPU
+speedup until matched profiles have run successfully.
+
+<!--pytest-codeblocks:skip-->
+
+```bash
+python -m benchmarks.profile_memory --cases portfolio --sizes 10000,100000 \\
+    --portfolio-lobs 100 --portfolio-layers 500
+```
 
 No measured results are asserted on this page until a publication-profile
 run has been reviewed and archived. See also the existing performance
