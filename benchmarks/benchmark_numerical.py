@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 from scipy import integrate, optimize, stats
 
+from benchmarks import numerical_extensions as extended
 from benchmarks.benchmark_core import environment, synchronise
 from pal import FrequencySeverityModel, set_random_seed
 from pal._maths import asnumpy
@@ -61,6 +62,7 @@ def references() -> dict[str, float]:
         epsrel=1e-12,
     )[0]
     return {
+        **extended.references(),
         "gamma_mean": SHAPE * SCALE,
         "gamma_var_995": float(stats.gamma.ppf(P, a=SHAPE, scale=SCALE)),
         "compound_mean": RATE * SHAPE * SCALE,
@@ -105,6 +107,8 @@ def deterministic_checks() -> list[dict]:
 
 def simulate(case: str, n: int, ref: dict[str, float]) -> dict[str, float]:
     """Run one complete model and calculate all estimands on the host."""
+    if case in ("pareto", "capital", "mata"):
+        return extended.simulate(case, n)
     if case == "gamma":
         x = asnumpy(Gamma(alpha=SHAPE, theta=SCALE).generate(n_sims=n).values)
         return {"gamma_mean": float(x.mean()), "gamma_var_995": float(np.quantile(x, P))}
@@ -133,7 +137,7 @@ def experiments(sizes: list[int], replicates: int, ref: dict[str, float]) -> lis
         config.sampling_method, config.qmc_dimensions, config.seed, config.rng
     )
     try:
-        for case in ("gamma", "gaussian", "compound"):
+        for case in ("gamma", "gaussian", "compound", "pareto", "capital", "mata"):
             for n in sizes:
                 # Alternate run order to reduce systematic timing bias.
                 for i, seed in enumerate(seeds):
@@ -197,7 +201,7 @@ def report(data: dict) -> str:
         "## Environment", "",
         *[f"- {key}: {value}" for key, value in data["environment"].items()],
         "", "## Deterministic numerical accuracy", "",
-        "| Metric | Cases | Maximum relative error | Outside tolerance |",
+        "| Metric | Cases | Maximum normalised error | Outside tolerance |",
         "| --- | ---: | ---: | ---: |",
     ]
     for name in sorted({row["case"] for row in data["deterministic"]}):
@@ -236,7 +240,9 @@ def report(data: dict) -> str:
         e = f"{efficiency:.3g}" if efficiency is not None else "n/a"
         lines.append(f"| {metric} | {n:,} | {g} | {e} |")
     lines.extend([
-        "", "Times include simulation, model construction, host transfers and statistics,",
+        "", "Numerical errors are normalised by the reference magnitude, tail probability or declared scale.",
+        "Mata (2000) references are rounded to four decimal places.",
+        "Times include simulation, model construction, host transfers and statistics,",
         "but exclude seed initialisation, warmup and reference calculations.",
         "RMSE is measured across independent randomisations, not paths.",
         "Efficiency ratios are descriptive and do not imply equal-error extrapolation.",
@@ -255,7 +261,7 @@ def main() -> int:
     sizes = [1024] if args.smoke else [4096, 16384, 65536, 262144]
     replicates = 2 if args.smoke else 32
     ref = references()
-    deterministic = deterministic_checks()
+    deterministic = deterministic_checks() + extended.deterministic_checks(args.smoke)
     rows = experiments(sizes, replicates, ref)
     env = environment()
     env["threads"] = {key: __import__("os").environ.get(key) for key in (
