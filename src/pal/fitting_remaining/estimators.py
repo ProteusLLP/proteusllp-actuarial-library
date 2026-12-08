@@ -87,7 +87,7 @@ def _fit_continuous(
     total = float(np.sum(w))
     mu = float(np.sum(w * x) / total)
     variance = float(np.sum(w * (x - mu) ** 2) / total)
-    std = max(np.sqrt(variance), 1e-6)
+    std = np.sqrt(variance)
     if variance <= 0:
         raise ValueError(f"{family.__name__} parameters cannot be fitted to a constant sample")
 
@@ -98,6 +98,8 @@ def _fit_continuous(
         ll = float(np.sum(w * stats.norm.logpdf(x, loc=mu, scale=std)))
         return _result(cls(**estimates), estimates, ll, w, k=2, method=_FitMethod.ANALYTIC.value)
 
+    # The floor stabilises numerical starting values, not the analytical MLE.
+    std = max(std, 1e-6)
     if family is _distributions.Beta:
         y = (x - loc) / scale
         center = float(np.average(y, weights=w))
