@@ -31,7 +31,7 @@ _FUNCTIONS = set(
     reshape round around searchsorted sign sort sqrt square stack std subtract
     sum take transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
-    diag diagonal eye moveaxis swapaxes matmul dot
+    diag diagonal eye moveaxis swapaxes matmul dot einsum
     """.split()
 )
 _METHODS = {
@@ -72,6 +72,7 @@ _SPECIAL = {
     "gammaincinv",
     "gammainccinv",
     "gammaln",
+    "multigammaln",
     "gamma",
     "betainc",
     "betaincinv",
@@ -327,7 +328,14 @@ def install() -> types.ModuleType:
 def main() -> int:
     """Run selected backend regression tests in an isolated interpreter."""
     install()
-    return pytest.main(["-q", "tests/simulated_gpu_checks.py", "tests/test_backend_dispatch.py"])
+    return pytest.main(
+        [
+            "-q",
+            "tests/simulated_gpu_checks.py",
+            "tests/test_backend_dispatch.py",
+            "tests/test_matrix_density_support.py",
+        ]
+    )
 
 
 if __name__ == "__main__":
