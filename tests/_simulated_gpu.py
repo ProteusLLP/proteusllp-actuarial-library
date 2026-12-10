@@ -327,7 +327,14 @@ def install() -> types.ModuleType:
 def main() -> int:
     """Run selected backend regression tests in an isolated interpreter."""
     install()
-    return pytest.main(["-q", "tests/simulated_gpu_checks.py", "tests/test_backend_dispatch.py"])
+    return pytest.main(
+        [
+            "-q",
+            "tests/simulated_gpu_checks.py",
+            "tests/test_backend_dispatch.py",
+            "tests/test_generalized_dirichlet_tail_density.py",
+        ]
+    )
 
 
 if __name__ == "__main__":
