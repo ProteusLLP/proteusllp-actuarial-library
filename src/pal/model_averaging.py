@@ -95,7 +95,9 @@ class WeightedDistribution(DistributionBase):
         if any(kind != kinds[0] for kind in kinds):
             raise ValueError("Cannot mix discrete and continuous distributions")
         self.distributions = members
-        self.weights = probabilities / probabilities.sum()
+        # Scale relative weights before summing to avoid finite-input overflow.
+        scaled = probabilities / probabilities.max()
+        self.weights = scaled / scaled.sum()
         # Flat stochastic parameters use PAL's standard scenario -> event
         # expansion; nested distribution objects are only family templates.
         self._component_parameter_names = tuple(tuple(d._params) for d in members)
@@ -344,10 +346,12 @@ class WeightedDistribution(DistributionBase):
         if bool(xp.any(~xp.isfinite(probabilities) | (probabilities < 0) | (probabilities > 1))):
             raise ValueError("u must contain finite probabilities between zero and one")
 
-        # The mixture quantile lies between the smallest and largest component
+        # The mixture quantile lies between positive-weight component
         # quantiles at the same probability. No guess at a support bound needed.
         internal = xp.clip(probabilities, np.finfo(float).eps, 1 - np.finfo(float).eps)
-        components = self._components()
+        components = tuple(
+            component for weight, component in zip(self.weights, self._components(), strict=True) if weight > 0
+        )
         # PAL inverse-CDF implementations accept backend arrays at runtime,
         # although the public DistributionParameter alias is scalar-oriented.
         brackets = [xp.asarray(to_backend(_raw(d.invcdf(t.cast(t.Any, internal))))) for d in components]
