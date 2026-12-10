@@ -24,11 +24,11 @@ _FUNCTIONS = set(
     """
     abs absolute add all allclose any arange argmax argmin argsort array_equal
     bincount broadcast_arrays broadcast_to ceil clip concatenate copy copyto
-    cumsum divide empty empty_like equal exp expm1 floor full full_like
+    cumsum divide divmod empty empty_like equal exp expm1 floor full full_like
     greater greater_equal isclose isfinite isinf isnan less less_equal log log1p
-    logical_and logical_not logical_or max maximum mean min minimum multiply
+    logical_and logical_not logical_or max maximum mean min minimum modf multiply
     nan_to_num negative nonzero not_equal ones ones_like power prod repeat
-    reshape round around searchsorted sign sort sqrt square stack std subtract
+    reciprocal reshape round around searchsorted sign sort sqrt square stack std subtract
     sum take transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
     diag diagonal eye moveaxis swapaxes matmul dot
@@ -327,7 +327,15 @@ def install() -> types.ModuleType:
 def main() -> int:
     """Run selected backend regression tests in an isolated interpreter."""
     install()
-    return pytest.main(["-q", "tests/simulated_gpu_checks.py", "tests/test_backend_dispatch.py"])
+    return pytest.main(
+        [
+            "-q",
+            "tests/simulated_gpu_checks.py",
+            "tests/test_backend_dispatch.py",
+            "tests/test_masked_ufunc_evaluation.py",
+            "tests/test_numpy_coupling_edge_cases.py",
+        ]
+    )
 
 
 if __name__ == "__main__":
