@@ -28,6 +28,7 @@ import numpy as np
 
 from pal import distributions
 from pal._maths import xp
+from pal.couplings import couple_stochastic_results
 from pal.stochastic_scalar import StochasticScalar
 
 RiskProfileType = Literal["loss", "profit"]
@@ -97,6 +98,25 @@ class RiskMeasureResult:
         return f"RiskMeasureResult(value={self._value:.6f})"
 
 
+def _risk_measure_result(
+    value: float,
+    weights: StochasticScalar,
+    risk_profile: StochasticScalar,
+) -> RiskMeasureResult:
+    """Link completed allocation weights to their original loss scenarios.
+
+    Args:
+        value: Computed risk measure.
+        weights: Completed per-simulation allocation weights.
+        risk_profile: Source profile whose scenario ordering the weights follow.
+
+    Returns:
+        Risk measure with weights that follow subsequent scenario reordering.
+    """
+    couple_stochastic_results((weights,), (risk_profile,))
+    return RiskMeasureResult(value, weights)
+
+
 def _spectral_risk_measure(
     risk_profile: StochasticScalar,
     weight_fn: Callable[[StochasticScalar], StochasticScalar],
@@ -129,7 +149,7 @@ def _spectral_risk_measure(
         weights = normalized[n_sims - 1 - ranks]
     weights_ss = StochasticScalar(weights)
     value = float(xp.mean(risk_profile.values * weights_ss.values))
-    return RiskMeasureResult(value, weights_ss)
+    return _risk_measure_result(value, weights_ss, risk_profile)
 
 
 def proportional_hazards_transform(
@@ -583,7 +603,7 @@ def svar(
         weights_arr = xp.where(mask, float(n), 0.0)
         weights = StochasticScalar(weights_arr)
         value = float(xp.mean(risk_profile.values * weights_arr))
-        return RiskMeasureResult(value, weights)
+        return _risk_measure_result(value, weights, risk_profile)
 
     start = int(np.ceil(lower_q * n))
     end = int(np.ceil(upper_q * n))
@@ -597,7 +617,7 @@ def svar(
         weights_arr = xp.where(mask, float(n), 0.0)
         weights = StochasticScalar(weights_arr)
         value = float(xp.mean(risk_profile.values * weights_arr))
-        return RiskMeasureResult(value, weights)
+        return _risk_measure_result(value, weights, risk_profile)
 
     # Choose cutoffs on the helper's u-grid so we select exactly the order
     # statistics in ranks [start, end). This matches the docstring interval
@@ -673,7 +693,7 @@ def standard_deviation_principle(
     else:
         weights_arr = xp.ones(risk_profile.n_sims)
     weights = StochasticScalar(weights_arr)
-    return RiskMeasureResult(value, weights)
+    return _risk_measure_result(value, weights, risk_profile)
 
 
 def percentile_layer(
@@ -772,7 +792,7 @@ def percentile_layer(
 
     weights = StochasticScalar(weights_arr)
     value = float(xp.mean(values * weights_arr))
-    return RiskMeasureResult(value, weights)
+    return _risk_measure_result(value, weights, risk_profile)
 
 
 if __name__ == "__main__":
