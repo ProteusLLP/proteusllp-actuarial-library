@@ -334,6 +334,8 @@ def main() -> int:
             "tests/test_backend_dispatch.py",
             "tests/test_masked_ufunc_evaluation.py",
             "tests/test_numpy_coupling_edge_cases.py",
+            "tests/test_extreme_value_small_products.py",
+            "tests/test_extreme_value_probability.py",
         ]
     )
 

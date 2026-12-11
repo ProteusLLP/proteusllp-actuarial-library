@@ -413,7 +413,7 @@ def asymptotic_parameter_uncertainty(
             reference = float(params.get("scale", params.get("sigma", 1.0)))
             if family is d.LogNormal and name == "mu":
                 reference = float(params["sigma"])
-            reference = max(abs(reference), 1e-9)
+            reference = abs(reference)
             origin_list.append(val)
             scale_list.append(reference)
             transformed_list.append(0.0)
