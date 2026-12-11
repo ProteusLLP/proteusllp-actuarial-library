@@ -31,6 +31,42 @@ from ._fit_base import _SeverityFit
 from .base import DistributionBase
 
 
+def _log1p_shape_product(values: t.Any, shape: t.Any) -> t.Any:
+    """Evaluate log(1 + shape * values) / shape through its zero-shape limit.
+
+    Args:
+        values: Standardised evaluation coordinates.
+        shape: Extreme-value shape parameters.
+
+    Returns:
+        Logarithmic transform retaining values when the product underflows.
+    """
+    product = xp.where(shape == 0, 0.0, shape * values)
+    small = xp.abs(product) < 1e-8
+    series_product = xp.where(small, product, 0.0)
+    # The omitted relative term is at most |product|**3 / 4 here.
+    series = values * (1 - series_product / 2 + series_product * series_product / 3)
+    return xp.where(small, series, xp.log1p(product) / xp.where(shape == 0, 1.0, shape))
+
+
+def _expm1_shape_product(values: t.Any, shape: t.Any) -> t.Any:
+    """Evaluate (exp(shape * values) - 1) / shape through its zero-shape limit.
+
+    Args:
+        values: Transformed probability coordinates.
+        shape: Extreme-value shape parameters.
+
+    Returns:
+        Exponential transform retaining values when the product underflows.
+    """
+    product = xp.where(shape == 0, 0.0, shape * values)
+    small = xp.abs(product) < 1e-8
+    series_product = xp.where(small, product, 0.0)
+    # The omitted relative term is at most exp(|product|) * |product|**3 / 24.
+    series = values * (1 + series_product / 2 + series_product * series_product / 6)
+    return xp.where(small, series, xp.expm1(product) / xp.where(shape == 0, 1.0, shape))
+
+
 class GPD(DistributionBase):
     r"""Generalized Pareto Distribution.
 
@@ -181,9 +217,8 @@ class GPD(DistributionBase):
             x, shape, scale, loc = (xp.asarray(value) for value in (x, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
                 z = (x - loc) / scale
-                safe_shape = xp.where(shape == 0, 1.0, shape)
                 product = xp.where(shape == 0, 0.0, shape * z)
-                log_survival = xp.where(shape == 0, -z, -xp.log1p(product) / safe_shape)
+                log_survival = -_log1p_shape_product(z, shape)
                 result = -xp.expm1(log_survival)
                 result = xp.where((shape < 0) & (product <= -1), 1.0, result)
                 result = xp.where(z < 0, 0.0, result)
@@ -217,8 +252,7 @@ class GPD(DistributionBase):
             u, shape, scale, loc = (xp.asarray(value) for value in (u, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
                 y = -xp.log1p(-u)
-                safe_shape = xp.where(shape == 0, 1.0, shape)
-                z = xp.where(shape == 0, y, xp.expm1(safe_shape * y) / safe_shape)
+                z = _expm1_shape_product(y, shape)
                 return xp.where((scale > 0) & (u >= 0) & (u <= 1), loc + scale * z, xp.nan)
 
         return _special_call(evaluate, u, *self._params.values())
@@ -536,9 +570,8 @@ class GEV(_SeverityFit):
             x, shape, scale, loc = (xp.asarray(value) for value in (x, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
                 z = (x - loc) / scale
-                safe_shape = xp.where(shape == 0, 1.0, shape)
                 product = xp.where(shape == 0, 0.0, shape * z)
-                log_power = xp.where(shape == 0, -z, -xp.log1p(product) / safe_shape)
+                log_power = -_log1p_shape_product(z, shape)
                 result = xp.exp(-xp.exp(log_power))
                 result = xp.where((shape != 0) & (product <= -1), xp.where(shape > 0, 0.0, 1.0), result)
                 return xp.where(scale > 0, result, xp.nan)
@@ -571,8 +604,7 @@ class GEV(_SeverityFit):
             u, shape, scale, loc = (xp.asarray(value) for value in (u, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
                 y = -xp.log(-xp.log(u))
-                safe_shape = xp.where(shape == 0, 1.0, shape)
-                z = xp.where(shape == 0, y, xp.expm1(safe_shape * y) / safe_shape)
+                z = _expm1_shape_product(y, shape)
                 return xp.where((scale > 0) & (u >= 0) & (u <= 1), loc + scale * z, xp.nan)
 
         return _special_call(evaluate, u, *self._params.values())
