@@ -341,6 +341,8 @@ def main() -> int:
             "tests/test_spectral_risk_measures.py",
             "tests/test_uncertainty_likelihoods.py::test_fitted_likelihood_covariance_and_parameter_coupling",
             "tests/test_uncertainty_likelihoods.py::test_mbbefd_fitted_likelihood_and_joint_uncertainty",
+            "tests/test_extreme_value_small_products.py",
+            "tests/test_extreme_value_probability.py",
         ]
     )
 
