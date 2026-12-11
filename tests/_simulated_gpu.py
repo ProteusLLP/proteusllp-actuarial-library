@@ -334,6 +334,8 @@ def main() -> int:
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
             "tests/test_matrix_density_support.py",
+            "tests/test_extreme_value_small_products.py",
+            "tests/test_extreme_value_probability.py",
         ]
     )
 
