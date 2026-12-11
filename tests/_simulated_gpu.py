@@ -333,6 +333,8 @@ def main() -> int:
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
             "tests/test_generalized_dirichlet_tail_density.py",
+            "tests/test_extreme_value_small_products.py",
+            "tests/test_extreme_value_probability.py",
         ]
     )
 
