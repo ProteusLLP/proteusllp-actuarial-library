@@ -24,14 +24,15 @@ _FUNCTIONS = set(
     """
     abs absolute add all allclose any arange argmax argmin argsort array_equal
     bincount broadcast_arrays broadcast_to ceil clip concatenate copy copyto
-    cumsum divide empty empty_like equal exp expm1 floor full full_like
+    count_nonzero cumsum divide empty empty_like equal exp expm1 floor full full_like
     greater greater_equal isclose isfinite isinf isnan less less_equal log log1p
     logical_and logical_not logical_or max maximum mean min minimum multiply
-    nan_to_num negative nonzero not_equal ones ones_like power prod repeat
-    reshape round around searchsorted sign sort sqrt square squeeze stack std subtract
+    nan_to_num negative nonzero not_equal ones ones_like power prod repeat reshape
+    round around searchsorted sign sort sqrt square squeeze stack std subtract
+    percentile remainder
     sum take transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
-    diag diagonal eye moveaxis swapaxes matmul dot
+    diag diagonal eye moveaxis swapaxes matmul dot column_stack
     """.split()
 )
 _METHODS = {
@@ -59,6 +60,8 @@ _METHODS = {
     "clip",
     "repeat",
     "take",
+    "dot",
+    "searchsorted",
 }
 _SPECIAL = {
     "ndtr",
@@ -332,6 +335,14 @@ def main() -> int:
             "-q",
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
+            "tests/test_frequency_severity_invariants.py",
+            "tests/test_nested_upsample.py",
+            "tests/test_stochastic_chain_invariants.py",
+            "tests/test_stochastic_review_regressions.py",
+            "tests/test_odp_example_moments.py",
+            "tests/test_spectral_risk_measures.py",
+            "tests/test_uncertainty_likelihoods.py::test_fitted_likelihood_covariance_and_parameter_coupling",
+            "tests/test_uncertainty_likelihoods.py::test_mbbefd_fitted_likelihood_and_joint_uncertainty",
             "tests/test_extreme_value_small_products.py",
             "tests/test_extreme_value_probability.py",
             "tests/test_clayton_near_independence.py",

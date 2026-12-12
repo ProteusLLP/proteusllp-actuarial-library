@@ -5,6 +5,7 @@ import datetime as dt
 import numpy as np
 
 from pal import FreqSevSims, ProteusVariable, StochasticScalar
+from pal._maths import xp
 from pal.distributions import Categorical
 from tests._assertions import host_values
 
@@ -18,7 +19,7 @@ def test_event_slice_has_independent_simulation_axis() -> None:
 
     # A copula permutes the source's three simulations, not the two events.
     for member in list(aggregate.coupled_variable_group):
-        member._reorder_sims(np.array([2, 0, 1]))
+        member._reorder_sims(xp.asarray([2, 0, 1]))
     assert subset.tolist() == [10.0, 20.0]
 
 
@@ -32,7 +33,7 @@ def test_scalar_indexing_does_not_couple_incompatible_axes() -> None:
 
     # Reordering the original simulation axis must not reorder the subset.
     for member in list(source.coupled_variable_group):
-        member._reorder_sims(np.array([2, 1, 0]))
+        member._reorder_sims(xp.asarray([2, 1, 0]))
     assert selected.tolist() == [10, 30]
 
     # Positional indexing can also change the number of simulations.
@@ -70,7 +71,7 @@ def test_resampled_event_leaves_share_target_coupling_not_source() -> None:
     assert second not in left.coupled_variable_group
 
     for member in list(left.coupled_variable_group):
-        member._reorder_sims(np.array([3, 2, 1, 0]))
+        member._reorder_sims(xp.asarray([3, 2, 1, 0]))
     assert first.n_sims == 2
     assert host_values(first.sim_index).tolist() == [1, 0]
 
