@@ -719,6 +719,14 @@ class FreqSevSims(_ProteusStochasticVariable):
                 kwargs["where"] = asnumpy(raw_mask) if host else to_backend(raw_mask)
         elif method not in ("__call__", "reduce") and not (isinstance(raw_mask, (bool, np.bool_)) and bool(raw_mask)):
             raise TypeError("where is only supported for elementwise ufuncs or reduce")
+        if (
+            method == "__call__"
+            and (host or xp is np)
+            and not (isinstance(raw_mask, (bool, np.bool_)) and bool(raw_mask))
+        ):
+            # NumPy masks suppress evaluation errors as well as output writes.
+            kwargs["where"] = asnumpy(raw_mask)
+            kwargs["out"] = (None,) * ufunc.nout
         calculated = getattr(operation, method)(*prepared_inputs, **kwargs)
         results = calculated if isinstance(calculated, tuple) else (calculated,)
 
