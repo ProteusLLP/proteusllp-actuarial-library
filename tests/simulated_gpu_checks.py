@@ -39,6 +39,17 @@ def test_simulator_rejects_unimplemented_operations() -> None:
         np.polyfit(device, device, 1)
 
 
+def test_column_stack_keeps_device_arrays_and_rejects_host_inputs() -> None:
+    """Stacking posterior development vectors must retain the device boundary."""
+    first = xp.asarray([1.0, 2.0])
+    second = xp.asarray([3.0, 4.0])
+    result = xp.column_stack((first, second))
+    assert isinstance(result, xp.ndarray)
+    np.testing.assert_array_equal(asnumpy(result), [[1.0, 3.0], [2.0, 4.0]])
+    with pytest.raises(TypeError, match="Mixed host/device"):
+        xp.column_stack((first, np.array([3.0, 4.0])))
+
+
 def test_simulated_reductions_and_indexing() -> None:
     """CuPy-style scalar results stay zero-dimensional until extracted."""
     device = xp.asarray([1.0, 2.0, 3.0])

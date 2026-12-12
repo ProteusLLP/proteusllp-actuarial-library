@@ -31,7 +31,7 @@ _FUNCTIONS = set(
     remainder reshape round around searchsorted sign sort sqrt square stack std subtract
     sum take transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
-    diag diagonal eye moveaxis swapaxes matmul dot
+    diag diagonal eye moveaxis swapaxes matmul dot column_stack
     """.split()
 )
 _METHODS = {
@@ -338,6 +338,7 @@ def main() -> int:
             "tests/test_nested_upsample.py",
             "tests/test_stochastic_chain_invariants.py",
             "tests/test_stochastic_review_regressions.py",
+            "tests/test_odp_example_moments.py",
             "tests/test_spectral_risk_measures.py",
             "tests/test_uncertainty_likelihoods.py::test_fitted_likelihood_covariance_and_parameter_coupling",
             "tests/test_uncertainty_likelihoods.py::test_mbbefd_fitted_likelihood_and_joint_uncertainty",
