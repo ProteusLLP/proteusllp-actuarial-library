@@ -321,6 +321,36 @@ def _multiindex_import(
     return _couple_imported(_nested_variable(vals, [str(name) for name in names]), couple=couple)
 
 
+def _simulation_count(value: t.Any, name: str) -> int:
+    """Validate a declared scenario count before integer conversion is used.
+
+    Args:
+        value: Declared simulation count.
+        name: Count source to identify in validation errors.
+
+    Returns:
+        A nonnegative integer within the platform's array-index range.
+
+    Raises:
+        ValueError: If the count is fractional, nonfinite, negative or outside
+            the array-index range, or is not a scalar integer representation.
+    """
+    message = f"{name} must be a finite nonnegative integer within the array-index range"
+    try:
+        if np.ndim(value) != 0:
+            raise ValueError(message)
+        count = int(value)
+        # Preserve integer strings accepted by the importer, without rounding
+        # numeric values or converting large integers through float64.
+        if not isinstance(value, str) and value != count:
+            raise ValueError(message)
+        if count < 0 or count > np.iinfo(np.intp).max:
+            raise ValueError(message)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(message) from exc
+    return count
+
+
 def from_dataframe(
     frame: pd.DataFrame,
     dim_name: str | None = None,
@@ -372,6 +402,8 @@ def from_dataframe(
     """
     if "_pal_schema" in frame or "_pal_path" in frame:
         raise ValueError("PAL snapshots must be loaded through pal.serialization.load()")
+    if n_sims is not None:
+        n_sims = _simulation_count(n_sims, "n_sims")
     if isinstance(frame.columns, pd.MultiIndex):
         return _multiindex_import(frame, simulation_column, dimension_columns, couple=couple)
 
@@ -445,11 +477,11 @@ def from_dataframe(
 
         stored_n_sims: int | None = None
         if n_sims_column in group:
-            counts = group[n_sims_column].dropna().unique()
+            counts = {_simulation_count(value, n_sims_column) for value in group[n_sims_column].dropna().unique()}
             if len(counts) > 1:
                 raise ValueError("Conflicting simulation counts for the same dimension path")
             if len(counts):
-                stored_n_sims = int(counts[0])
+                stored_n_sims = next(iter(counts))
         if kind == "frequency_severity":
             if simulation_column is None or event_column not in group:
                 raise ValueError("Frequency-severity input requires simulation and event columns")
@@ -469,6 +501,7 @@ def from_dataframe(
                 raise ValueError("Simulation indices must be nonnegative")
             observed = int(indices.max()) + 1 if len(indices) else 0
             total = n_sims if n_sims is not None else (stored_n_sims if stored_n_sims is not None else observed)
+            total = _simulation_count(total, "n_sims")
             if total < observed:
                 raise ValueError("n_sims cannot be smaller than the largest simulation index")
             vals = ordered[values_column].to_numpy(copy=False) if len(ordered) else np.array([], dtype=float)
