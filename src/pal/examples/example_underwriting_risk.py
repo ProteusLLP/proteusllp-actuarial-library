@@ -56,10 +56,12 @@ for lob in lobs:
     )
     result = prog.apply(inflated_large_losses[lob])
     aggregate_recoveries = result.recoveries.aggregate()
-    net_aggregate_large_losses_dict[lob] = aggregate_large_losses_by_class[lob] - aggregate_recoveries
+    net_aggregate_large_losses_dict[lob] = (
+        aggregate_large_losses_by_class[lob] * (1 + stochastic_inflation) - aggregate_recoveries
+    )
 
 net_aggregate_large_losses = ProteusVariable("class", net_aggregate_large_losses_dict)
-total_net_losses_by_lob = net_aggregate_large_losses + attritional_losses_by_lob
+total_net_losses_by_lob = net_aggregate_large_losses + attritional_losses_by_lob * (1 + stochastic_inflation)
 
 total_net_losses = total_net_losses_by_lob.sum()
 
