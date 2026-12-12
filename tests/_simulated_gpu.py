@@ -31,7 +31,7 @@ _FUNCTIONS = set(
     remainder reshape round around searchsorted sign sort sqrt square stack std subtract
     sum take transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
-    diag diagonal eye moveaxis swapaxes matmul dot column_stack
+    diag diagonal eye moveaxis swapaxes matmul dot einsum column_stack
     """.split()
 )
 _METHODS = {
@@ -74,6 +74,7 @@ _SPECIAL = {
     "gammaincinv",
     "gammainccinv",
     "gammaln",
+    "multigammaln",
     "gamma",
     "betainc",
     "betaincinv",
@@ -334,6 +335,7 @@ def main() -> int:
             "-q",
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
+            "tests/test_matrix_density_support.py",
             "tests/test_frequency_severity_invariants.py",
             "tests/test_nested_upsample.py",
             "tests/test_stochastic_chain_invariants.py",
