@@ -87,6 +87,11 @@ Why PAL
 
       Frequency–severity models, reinsurance contracts, risk measures and capital allocation are first-class concepts.
 
+Numerical benchmarks
+--------------------
+
+Explore the `numerical benchmark suite <numerical_benchmarks.html>`_ for independent reference calculations, MC/RQMC convergence, computational performance and published results.
+
 About Proteus Consulting
 ------------------------
 
@@ -158,6 +163,13 @@ A small model, end to end
    :hidden:
 
    api/modules
+
+.. toctree::
+   :maxdepth: 2
+   :caption: Numerical benchmarks
+   :hidden:
+
+   numerical_benchmarks
 
 .. toctree::
    :maxdepth: 1

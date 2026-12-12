@@ -1,0 +1,151 @@
+name: Numerical benchmark
+
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/benchmark_numerical.py'
+      - 'benchmarks/numerical_extensions.py'
+      - 'benchmarks/archive_numerical.py'
+      - 'benchmarks/test_archive_numerical.py'
+      - 'docs/source/benchmarks/**'
+      - 'docs/source/numerical_benchmarks.md'
+      - 'benchmarks/profile_portfolio.py'
+      - '.github/workflows/numerical-benchmark.yml'
+  workflow_dispatch:
+    inputs:
+      run_gpu:
+        description: Also run the publication profile on the dedicated GPU runner
+        type: boolean
+        default: false
+      supplemental:
+        description: Include existing high-precision, fitting and throughput suites
+        type: boolean
+        default: true
+      portfolio:
+        description: Include the expensive 100-line, 500-layer portfolio profile
+        type: boolean
+        default: false
+      portfolio_sizes:
+        description: Portfolio simulation counts (comma-separated; 1000000 requires substantial memory)
+        type: string
+        default: '10000,100000'
+
+permissions:
+  contents: read
+
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e .
+      - name: Test publication archive
+        run: python -m unittest benchmarks.test_archive_numerical
+      - name: Run numerical benchmark
+        env:
+          PROFILE: ${{ github.event_name == 'pull_request' && '--smoke' || '' }}
+        run: |
+          python -m benchmarks.benchmark_numerical $PROFILE --output results/numerical.json --summary results/numerical.md --plots results/convergence.html
+          pip freeze > results/dependencies.txt
+      - name: Core throughput
+        if: github.event_name == 'workflow_dispatch' && inputs.supplemental
+        run: python -m benchmarks.benchmark_core --sizes 10000,100000 --output results/core.json --summary results/core.md
+      - name: Portfolio scaling and peak memory
+        if: github.event_name == 'workflow_dispatch' && inputs.portfolio
+        env:
+          PORTFOLIO_SIZES: ${{ inputs.portfolio_sizes }}
+        run: |
+          python -m benchmarks.profile_memory --cases portfolio --sizes "$PORTFOLIO_SIZES" --portfolio-lobs 100 --portfolio-layers 500 --output results/portfolio.json --summary results/portfolio.md
+      - name: Display summary
+        if: always()
+        run: |
+          for report in results/numerical.md results/portfolio.md; do
+            if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pal-numerical-cpu
+          path: results/
+          retention-days: 90
+
+  gpu:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_gpu && github.ref == 'refs/heads/main'
+    runs-on: proteus-gpu
+    timeout-minutes: 45
+    env:
+      PAL_USE_GPU: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[gpu]" "cupy-cuda12x[ctk]"
+      - name: Run numerical benchmark
+        run: |
+          nvidia-smi
+          python -m benchmarks.benchmark_numerical --output results/numerical.json --summary results/numerical.md --plots results/convergence.html
+          pip freeze > results/dependencies.txt
+      - name: Core GPU throughput
+        if: inputs.supplemental
+        run: python -m benchmarks.benchmark_core --sizes 10000,100000 --output results/core.json --summary results/core.md
+      - name: Portfolio scaling and peak memory
+        if: github.event_name == 'workflow_dispatch' && inputs.portfolio
+        env:
+          PORTFOLIO_SIZES: ${{ inputs.portfolio_sizes }}
+        run: |
+          python -m benchmarks.profile_memory --cases portfolio --sizes "$PORTFOLIO_SIZES" --portfolio-lobs 100 --portfolio-layers 500 --output results/portfolio.json --summary results/portfolio.md
+      - name: Display summary
+        if: always()
+        run: |
+          for report in results/numerical.md results/portfolio.md; do
+            if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pal-numerical-gpu
+          path: results/
+          retention-days: 90
+
+  supplemental:
+    if: github.event_name == 'workflow_dispatch' && inputs.supplemental
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e . mpmath
+      - name: Record environment
+        run: |
+          mkdir -p results
+          pip freeze > results/dependencies.txt
+          python -c 'import json; from benchmarks.benchmark_core import environment; print(json.dumps(environment(), indent=2))' > results/environment.json
+      - name: Independent high-precision mean excess sweep
+        run: python -m benchmarks.check_mean_excess_accuracy | tee results/mean-excess-accuracy.json
+      - name: Limited expected value throughput
+        if: always()
+        run: python -m benchmarks.benchmark_lev --sizes 1000,10000,100000 --output results/lev.json
+      - name: Mean excess throughput
+        if: always()
+        run: python -m benchmarks.benchmark_mean_excess --sizes 1000,10000 --output results/mean-excess.json
+      - name: Fitting optimizer comparisons
+        if: always()
+        run: python -m benchmarks.benchmark_fitting --size 10000 --output results/fitting.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pal-numerical-supplemental
+          path: results/
+          retention-days: 90

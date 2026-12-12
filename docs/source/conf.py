@@ -70,6 +70,7 @@ mathjax4_config = {
 templates_path = ["_templates"]
 exclude_patterns = [
     "api/pal*.rst",
+    "_static/benchmarks/**",
 ]
 
 # -- Options for HTML output -------------------------------------------------
