@@ -35,7 +35,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/pal-reference-cache.json
-          key: pal-cpu-references-v1-${{ runner.os }}-py313-${{ hashFiles('tests/test_extreme_value_small_products.py', 'tests/_reference_cache.py', 'tests/_student_t_reference.py', 'tests/test_pair_copula_small_probabilities.py', 'tests/test_student_t_spearman_*.py', 'tests/test_copula_dependence_measures.py', 'src/pal/copulas/_measures.py', 'src/pal/copulas/_numerics.py', 'pyproject.toml') }}
+          key: pal-cpu-references-v1-${{ runner.os }}-py313-${{ hashFiles('tests/test_clayton_near_independence.py', 'tests/test_extreme_value_small_products.py', 'tests/_reference_cache.py', 'tests/_student_t_reference.py', 'tests/test_pair_copula_small_probabilities.py', 'tests/test_student_t_spearman_*.py', 'tests/test_copula_dependence_measures.py', 'src/pal/copulas/_measures.py', 'src/pal/copulas/_numerics.py', 'pyproject.toml') }}
 
       - uses: actions/setup-python@v7
         if: steps.references.outputs.cache-hit != 'true'
@@ -53,7 +53,8 @@ jobs:
           pip install -e ".[test]"
           pytest -q tests/test_pair_copula_small_probabilities.py \
             tests/test_student_t_spearman_expansion.py tests/test_student_t_spearman_series.py \
-            tests/test_copula_dependence_measures.py tests/test_extreme_value_small_products.py
+            tests/test_copula_dependence_measures.py tests/test_extreme_value_small_products.py \
+            tests/test_clayton_near_independence.py
 
       - uses: actions/upload-artifact@v7
         with:
