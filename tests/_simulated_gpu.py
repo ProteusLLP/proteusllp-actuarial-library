@@ -24,7 +24,7 @@ _FUNCTIONS = set(
     """
     abs absolute add all allclose any arange argmax argmin argsort array_equal
     bincount broadcast_arrays broadcast_to ceil clip concatenate copy copyto
-    count_nonzero cumsum divide empty empty_like equal exp expm1 floor full full_like
+    count_nonzero cumprod cumsum divide empty empty_like equal exp expm1 floor full full_like
     greater greater_equal isclose isfinite isinf isnan less less_equal log log1p
     logical_and logical_not logical_or max maximum mean min minimum multiply
     nan_to_num negative nonzero not_equal ones ones_like percentile power prod repeat
@@ -337,6 +337,7 @@ def main() -> int:
             "tests/test_frequency_severity_invariants.py",
             "tests/test_nested_upsample.py",
             "tests/test_stochastic_chain_invariants.py",
+            "tests/test_dimension_cumulative_coupling.py",
             "tests/test_stochastic_review_regressions.py",
             "tests/test_odp_example_moments.py",
             "tests/test_spectral_risk_measures.py",
