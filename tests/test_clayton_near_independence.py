@@ -6,10 +6,18 @@ import numpy as np
 import pytest
 from scipy import stats
 
-from pal import set_random_seed
+from pal import config, set_random_seed
 from pal._maths import asnumpy, xp
 from pal.copulas import ClaytonCopula
 from tests._reference_cache import stored_float_reference
+
+
+@pytest.fixture(autouse=True)
+def _restore_random_source():
+    """Keep fixed-seed sampling checks from changing unrelated Monte Carlo tests."""
+    previous = config.seed, config.rng
+    yield
+    config.seed, config.rng = previous
 
 
 @stored_float_reference
