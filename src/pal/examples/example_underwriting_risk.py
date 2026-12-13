@@ -43,8 +43,7 @@ total_losses_by_lob = aggregate_large_losses_by_class + attritional_losses_by_lo
 GumbelCopula(1.5, len(lobs)).apply(total_losses_by_lob)
 # apply stochastic inflation
 stochastic_inflation = Normal(0.05, 0.02).generate()
-inflation_factor = 1 + stochastic_inflation
-inflated_large_losses = individual_large_losses_by_lob * inflation_factor
+inflated_large_losses = individual_large_losses_by_lob * (1 + stochastic_inflation)
 
 # reinsurance
 net_aggregate_large_losses_dict: dict[str, StochasticScalar] = {}
@@ -55,16 +54,12 @@ for lob in lobs:
         premium=[100000, 50000, 30000, 20000, 10000],
         aggregate_limit=[3000000, 2000000, 1000000, 1000000, 10000000],
     )
-    inflated_claims = inflated_large_losses[lob]
-    inflated_claims_with_lae = inflated_claims * lae_factor
-    aggregate_inflated_large_losses = inflated_claims_with_lae.aggregate()
-    # The tower covers claim payments only.
-    result = prog.apply(inflated_claims)
+    result = prog.apply(inflated_large_losses[lob])
     aggregate_recoveries = result.recoveries.aggregate()
-    net_aggregate_large_losses_dict[lob] = aggregate_inflated_large_losses - aggregate_recoveries
+    net_aggregate_large_losses_dict[lob] = (inflated_large_losses[lob] * lae_factor).aggregate() - aggregate_recoveries
 
 net_aggregate_large_losses = ProteusVariable("class", net_aggregate_large_losses_dict)
-total_net_losses_by_lob = net_aggregate_large_losses + attritional_losses_by_lob * inflation_factor
+total_net_losses_by_lob = net_aggregate_large_losses + attritional_losses_by_lob * (1 + stochastic_inflation)
 
 total_net_losses = total_net_losses_by_lob.sum()
 
