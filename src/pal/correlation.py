@@ -122,7 +122,9 @@ def nearest_correlation(
 
     Raises:
         ValueError: Invalid matrix or parameters.
-        RuntimeError: Higham iterations fail to converge.
+
+    Notes:
+        The underlying Higham solver raises RuntimeError if the projection budget is exhausted.
 
     References:
         Higham, N. J. (2002), Computing the nearest correlation matrix:
