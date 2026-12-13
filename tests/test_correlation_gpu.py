@@ -24,7 +24,8 @@ def test_correlation_repair_remains_on_gpu(monkeypatch: pytest.MonkeyPatch, meth
     assert float(xp.linalg.eigvalsh(repaired)[0].item()) >= 1e-5 - 1e-8
 
 
-def test_weighted_vector_repair_remains_on_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("anderson_depth", [0, 3])
+def test_weighted_vector_repair_remains_on_gpu(monkeypatch: pytest.MonkeyPatch, anderson_depth: int) -> None:
     """Weighted Higham projections do not copy full arrays to the CPU."""
     matrix = xp.asarray([[1.0, 0.9, 0.9], [0.9, 1.0, -0.8], [0.9, -0.8, 1.0]])
     weights = xp.asarray([2.0, 5.0, 1.0])
@@ -36,6 +37,8 @@ def test_weighted_vector_repair_remains_on_gpu(monkeypatch: pytest.MonkeyPatch) 
     repaired = nearest_correlation(
         matrix,
         weights=weights,
+        anderson_depth=anderson_depth,
+        pattern=[(0, 1)],
         minimum_eigenvalue=1e-5,
         tolerance=1e-10,
         max_iterations=10000,
@@ -43,4 +46,5 @@ def test_weighted_vector_repair_remains_on_gpu(monkeypatch: pytest.MonkeyPatch) 
 
     assert isinstance(repaired, xp.ndarray)
     assert bool(xp.allclose(xp.diag(repaired), 1.0))
+    assert float(repaired[0, 1].item()) == 0.9
     assert float(xp.linalg.eigvalsh(repaired)[0].item()) >= 1e-5 - 1e-8
