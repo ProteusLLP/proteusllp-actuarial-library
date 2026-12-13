@@ -531,9 +531,12 @@ def exponential_transform(
     Returns:
         Exponential-distortion risk measure and its allocation weights.
     """
+    n = risk_profile.n_sims
+    # A common factor cancels in normalization; keep the largest exponent zero.
+    anchor = (n - 0.5) / n if gamma >= 0 else 0.5 / n
     return _spectral_risk_measure(
         risk_profile,
-        lambda u: np.exp(gamma * u),  # type: ignore
+        lambda u: np.exp(gamma * (u - anchor)),  # type: ignore
         risk_profile_type,
     )
 
