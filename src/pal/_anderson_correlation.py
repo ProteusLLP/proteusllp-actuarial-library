@@ -7,9 +7,7 @@ import typing as t
 from ._maths import xp
 
 
-def _anderson_step(
-    states: list[t.Any], residuals: list[t.Any], depth: int
-) -> t.Any:
+def _anderson_step(states: list[t.Any], residuals: list[t.Any], depth: int) -> t.Any:
     """Propose a Type-II Anderson step in the constrained subspace.
 
     Args:
@@ -25,8 +23,8 @@ def _anderson_step(
         residuals.pop(0)
     if len(states) < 2:
         return None
-    df = xp.stack([b - a for a, b in zip(residuals[:-1], residuals[1:])], axis=1)
-    dx = xp.stack([b - a for a, b in zip(states[:-1], states[1:])], axis=1)
+    df = xp.stack([b - a for a, b in zip(residuals[:-1], residuals[1:], strict=True)], axis=1)
+    dx = xp.stack([b - a for a, b in zip(states[:-1], states[1:], strict=True)], axis=1)
     try:
         coefficients = xp.linalg.lstsq(df, residuals[-1], rcond=1e-12)[0]
     except xp.linalg.LinAlgError:
@@ -94,7 +92,7 @@ def higham_projection(
     threshold = 0.0
     for _ in range(max_iterations):
         matrix[mask] = state
-        eigenvalues, eigenvectors = xp.linalg.eigh(matrix)
+        eigenvalues, eigenvectors = xp.linalg.eigh((matrix + matrix.T) * 0.5)
         projected = (eigenvectors * xp.maximum(eigenvalues, 0.0)) @ eigenvectors.T
         projected = (projected + projected.T) * 0.5
         residual = target - projected[mask]
