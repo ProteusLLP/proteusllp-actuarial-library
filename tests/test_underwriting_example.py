@@ -1,4 +1,4 @@
-"""The public underwriting model keeps gross and net losses in the same units."""
+"""The underwriting model inflates gross losses and calculates claim-only recoveries."""
 
 from __future__ import annotations
 
@@ -23,7 +23,8 @@ def test_underwriting_example_inflates_gross_before_subtracting_recoveries(
     previous = config.n_sims, config.seed, config.rng, config.sampling_method
 
     def large_losses(self: FrequencySeverityModel, *args: object, **kwargs: object) -> FreqSevSims:
-        return FreqSevSims([0, 1, 1, 3, 3], [500_000.0, 2_500_000.0, 10_000_000.0, 12_000_000.0, 20_000_000.0], 4)
+        # The first claim crosses the lowest attachment only when LAE is included at zero inflation.
+        return FreqSevSims([0, 1, 1, 3, 3], [990_000.0, 2_500_000.0, 10_000_000.0, 12_000_000.0, 20_000_000.0], 4)
 
     def attritional_losses(self: Gamma, *args: object, **kwargs: object) -> StochasticScalar:
         return StochasticScalar([100_000.0, 200_000.0, 300_000.0, 400_000.0])
@@ -56,8 +57,8 @@ def test_underwriting_example_inflates_gross_before_subtracting_recoveries(
                 recovery_by_claim = np.clip(inflated_claims - excess, 0, limit)
                 layer_recoveries = np.bincount(indices, weights=recovery_by_claim, minlength=4)
                 recoveries += np.minimum(layer_recoveries, aggregate_limit)
-            gross = np.bincount(indices, weights=1.05 * claims, minlength=4) + attritional
-            expected = gross * multiplier - recoveries
+            gross_large_losses = np.bincount(indices, weights=1.05 * inflated_claims, minlength=4)
+            expected = gross_large_losses + attritional * multiplier - recoveries
             actual = namespace["total_net_losses_by_lob"][lob]
             assert_allclose(actual, expected, rtol=2e-15, atol=1e-8)
             assert actual.coupled_variable_group is events.coupled_variable_group
