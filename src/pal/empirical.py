@@ -108,8 +108,11 @@ class Empirical(DiscreteDistributionBase):
         weight_array = weight_array[positive]
         order = xp.argsort(sample_array)
         self._samples = sample_array[order]
-        normalized_weights = weight_array[order] / xp.sum(weight_array)
-        self._cumulative_weights = xp.cumsum(normalized_weights)
+        # Accumulate bounded weights, then normalise the same cumulative sum.
+        # This avoids overflow and an overshoot before the final endpoint.
+        scaled_weights = weight_array[order] / xp.max(weight_array)
+        cumulative_weights = xp.cumsum(scaled_weights)
+        self._cumulative_weights = cumulative_weights / cumulative_weights[-1]
         self._cumulative_weights[-1] = 1.0
         super().__init__()
 
