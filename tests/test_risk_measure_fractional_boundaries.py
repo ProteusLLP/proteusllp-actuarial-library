@@ -69,3 +69,43 @@ def test_point_windows_preserve_order_statistic_convention(mode: RiskProfileType
     assert_allclose(result.value, expected)
     if percentile == 100:
         assert_allclose(tvar(StochasticScalar(values), percentile, mode).value, expected)
+
+
+@pytest.mark.parametrize("mode", ["loss", "profit"])
+@pytest.mark.parametrize(
+    ("lower", "upper", "loss_expected", "profit_expected"),
+    [
+        (0, 100, 50.5, 50.5),
+        (50, 100, 75.5, 25.5),
+        (90, 100, 95.5, 5.5),
+        (95, 100, 98.0, 3.0),
+        (99, 100, 100.0, 1.0),
+        (100, 100, 100.0, 1.0),
+        (90, 95, 93.0, 8.0),
+    ],
+)
+def test_aligned_percentiles_are_simple_averages(
+    mode: RiskProfileType, lower: int, upper: int, loss_expected: float, profit_expected: float
+) -> None:
+    """With 100 equally likely scenarios, aligned windows average whole observations."""
+    # Use an unsorted sample so scenario weights must follow the original ordering.
+    values = np.array(list(range(2, 101, 2)) + list(range(1, 100, 2)))
+    profile = StochasticScalar(values)
+    expected = loss_expected if mode == "loss" else profit_expected
+    ranks = values if mode == "loss" else 101 - values
+    if lower == upper:
+        selected = ranks == 100
+    else:
+        selected = (ranks > lower) & (ranks <= upper)
+    expected_weights = np.where(selected, 100.0 / max(upper - lower, 1), 0.0)
+
+    result = svar(profile, lower, upper, mode)
+    assert_allclose(result.value, expected, rtol=1e-12, atol=1e-12)
+    assert_allclose(result.weights, expected_weights, rtol=1e-12, atol=1e-12)
+    assert_allclose(result.allocate(profile), expected, rtol=1e-12, atol=1e-12)
+
+    if upper == 100:
+        tail = tvar(profile, lower, mode)
+        assert_allclose(tail.value, expected, rtol=1e-12, atol=1e-12)
+        assert_allclose(tail.weights, expected_weights, rtol=1e-12, atol=1e-12)
+        assert_allclose(tail.allocate(profile), expected, rtol=1e-12, atol=1e-12)
