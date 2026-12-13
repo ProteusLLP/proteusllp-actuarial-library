@@ -63,6 +63,8 @@ _METHODS = {
     "searchsorted",
 }
 _SPECIAL = {
+    "bdtr",
+    "pdtr",
     "ndtr",
     "ndtri",
     "erf",
@@ -337,6 +339,7 @@ def main() -> int:
             "tests/test_frequency_severity_invariants.py",
             "tests/test_nested_upsample.py",
             "tests/test_stochastic_chain_invariants.py",
+            "tests/test_discrete_cdf_boundaries.py",
             "tests/test_stochastic_review_regressions.py",
             "tests/test_odp_example_moments.py",
             "tests/test_spectral_risk_measures.py",
