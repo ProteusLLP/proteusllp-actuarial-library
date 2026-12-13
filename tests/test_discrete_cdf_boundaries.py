@@ -11,8 +11,20 @@ from scipy import stats
 from pal import StochasticScalar
 from pal._maths import xp
 from pal.copulas import apply_copula
-from pal.distributions import Binomial, NegBinomial, Poisson
+from pal.distributions import Binomial, NegBinomial, Poisson, discrete
 from tests._assertions import assert_allclose, host_values
+
+
+def test_negative_binomial_infinite_points_do_not_reach_beta_kernel(monkeypatch) -> None:
+    original = discrete.special.betainc
+
+    def finite_beta(a, b, p):
+        assert np.all(np.isfinite(host_values(b)))
+        return original(a, b, p)
+
+    monkeypatch.setattr(discrete.special, "betainc", finite_beta)
+    points = StochasticScalar([-np.inf, -0.1, 0.0, np.inf, np.nan])
+    assert_allclose(NegBinomial(2, 0.25).cdf(points), [0, 0, 0.0625, 1, np.nan], rtol=0, atol=0)
 
 
 @pytest.mark.parametrize("family", [Binomial, Poisson, NegBinomial])

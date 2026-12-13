@@ -93,8 +93,9 @@ def _negative_binomial_cdf(x: t.Any, n: t.Any, p: t.Any) -> t.Any:
         Negative binomial cumulative probabilities at the integer parts of x.
     """
     x, n, p = xp.asarray(x), xp.asarray(n), xp.asarray(p)
-    count = xp.floor(x)
-    result = xp.where(count >= 0, special.betainc(n, xp.maximum(count, 0) + 1, p), 0.0)
+    count = xp.floor(xp.where(xp.isfinite(x) & (x >= 0), x, 0.0))
+    result = special.betainc(n, count + 1, p)
+    result = xp.where(x == xp.inf, 1.0, xp.where(x < 0, 0.0, result))
     valid = xp.isfinite(n) & (n > 0) & (p > 0) & (p <= 1) & ~xp.isnan(x)
     return xp.where(valid, result, xp.nan)
 
