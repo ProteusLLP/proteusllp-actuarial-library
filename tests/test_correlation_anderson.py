@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from pal._maths import xp
 from pal.correlation import near_corr, nearest_correlation
 from pal.maths import asnumpy
 
@@ -55,3 +56,16 @@ def test_infeasible_fixed_entries_do_not_converge() -> None:
 def test_legacy_wrapper_can_disable_acceleration() -> None:
     matrix = [[1.0, 0.9, 0.9], [0.9, 1.0, -0.8], [0.9, -0.8, 1.0]]
     np.testing.assert_allclose(asnumpy(near_corr(matrix)), asnumpy(near_corr(matrix, anderson_depth=0)), atol=1e-8)
+
+
+def test_least_squares_failure_falls_back_to_plain_projection(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_least_squares(*args: object, **kwargs: object) -> None:
+        raise xp.linalg.LinAlgError("least-squares failure")
+
+    monkeypatch.setattr(xp.linalg, "lstsq", fail_least_squares)
+    source = np.full((3, 3), -0.9)
+    np.fill_diagonal(source, 1)
+    result = nearest_correlation(source, anderson_depth=3)
+    expected = np.full((3, 3), -0.5)
+    np.fill_diagonal(expected, 1)
+    np.testing.assert_allclose(asnumpy(result), expected, rtol=0, atol=1e-9)
