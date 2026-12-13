@@ -44,7 +44,6 @@ GumbelCopula(1.5, len(lobs)).apply(total_losses_by_lob)
 # apply stochastic inflation
 stochastic_inflation = Normal(0.05, 0.02).generate()
 inflation_factor = 1 + stochastic_inflation
-inflated_total_losses_by_lob = total_losses_by_lob * inflation_factor
 inflated_large_losses = individual_large_losses_by_lob * inflation_factor
 
 # reinsurance
@@ -57,9 +56,11 @@ for lob in lobs:
         aggregate_limit=[3000000, 2000000, 1000000, 1000000, 10000000],
     )
     inflated_claims = inflated_large_losses[lob]
+    inflated_claims_with_lae = inflated_claims * lae_factor
+    aggregate_inflated_large_losses = inflated_claims_with_lae.aggregate()
+    # The tower covers claim payments only.
     result = prog.apply(inflated_claims)
     aggregate_recoveries = result.recoveries.aggregate()
-    aggregate_inflated_large_losses = inflated_claims.aggregate() * lae_factor
     net_aggregate_large_losses_dict[lob] = aggregate_inflated_large_losses - aggregate_recoveries
 
 net_aggregate_large_losses = ProteusVariable("class", net_aggregate_large_losses_dict)
