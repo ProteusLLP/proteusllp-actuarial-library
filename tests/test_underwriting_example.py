@@ -23,7 +23,7 @@ def test_underwriting_example_inflates_gross_before_subtracting_recoveries(
     previous = config.n_sims, config.seed, config.rng, config.sampling_method
 
     def large_losses(self: FrequencySeverityModel, *args: object, **kwargs: object) -> FreqSevSims:
-        return FreqSevSims([0, 1, 2, 3], [500_000.0, 2_500_000.0, 10_000_000.0, 20_000_000.0], 4)
+        return FreqSevSims([0, 1, 1, 3, 3], [500_000.0, 2_500_000.0, 10_000_000.0, 12_000_000.0, 20_000_000.0], 4)
 
     def attritional_losses(self: Gamma, *args: object, **kwargs: object) -> StochasticScalar:
         return StochasticScalar([100_000.0, 200_000.0, 300_000.0, 400_000.0])
@@ -46,13 +46,17 @@ def test_underwriting_example_inflates_gross_before_subtracting_recoveries(
             indices = host_values(events.sim_index)
             attritional = host_values(namespace["attritional_losses_by_lob"][lob])
             inflated_claims = claims * multiplier[indices]
-            # One claim per simulation: annual caps exceed the occurrence limits.
-            recovery_by_claim = sum(
-                np.minimum(np.maximum(inflated_claims - excess, 0), limit)
-                for excess, limit in zip([1e6, 2e6, 3e6, 4e6, 5e6], [1e6, 1e6, 1e6, 1e6, 10e6], strict=True)
-            )
+            recoveries = np.zeros(4)
+            for excess, limit, aggregate_limit in zip(
+                [1e6, 2e6, 3e6, 4e6, 5e6],
+                [1e6, 1e6, 1e6, 1e6, 10e6],
+                [3e6, 2e6, 1e6, 1e6, 10e6],
+                strict=True,
+            ):
+                recovery_by_claim = np.clip(inflated_claims - excess, 0, limit)
+                layer_recoveries = np.bincount(indices, weights=recovery_by_claim, minlength=4)
+                recoveries += np.minimum(layer_recoveries, aggregate_limit)
             gross = np.bincount(indices, weights=1.05 * claims, minlength=4) + attritional
-            recoveries = np.bincount(indices, weights=recovery_by_claim, minlength=4)
             expected = gross * multiplier - recoveries
             actual = namespace["total_net_losses_by_lob"][lob]
             assert_allclose(actual, expected, rtol=2e-15, atol=1e-8)
