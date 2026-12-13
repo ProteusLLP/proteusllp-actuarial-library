@@ -10,7 +10,8 @@ PAL provides two repair algorithms through :func:`pal.correlation.nearest_correl
 
 * **Higham** (the default) minimises the Frobenius distance to the input
   subject to the correlation-matrix constraints. It uses alternating
-  projections with Dykstra's correction.
+  projections with Dykstra's correction and safeguarded Anderson acceleration
+  (Higham and Strabić, 2016).
 * **Spectral** clips negative eigenvalues and rescales to unit diagonal.
   It is a convenient one-step approximation, but does not generally yield
   the closest correlation matrix.
@@ -26,6 +27,15 @@ The weights are **only a vector**, not an elementwise weight matrix. Define
 the weighted problem to ordinary Frobenius projections with a prescribed
 diagonal. Multiplying every weight by the same constant does not change
 the solution.
+
+Anderson acceleration is enabled by default for weighted and unweighted Higham
+repair, including fixed entries and positive eigenvalue floors. The default
+``anderson_depth=3`` retains up to three residual differences. Only the
+constrained components of the Dykstra fixed-point state are extrapolated;
+unsuccessful extrapolations restart the history and resume ordinary projection.
+Use ``anderson_depth=0`` to disable acceleration for comparison. The spectral
+method is unchanged. Acceleration targets the same nearest-correlation
+objective and can reduce the number of expensive eigendecompositions.
 
 Both repair algorithms work with NumPy and, when PAL is configured for GPU use, CuPy.
 A positive minimum eigenvalue can be requested when positive definiteness
@@ -133,3 +143,7 @@ Reference
 
 Higham, N. J. (2002), *Computing the nearest correlation matrix:
 a problem from finance*, IMA Journal of Numerical Analysis, 22, 329-343.
+
+Higham, N. J. and Strabić, N. (2016), *Anderson acceleration of the alternating
+projections method for computing the nearest correlation matrix*, Numerical
+Algorithms, 72, 1021-1042. https://doi.org/10.1007/s11075-015-0078-3

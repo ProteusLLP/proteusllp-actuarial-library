@@ -304,8 +304,9 @@ def install() -> types.ModuleType:
     random.Generator = np.random.Generator  # type alias only; PAL uses RandomState
     cupy.random = random
     cupy.linalg = types.ModuleType("cupy.linalg")
-    for name in ("cholesky", "eigh", "eigvalsh", "inv", "norm", "solve", "slogdet"):
+    for name in ("cholesky", "eigh", "eigvalsh", "inv", "lstsq", "norm", "solve", "slogdet"):
         setattr(cupy.linalg, name, functools.partial(_call, getattr(np.linalg, name)))
+    cupy.linalg.LinAlgError = np.linalg.LinAlgError
     cupyx = types.ModuleType("cupyx")
     cupyx.__path__ = []
     cupyx.scipy = types.ModuleType("cupyx.scipy")
@@ -334,6 +335,9 @@ def main() -> int:
             "-q",
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
+            "tests/test_correlation_anderson.py",
+            "tests/test_correlation_higham_strabic.py",
+            "tests/test_correlation_gpu.py",
             "tests/test_frequency_severity_invariants.py",
             "tests/test_nested_upsample.py",
             "tests/test_stochastic_chain_invariants.py",
