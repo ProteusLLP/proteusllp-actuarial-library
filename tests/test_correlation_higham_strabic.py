@@ -101,7 +101,7 @@ def test_higham_strabic_examples(
 
     monkeypatch.setattr(xp.linalg, "eigh", counted_eigh)
     pattern = [(i, j) for i in range(3) for j in range(i)] if fixed_block else None
-    options = dict(pattern=pattern, minimum_eigenvalue=floor, tolerance=1e-10, max_iterations=2000)
+    options = {"pattern": pattern, "minimum_eigenvalue": floor, "tolerance": 1e-10, "max_iterations": 2000}
     plain = asnumpy(nearest_correlation(matrix, anderson_depth=0, **options))
     plain_projections = projections
     projections = 0

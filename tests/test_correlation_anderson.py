@@ -15,7 +15,7 @@ def test_acceleration_preserves_nearest_solution(
 ) -> None:
     matrix = np.array([[1.0, 0.9, 0.9], [0.9, 1.0, -0.8], [0.9, -0.8, 1.0]])
     original = matrix.copy()
-    options = dict(weights=weights, pattern=pattern, minimum_eigenvalue=floor, max_iterations=10000)
+    options = {"weights": weights, "pattern": pattern, "minimum_eigenvalue": floor, "max_iterations": 10000}
     plain = asnumpy(nearest_correlation(matrix, anderson_depth=0, **options))
     accelerated = asnumpy(nearest_correlation(matrix, anderson_depth=3, **options))
     np.testing.assert_allclose(accelerated, plain, rtol=0, atol=1e-8)
