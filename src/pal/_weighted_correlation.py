@@ -75,8 +75,8 @@ def weighted_nearest_correlation(
     Returns:
         The repaired symmetric correlation matrix on the active backend.
 
-    Raises:
-        RuntimeError: If the algorithm does not converge within max_iterations.
+    Notes:
+        The underlying solver raises RuntimeError if it fails to converge within max_iterations.
     """
     source = xp.asarray(matrix, dtype=xp.float64)
     n = source.shape[0]
