@@ -502,10 +502,16 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         if temp.ndim == 2:
             # If result is 2D, use columns
-            return ProteusVariable(
-                self.dim_name,
-                {key: StochasticScalar(temp[:, i]) for i, key in enumerate(self.values.keys())},
-            )
+            columns = {key: StochasticScalar(temp[:, i]) for i, key in enumerate(self.values.keys())}
+            result = ProteusVariable(self.dim_name, columns)
+            if func.__name__ in ("cumsum", "cumprod") and kwargs.get("axis") in (1, -1):
+                # Dimension prefixes preserve scenario rows; prefixes over the
+                # simulation axis (or a flattened array) do not.
+                stochastic_inputs = (
+                    value for value in self.values.values() if isinstance(value, ProteusStochasticVariable)
+                )
+                couple_stochastic_results(columns.values(), stochastic_inputs)
+            return result
 
         # This should be unreachable - we've handled 0D, 1D, and 2D arrays
         raise NotImplementedError(
