@@ -8,6 +8,7 @@ import typing as t
 
 import numpy.typing as npt
 
+from ._anderson_correlation import higham_projection
 from ._maths import xp
 from ._weighted_correlation import weighted_nearest_correlation
 
@@ -86,13 +87,15 @@ def nearest_correlation(
     max_iterations: int = 200,
     pattern: t.Sequence[tuple[int, int]] | None = None,
     weights: npt.ArrayLike | None = None,
+    anderson_depth: int = 3,
 ) -> t.Any:
     """Repair a matrix into a symmetric, positive semidefinite correlation matrix.
 
     The Higham method minimises Frobenius distance to the input, or its
     diagonally weighted version when weights are supplied, subject to a
     unit diagonal and the eigenvalue lower bound, up to numerical tolerance.
-    It uses alternating projections with Dykstra's correction.
+    It uses alternating projections with Dykstra's correction and safeguarded
+    Anderson acceleration.
     The spectral method clips eigenvalues and normalises the diagonal; it is
     faster but is generally not the nearest correlation matrix.
 
@@ -105,23 +108,28 @@ def nearest_correlation(
         minimum_eigenvalue: Lower bound on eigenvalues, less than one. A small
             positive value can make the result suitable for Cholesky methods.
         tolerance: Relative convergence tolerance for the Higham method.
-        max_iterations: Maximum number of alternating projections.
+        max_iterations: Maximum number of PSD projections, including rejected Anderson trials.
         pattern: Optional positions whose symmetric values must remain fixed.
             Only supported by the Higham method.
         weights: Strictly positive length-n vector for Higham's weighted
             Frobenius norm. Each weight rescales the corresponding row and
             column. Cannot be combined with spectral repair.
+        anderson_depth: Number of Anderson residual differences (default 3).
+            Set to zero for plain Dykstra iteration. Ignored by spectral repair.
 
     Returns:
         A unit-diagonal correlation matrix on the configured array backend.
 
     Raises:
         ValueError: Invalid matrix or parameters.
-        RuntimeError: Higham iterations fail to converge.
+
+    Notes:
+        The underlying Higham solver raises RuntimeError if the projection budget is exhausted.
 
     References:
         Higham, N. J. (2002), Computing the nearest correlation matrix:
         a problem from finance, IMA Journal of Numerical Analysis, 22, 329-343.
+        Higham and Strabic (2016), Numerical Algorithms, 72, 1021-1042.
     """
     values = xp.asarray(matrix, dtype=xp.float64)
     if values.ndim != 2 or values.shape[0] != values.shape[1] or values.shape[0] == 0:
@@ -137,15 +145,14 @@ def nearest_correlation(
     if not isinstance(max_iterations, int) or max_iterations < 1:
         raise ValueError("max_iterations must be a positive integer.")
 
+    if isinstance(anderson_depth, bool) or not isinstance(anderson_depth, numbers.Integral) or anderson_depth < 0:
+        raise ValueError("anderson_depth must be a nonnegative integer.")
+
     source = (values + values.T) * 0.5
     # The original diagonal has no effect on distance when it is fixed to 1.
     indices = xp.arange(source.shape[0])
     source[indices, indices] = 1.0
 
-    fixed_rows: list[int] = []
-    fixed_cols: list[int] = []
-    rows = xp.asarray(fixed_rows, dtype=int)
-    cols = xp.asarray(fixed_cols, dtype=int)
     if pattern is not None:
         if method == "spectral":
             raise ValueError("Fixed pattern entries require method='higham'.")
@@ -155,11 +162,6 @@ def nearest_correlation(
             i, j = (int(index) for index in entry)
             if not (0 <= i < source.shape[0] and 0 <= j < source.shape[0]):
                 raise ValueError("pattern indices must be within the matrix.")
-            fixed_rows.append(i)
-            fixed_cols.append(j)
-        if fixed_rows:
-            rows = xp.asarray(fixed_rows, dtype=int)
-            cols = xp.asarray(fixed_cols, dtype=int)
 
     if weights is not None:
         if method == "spectral":
@@ -171,6 +173,7 @@ def nearest_correlation(
             minimum_eigenvalue=minimum_eigenvalue,
             tolerance=tolerance,
             max_iterations=max_iterations,
+            anderson_depth=anderson_depth,
         )
 
     if source.shape[0] == 1:
@@ -182,36 +185,26 @@ def nearest_correlation(
     if method == "spectral":
         return _spectral_repair(source, minimum_eigenvalue)
 
-    # Dykstra's correction yields the Frobenius-nearest point in the intersection.
-    result = source.copy()
-    correction = xp.zeros_like(source)
-    for _ in range(max_iterations):
-        residual = result - correction
-        projected = _positive_semidefinite_projection(residual, minimum_eigenvalue)
-        correction = projected - residual
-        previous = result
-        result = projected.copy()
-        result[indices, indices] = 1.0
-        if fixed_rows:
-            result[rows, cols] = source[rows, cols]
-            result[cols, rows] = source[rows, cols]
-        relative_change = float((xp.linalg.norm(result - previous) / xp.maximum(1.0, xp.linalg.norm(result))).item())
-        if relative_change <= tolerance:
-            smallest = float(xp.linalg.eigvalsh(result)[0].item())
-            if smallest >= minimum_eigenvalue - 10.0 * tolerance:
-                return (result + result.T) * 0.5
-
-    raise RuntimeError("Nearest correlation matrix iteration did not converge; increase max_iterations.")
+    return higham_projection(
+        source,
+        pattern=pattern,
+        minimum_eigenvalue=minimum_eigenvalue,
+        tolerance=tolerance,
+        max_iterations=max_iterations,
+        anderson_depth=anderson_depth,
+    )
 
 
 def near_corr(
     matrix: npt.ArrayLike,
     pattern: list[tuple[int, int]] | None = None,
     weights: npt.ArrayLike | None = None,
+    *,
+    anderson_depth: int = 3,
 ) -> t.Any:
     """Return the nearest correlation matrix, optionally fixing selected entries.
 
-    This preserves the Proteus Correlation Toolkit's public signature.
+    The original positional arguments of the Proteus Correlation Toolkit are preserved.
     The input is symmetrised and its diagonal constrained to one. Entries
     identified by pattern remain fixed, including their transposes.
 
@@ -220,6 +213,7 @@ def near_corr(
         pattern: Zero-based index pairs of coefficients to hold fixed.
         weights: Strictly positive length-n vector of row/column weights.
             Applies Higham's diagonal rescaling, not elementwise weighting.
+        anderson_depth: Number of Anderson residual differences; zero disables acceleration.
 
     Returns:
         Nearest correlation matrix on the active NumPy or CuPy backend.
@@ -236,6 +230,7 @@ def near_corr(
         minimum_eigenvalue=1e-8,
         tolerance=1e-10,
         max_iterations=10000,
+        anderson_depth=anderson_depth,
     )
 
 
