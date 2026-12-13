@@ -98,6 +98,7 @@ def _fit_continuous(
         ll = float(np.sum(w * stats.norm.logpdf(x, loc=mu, scale=std)))
         return _result(cls(**estimates), estimates, ll, w, k=2, method=_FitMethod.ANALYTIC.value)
 
+    location_unit = std
     # The floor stabilises numerical starting values, not the analytical MLE.
     std = max(std, 1e-6)
     if family is _distributions.Beta:
@@ -164,11 +165,12 @@ def _fit_continuous(
             return rv(loc=p["mu"], scale=p["sigma"])
 
     elif family is _distributions.StudentsT:
+        # A dimensionless location keeps optimiser gradients independent of monetary units.
         lo, med, hi = _conditional_quantiles(x, c, w, np.array([0.25, 0.5, 0.75]))
         center = float(med) if np.isfinite(med) else mu
         scale0 = float((hi - lo) / (2 * stats.t.ppf(0.75, 5))) if np.isfinite(hi - lo) and hi > lo else std
-        initial = [np.log(5.0), center, np.log(scale0)]
-        alternative = np.array([np.log(12.0), mu, np.log(std)])
+        initial = [np.log(5.0), (center - mu) / location_unit, np.log(scale0)]
+        alternative = np.array([np.log(12.0), 0.0, np.log(std)])
         k = 3
         names = ("nu", "mu", "sigma")
 
@@ -179,9 +181,14 @@ def _fit_continuous(
                 raw: Trial parameters in unconstrained optimisation coordinates.
 
             Returns:
-                Student t nu, mu and sigma, with nu and sigma decoded from logarithms.
+                Student t nu, mu and sigma, with location measured in sample-standard-deviation
+                units and nu and sigma decoded from logarithms.
             """
-            return {"nu": float(np.exp(raw[0])), "mu": float(raw[1]), "sigma": float(np.exp(raw[2]))}
+            return {
+                "nu": float(np.exp(raw[0])),
+                "mu": float(mu + location_unit * raw[1]),
+                "sigma": float(np.exp(raw[2])),
+            }
 
         def frozen(p: dict[str, float]) -> t.Any:
             """Construct the reference distribution from natural parameters.
@@ -259,12 +266,26 @@ def _fit_continuous(
             ll = log_likelihood(params(raw))
         return -ll if np.isfinite(ll) else 1e100
 
+    def initial_coordinates(p: dict[str, float]) -> np.ndarray:
+        """Encode natural starting parameters in the family's optimisation coordinates.
+
+        Args:
+            p: Natural starting parameter values.
+
+        Returns:
+            Trial coordinates, with Student t location centred and scaled to the sample.
+        """
+        coordinates = _initial_coordinates(p, names, linear=("mu",), square_root=("nonc",))
+        if family is _distributions.StudentsT:
+            coordinates[1] = (p["mu"] - mu) / location_unit
+        return coordinates
+
     start, alternative = _override_initial(
         np.asarray(initial),
         alternative,
         initial_parameters,
         params,
-        lambda p: _initial_coordinates(p, names, linear=("mu",), square_root=("nonc",)),
+        initial_coordinates,
         names,
         objective,
     )
