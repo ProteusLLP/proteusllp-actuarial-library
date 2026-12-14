@@ -13,6 +13,7 @@ import pytest
 
 # project
 from pal import maths as pnp
+from pal._maths import xp
 from pal.variables import FreqSevSims, ProteusVariable, StochasticScalar
 from tests._assertions import array_equal
 
@@ -85,6 +86,156 @@ def test_sum_stochastic():
     assert isinstance(y, StochasticScalar)  # Type guard for type checker
     assert pnp.all(y == StochasticScalar([3, 5, 7]))
     assert y.coupled_variable_group == x[0].coupled_variable_group == x[1].coupled_variable_group
+
+
+def test_logical_reductions_across_dimension():
+    a = StochasticScalar([True, False, True])
+    b = StochasticScalar([False, False, True])
+    x = ProteusVariable("class", {"Motor": a, "Property": b})
+
+    any_result = x.any()
+    all_result = x.all()
+    assert isinstance(any_result, StochasticScalar)
+    assert isinstance(all_result, StochasticScalar)
+    assert array_equal(any_result, [True, False, True])
+    assert array_equal(all_result, [False, False, True])
+    assert any_result.values.dtype.kind == all_result.values.dtype.kind == "b"
+    assert any_result.coupled_variable_group is all_result.coupled_variable_group
+    assert any_result.coupled_variable_group is a.coupled_variable_group is b.coupled_variable_group
+    assert any_result.any()
+    assert not all_result.all()
+
+
+def test_logical_reductions_numeric_and_empty():
+    x = ProteusVariable("class", {"a": -1, "b": 0})
+    assert x.any() is True
+    assert x.all() is False
+    assert ProteusVariable("class", {"a": 2, "b": -1}).all() is True
+    assert ProteusVariable("class", {"a": 0}).any() is False
+    empty = ProteusVariable[int]("class", {})
+    assert empty.any() is False
+    assert empty.all() is True
+
+
+def test_logical_reductions_single_stochastic_entry():
+    a = StochasticScalar([0, -2, 3])
+    x = ProteusVariable("class", {"a": a})
+    for result in (x.any(), x.all()):
+        assert isinstance(result, StochasticScalar)
+        assert array_equal(result, [False, True, True])
+        assert result.values.dtype.kind == "b"
+        assert result.coupled_variable_group is a.coupled_variable_group
+
+
+def test_logical_reductions_broadcast_stochastic_constant():
+    constant = StochasticScalar([True])
+    a = StochasticScalar([False, True, False])
+    x = ProteusVariable("class", {"constant": constant, "a": a})
+    any_result = x.any()
+    all_result = x.all()
+    assert array_equal(any_result, [True, True, True])
+    assert array_equal(all_result, [False, True, False])
+    assert any_result.coupled_variable_group is a.coupled_variable_group
+    assert all_result.coupled_variable_group is a.coupled_variable_group
+    assert constant.coupled_variable_group is not a.coupled_variable_group
+
+
+def test_logical_reductions_nested_label_alignment():
+    motor = ProteusVariable(
+        "region",
+        {
+            "UK": StochasticScalar([True, False]),
+            "US": StochasticScalar([False, False]),
+        },
+    )
+    property_losses = ProteusVariable(
+        "region",
+        {
+            "US": StochasticScalar([True, False]),
+            "UK": StochasticScalar([True, True]),
+        },
+    )
+    x = ProteusVariable("class", {"Motor": motor, "Property": property_losses})
+
+    any_result = x.any()
+    all_result = x.all()
+    assert isinstance(any_result, ProteusVariable)
+    assert isinstance(all_result, ProteusVariable)
+    assert any_result.dim_name == all_result.dim_name == "region"
+    assert list(any_result.values) == ["UK", "US"]
+    assert array_equal(any_result["UK"], [True, True])
+    assert array_equal(any_result["US"], [True, False])
+    assert array_equal(all_result["UK"], [True, False])
+    assert array_equal(all_result["US"], [False, False])
+    assert any_result["UK"].coupled_variable_group is motor["UK"].coupled_variable_group
+    assert any_result["US"].coupled_variable_group is property_losses["US"].coupled_variable_group
+    assert any_result["UK"].coupled_variable_group is not any_result["US"].coupled_variable_group
+    assert array_equal(any_result.any(), [True, True])
+    assert array_equal(all_result.all(), [False, False])
+
+
+def test_logical_reductions_nested_mismatched_labels():
+    a = StochasticScalar([True, False])
+    b = StochasticScalar([True, True])
+    x = ProteusVariable(
+        "class",
+        {
+            "a": ProteusVariable("region", {"UK": a}),
+            "b": ProteusVariable("region", {"US": b}),
+        },
+    )
+    for reduction in (x.any, x.all):
+        with pytest.raises(ValueError, match="dimensions and labels"):
+            reduction()
+    assert a.coupled_variable_group is not b.coupled_variable_group
+
+
+def test_logical_reductions_follow_coupled_permutations():
+    a = StochasticScalar([0, 2, 3, 0])
+    b = StochasticScalar([0, 0, 4, 5])
+    upstream = a + 10
+    constant = StochasticScalar([False])
+    x = ProteusVariable("class", {"constant": constant, "a": a, "b": b})
+    any_result = x.any()
+    all_result = ProteusVariable("class", {"a": a, "b": b}).all()
+
+    assert any_result.coupled_variable_group is all_result.coupled_variable_group
+    assert any_result.coupled_variable_group is upstream.coupled_variable_group
+    assert constant.coupled_variable_group is not a.coupled_variable_group
+
+    # Apply the same permutation to each group member as a copula does.
+    for member in list(a.coupled_variable_group):
+        member._reorder_sims(xp.asarray([2, 0, 3, 1]))
+
+    assert array_equal(a, [3, 0, 0, 2])
+    assert array_equal(b, [4, 0, 5, 0])
+    assert array_equal(upstream, [13, 10, 10, 12])
+    assert array_equal(any_result, [True, False, True, True])
+    assert array_equal(all_result, [True, False, False, False])
+    assert array_equal(constant, [False])
+    assert constant.n_sims == 1
+
+
+@pytest.mark.parametrize("method", ["any", "all"])
+def test_logical_reductions_failed_nested_leaf_does_not_merge_groups(method):
+    a = StochasticScalar([True, False])
+    b = StochasticScalar([False, True])
+    c = StochasticScalar(["UK", "US"])
+    d = StochasticScalar(["US", "UK"])
+    x = ProteusVariable(
+        "class",
+        {
+            "a": ProteusVariable("region", {"valid": a, "invalid": c}),
+            "b": ProteusVariable("region", {"valid": b, "invalid": d}),
+        },
+    )
+    original_groups = [v.coupled_variable_group for v in (a, b, c, d)]
+
+    with pytest.raises(TypeError, match="numerical or boolean"):
+        getattr(x, method)()
+
+    assert all(v.coupled_variable_group is group for v, group in zip((a, b, c, d), original_groups, strict=True))
+    assert a.coupled_variable_group is not b.coupled_variable_group
 
 
 def test_divide():
