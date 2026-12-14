@@ -30,6 +30,7 @@ _FUNCTIONS = set(
     nan_to_num negative nonzero not_equal ones ones_like power prod repeat reshape
     round around searchsorted sign sort sqrt square squeeze stack std subtract
     percentile remainder
+    cumprod divmod modf reciprocal
     sum take transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
     diag diagonal eye moveaxis swapaxes matmul dot column_stack
@@ -305,8 +306,9 @@ def install() -> types.ModuleType:
     random.Generator = np.random.Generator  # type alias only; PAL uses RandomState
     cupy.random = random
     cupy.linalg = types.ModuleType("cupy.linalg")
-    for name in ("cholesky", "eigh", "eigvalsh", "inv", "norm", "solve", "slogdet"):
+    for name in ("cholesky", "eigh", "eigvalsh", "inv", "lstsq", "norm", "solve", "slogdet"):
         setattr(cupy.linalg, name, functools.partial(_call, getattr(np.linalg, name)))
+    cupy.linalg.LinAlgError = np.linalg.LinAlgError
     cupyx = types.ModuleType("cupyx")
     cupyx.__path__ = []
     cupyx.scipy = types.ModuleType("cupyx.scipy")
@@ -335,12 +337,19 @@ def main() -> int:
             "-q",
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
+            "tests/test_masked_ufunc_evaluation.py",
+            "tests/test_numpy_coupling_edge_cases.py",
+            "tests/test_correlation_anderson.py",
+            "tests/test_correlation_higham_strabic.py",
+            "tests/test_correlation_gpu.py",
             "tests/test_frequency_severity_invariants.py",
             "tests/test_nested_upsample.py",
             "tests/test_stochastic_chain_invariants.py",
+            "tests/test_dimension_cumulative_coupling.py",
             "tests/test_stochastic_review_regressions.py",
             "tests/test_odp_example_moments.py",
             "tests/test_spectral_risk_measures.py",
+            "tests/test_exponential_risk_extremes.py",
             "tests/test_uncertainty_likelihoods.py::test_fitted_likelihood_covariance_and_parameter_coupling",
             "tests/test_uncertainty_likelihoods.py::test_mbbefd_fitted_likelihood_and_joint_uncertainty",
             "tests/test_extreme_value_small_products.py",
