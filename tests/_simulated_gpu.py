@@ -30,6 +30,7 @@ _FUNCTIONS = set(
     nan_to_num negative nonzero not_equal ones ones_like power prod repeat reshape
     round around searchsorted sign sort sqrt square squeeze stack std subtract
     percentile remainder
+    divmod modf reciprocal
     sum take transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
     diag diagonal eye moveaxis swapaxes matmul dot column_stack
@@ -336,6 +337,8 @@ def main() -> int:
             "-q",
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
+            "tests/test_masked_ufunc_evaluation.py",
+            "tests/test_numpy_coupling_edge_cases.py",
             "tests/test_correlation_anderson.py",
             "tests/test_correlation_higham_strabic.py",
             "tests/test_correlation_gpu.py",
@@ -346,6 +349,7 @@ def main() -> int:
             "tests/test_stochastic_review_regressions.py",
             "tests/test_odp_example_moments.py",
             "tests/test_spectral_risk_measures.py",
+            "tests/test_exponential_risk_extremes.py",
             "tests/test_uncertainty_likelihoods.py::test_fitted_likelihood_covariance_and_parameter_coupling",
             "tests/test_uncertainty_likelihoods.py::test_mbbefd_fitted_likelihood_and_joint_uncertainty",
             "tests/test_extreme_value_small_products.py",
