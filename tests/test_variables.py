@@ -13,6 +13,7 @@ import pytest
 
 # project
 from pal import maths as pnp
+from pal._maths import xp
 from pal.variables import FreqSevSims, ProteusVariable, StochasticScalar
 from tests._assertions import array_equal
 
@@ -186,6 +187,54 @@ def test_logical_reductions_nested_mismatched_labels():
     for reduction in (x.any, x.all):
         with pytest.raises(ValueError, match="dimensions and labels"):
             reduction()
+    assert a.coupled_variable_group is not b.coupled_variable_group
+
+
+def test_logical_reductions_follow_coupled_permutations():
+    a = StochasticScalar([0, 2, 3, 0])
+    b = StochasticScalar([0, 0, 4, 5])
+    upstream = a + 10
+    constant = StochasticScalar([False])
+    x = ProteusVariable("class", {"constant": constant, "a": a, "b": b})
+    any_result = x.any()
+    all_result = ProteusVariable("class", {"a": a, "b": b}).all()
+
+    assert any_result.coupled_variable_group is all_result.coupled_variable_group
+    assert any_result.coupled_variable_group is upstream.coupled_variable_group
+    assert constant.coupled_variable_group is not a.coupled_variable_group
+
+    # Apply the same permutation to each group member as a copula does.
+    for member in list(a.coupled_variable_group):
+        member._reorder_sims(xp.asarray([2, 0, 3, 1]))
+
+    assert array_equal(a, [3, 0, 0, 2])
+    assert array_equal(b, [4, 0, 5, 0])
+    assert array_equal(upstream, [13, 10, 10, 12])
+    assert array_equal(any_result, [True, False, True, True])
+    assert array_equal(all_result, [True, False, False, False])
+    assert array_equal(constant, [False])
+    assert constant.n_sims == 1
+
+
+@pytest.mark.parametrize("method", ["any", "all"])
+def test_logical_reductions_failed_nested_leaf_does_not_merge_groups(method):
+    a = StochasticScalar([True, False])
+    b = StochasticScalar([False, True])
+    c = StochasticScalar(["UK", "US"])
+    d = StochasticScalar(["US", "UK"])
+    x = ProteusVariable(
+        "class",
+        {
+            "a": ProteusVariable("region", {"valid": a, "invalid": c}),
+            "b": ProteusVariable("region", {"valid": b, "invalid": d}),
+        },
+    )
+    original_groups = [v.coupled_variable_group for v in (a, b, c, d)]
+
+    with pytest.raises(TypeError, match="numerical or boolean"):
+        getattr(x, method)()
+
+    assert all(v.coupled_variable_group is group for v, group in zip((a, b, c, d), original_groups, strict=True))
     assert a.coupled_variable_group is not b.coupled_variable_group
 
 
