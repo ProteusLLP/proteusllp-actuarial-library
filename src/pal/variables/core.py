@@ -1232,11 +1232,16 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
             pending.append((reduced, sources))
             return reduced
 
-        result = reduce_entries(list(self.values.values()))
-        # Couple only after all nested reductions have succeeded.
-        for reduced, sources in pending:
-            couple_stochastic_results((reduced,), sources)
-        return result
+        try:
+            result = reduce_entries(list(self.values.values()))
+            # Couple only after all nested reductions have succeeded.
+            for reduced, sources in pending:
+                couple_stochastic_results((reduced,), sources)
+            return result
+        finally:
+            # The recursive helper forms a closure cycle. Do not let its
+            # pending list retain simulation buffers until cyclic collection.
+            pending.clear()
 
     def validate_freqsev_consistency(self, _is_nested: bool = False) -> tuple[bool, str, npt.NDArray[t.Any] | None]:
         """Validate that all FreqSevSims have consistent sim_index.
