@@ -1137,14 +1137,13 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
     def any(self) -> bool | StochasticScalar | ProteusVariable[t.Any]:
         """Check whether any entry is nonzero across the outer dimension.
 
+        Nested dimensions and simulation counts must match, and entries must be
+        numerical or boolean scalars or stochastic scalars.
+
         Returns:
             A boolean for each simulation, retaining any remaining named
             dimensions. For ordinary scalar entries, return a Python bool.
             An empty dimension returns False.
-
-        Raises:
-            ValueError: If nested dimensions or simulation counts do not match.
-            TypeError: If entries are not numerical scalars or stochastic scalars.
         """
         return self._logical_reduce(xp.logical_or, False)
 
@@ -1160,14 +1159,13 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
     def all(self) -> bool | StochasticScalar | ProteusVariable[t.Any]:
         """Check whether every entry is nonzero across the outer dimension.
 
+        Nested dimensions and simulation counts must match, and entries must be
+        numerical or boolean scalars or stochastic scalars.
+
         Returns:
             A boolean for each simulation, retaining any remaining named
             dimensions. For ordinary scalar entries, return a Python bool.
             An empty dimension returns True.
-
-        Raises:
-            ValueError: If nested dimensions or simulation counts do not match.
-            TypeError: If entries are not numerical scalars or stochastic scalars.
         """
         return self._logical_reduce(xp.logical_and, True)
 
@@ -1182,10 +1180,6 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Returns:
             Reduced value with its remaining dimensions and simulations.
-
-        Raises:
-            ValueError: If nested dimensions or simulation counts do not match.
-            TypeError: If entries are not numerical scalars or stochastic scalars.
         """
         pending: list[tuple[StochasticScalar, tuple[StochasticScalar, ...]]] = []
 
