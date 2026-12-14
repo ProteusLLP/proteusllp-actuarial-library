@@ -59,7 +59,7 @@ from .. import maths as pnp
 # local imports
 from .._compat import Self
 from .._maths import asnumpy, xp
-from ..couplings import ProteusStochasticVariable, couple_stochastic_results
+from ..couplings import ProteusStochasticVariable, couple_stochastic_results, validate_stochastic_axes
 from ..frequency_severity import FreqSevSims
 from ..stochastic_scalar import StochasticScalar
 from ..types import VectorLike
@@ -1124,6 +1124,125 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
             Sum of the top-level values.
         """
         return sum(self)  # type: ignore[arg-type]
+
+    @t.overload
+    def any(self: ProteusVariable[StochasticScalar]) -> StochasticScalar: ...
+
+    @t.overload
+    def any(self: ProteusVariable[ProteusVariable[T]]) -> ProteusVariable[t.Any]: ...
+
+    @t.overload
+    def any(self) -> bool | StochasticScalar | ProteusVariable[t.Any]: ...
+
+    def any(self) -> bool | StochasticScalar | ProteusVariable[t.Any]:
+        """Check whether any entry is nonzero across the outer dimension.
+
+        Returns:
+            A boolean for each simulation, retaining any remaining named
+            dimensions. For ordinary scalar entries, return a Python bool.
+            An empty dimension returns False.
+
+        Raises:
+            ValueError: If nested dimensions or simulation counts do not match.
+            TypeError: If entries are not numerical scalars or stochastic scalars.
+        """
+        return self._logical_reduce(xp.logical_or, False)
+
+    @t.overload
+    def all(self: ProteusVariable[StochasticScalar]) -> StochasticScalar: ...
+
+    @t.overload
+    def all(self: ProteusVariable[ProteusVariable[T]]) -> ProteusVariable[t.Any]: ...
+
+    @t.overload
+    def all(self) -> bool | StochasticScalar | ProteusVariable[t.Any]: ...
+
+    def all(self) -> bool | StochasticScalar | ProteusVariable[t.Any]:
+        """Check whether every entry is nonzero across the outer dimension.
+
+        Returns:
+            A boolean for each simulation, retaining any remaining named
+            dimensions. For ordinary scalar entries, return a Python bool.
+            An empty dimension returns True.
+
+        Raises:
+            ValueError: If nested dimensions or simulation counts do not match.
+            TypeError: If entries are not numerical scalars or stochastic scalars.
+        """
+        return self._logical_reduce(xp.logical_and, True)
+
+    def _logical_reduce(
+        self, operation: t.Callable[..., t.Any], identity: bool
+    ) -> bool | StochasticScalar | ProteusVariable[t.Any]:
+        """Reduce aligned entries without reducing the simulation axis.
+
+        Args:
+            operation: Elementwise logical operation.
+            identity: Result for an empty dimension.
+
+        Returns:
+            Reduced value with its remaining dimensions and simulations.
+
+        Raises:
+            ValueError: If nested dimensions or simulation counts do not match.
+            TypeError: If entries are not numerical scalars or stochastic scalars.
+        """
+        pending: list[tuple[StochasticScalar, tuple[StochasticScalar, ...]]] = []
+
+        def reduce_entries(entries: list[t.Any]) -> bool | StochasticScalar | ProteusVariable[t.Any]:
+            """Reduce one set of aligned entries.
+
+            Args:
+                entries: Values at corresponding positions across the outer dimension.
+
+            Returns:
+                Logical reduction of those values.
+
+            Raises:
+                ValueError: If nested dimensions or simulation counts do not match.
+                TypeError: If entries are not numerical scalars or stochastic scalars.
+            """
+            if not entries:
+                return identity
+
+            first = entries[0]
+            if any(isinstance(entry, ProteusVariable) for entry in entries):
+                if not isinstance(first, ProteusVariable) or not all(
+                    isinstance(entry, ProteusVariable)
+                    and entry.dim_name == first.dim_name
+                    and entry.values.keys() == first.values.keys()
+                    for entry in entries
+                ):
+                    raise ValueError("Nested variable dimensions and labels must match.")
+                return ProteusVariable(
+                    first.dim_name,
+                    {key: reduce_entries([entry.values[key] for entry in entries]) for key in first.values},
+                )
+
+            sources = tuple(entry for entry in entries if isinstance(entry, StochasticScalar))
+            if not all(
+                isinstance(entry, (Number, np.bool_))
+                or (isinstance(entry, StochasticScalar) and entry.values.dtype.kind in "biufc")
+                for entry in entries
+            ):
+                raise TypeError("Logical reductions require numerical or boolean scalar entries.")
+            if not sources:
+                return all(bool(entry) for entry in entries) if identity else any(bool(entry) for entry in entries)
+
+            validate_stochastic_axes(sources)
+            result: t.Any = identity
+            for entry in entries:
+                operand = entry.values if isinstance(entry, StochasticScalar) else bool(entry)
+                result = operation(result, operand)
+            reduced = StochasticScalar(result)
+            pending.append((reduced, sources))
+            return reduced
+
+        result = reduce_entries(list(self.values.values()))
+        # Couple only after all nested reductions have succeeded.
+        for reduced, sources in pending:
+            couple_stochastic_results((reduced,), sources)
+        return result
 
     def validate_freqsev_consistency(self, _is_nested: bool = False) -> tuple[bool, str, npt.NDArray[t.Any] | None]:
         """Validate that all FreqSevSims have consistent sim_index.
