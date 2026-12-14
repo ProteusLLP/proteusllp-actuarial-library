@@ -340,10 +340,23 @@ class StochasticScalar(ProteusStochasticVariable):
             raise ValueError("Cannot determine stochastic simulation axis")
         if target_n_sims > 1 and any(value.n_sims != target_n_sims for value in targets):
             raise ValueError("Stochastic out= destination has incompatible n_sims")
-        is_host = host_values(self.values) or any(
-            host_values(value.values if isinstance(value, StochasticScalar) else value)
-            for value in (*args, *kwargs.values())
-        )
+
+        def requires_host(value: t.Any) -> bool:
+            """Inspect nested operands without coercing stochastic or device arrays.
+
+            Args:
+                value: Operand whose storage requirements should be inspected.
+
+            Returns:
+                Whether the operand contains values requiring host storage.
+            """
+            if isinstance(value, StochasticScalar):
+                return host_values(value.values)
+            if isinstance(value, (list, tuple)):
+                return any(requires_host(item) for item in value)
+            return host_values(value)
+
+        is_host = requires_host(self) or any(requires_host(value) for value in (*args, *kwargs.values()))
 
         def unwrapped(value: t.Any) -> t.Any:
             """Extract the numerical values used by the dispatched array function.
@@ -357,6 +370,11 @@ class StochasticScalar(ProteusStochasticVariable):
             """
             if isinstance(value, StochasticScalar):
                 return asnumpy(value.values) if is_host else value.values
+            # Sequence-taking functions must not redispatch on nested wrappers.
+            if isinstance(value, list):
+                value = [unwrapped(item) for item in value]
+            elif isinstance(value, tuple):
+                value = tuple(unwrapped(item) for item in value)
             if is_host and isinstance(value, xp.ndarray):
                 return asnumpy(value)
             return value if is_host else to_backend(value)
