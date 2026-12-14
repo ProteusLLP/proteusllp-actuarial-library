@@ -308,6 +308,13 @@ class StochasticScalar(ProteusStochasticVariable):
             ValueError: If a mutation, scenario axis, simulation count or output shape is
                 incompatible with the operation.
         """
+        # Event operands own scenario-to-event alignment. Defer before
+        # unwrapping a scalar mask or value and losing its scenario metadata.
+        if any(
+            isinstance(value, ProteusStochasticVariable) and not isinstance(value, StochasticScalar) for value in args
+        ):
+            return NotImplemented
+
         if func in (np.copyto, np.put, np.putmask, np.place):
             raise NotImplementedError("Use a controlled stochastic operation instead of raw NumPy mutation")
 
