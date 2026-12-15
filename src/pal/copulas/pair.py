@@ -986,10 +986,20 @@ class PairCopula:
             # subtracts nearly equal terms.
             a = p * (1 - p)
             q = 1 - 2 * p
-            s = 1 - v + theta * v
-            c = 2 * a * (v * theta**2 + 1 - v) + theta * (1 - 2 * a)
-            d = math.sqrt(theta) * np.sqrt(theta + 4 * a * v * (1 - v) * (1 - theta) ** 2)
-            u = np.where(q >= 0, 2 * a * s**2 / (c + q * d), (c - q * d) / (2 * (theta + a * (theta - 1) ** 2)))
+            if theta > 1:
+                # Divide the quadratic coefficients by theta**2 before
+                # evaluation, keeping every parameter-dependent factor bounded.
+                inverse = 1 / theta
+                s = v + (1 - v) * inverse
+                c = 2 * a * (v + (1 - v) * inverse**2) + inverse * (1 - 2 * a)
+                d = math.sqrt(inverse) * np.sqrt(inverse + 4 * a * v * (1 - v) * (1 - inverse) ** 2)
+                b = inverse + a * (1 - inverse) ** 2
+            else:
+                s = 1 - v + theta * v
+                c = 2 * a * (v * theta**2 + 1 - v) + theta * (1 - 2 * a)
+                d = math.sqrt(theta) * np.sqrt(theta + 4 * a * v * (1 - v) * (1 - theta) ** 2)
+                b = theta + a * (theta - 1) ** 2
+            u = np.where(q >= 0, 2 * a * s**2 / (c + q * d), (c - q * d) / (2 * b))
         else:
             u = self._solve_conditional(p, v)
         return _open_unit(1 - u if reflect_target else u)
