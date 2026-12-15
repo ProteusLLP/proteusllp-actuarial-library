@@ -1,7 +1,5 @@
-import math
 from importlib.resources import files
 
-import numpy as np
 import pandas as pd  # type: ignore
 
 import pal.maths as pnp
@@ -17,19 +15,18 @@ lobs = ["Motor", "Property", "Liability", "Marine", "Aviation"]
 df = pd.read_csv(files("pal").joinpath("data", "catastrophes", "cat_ylt.csv").open("r"), index_col=0)  # type: ignore[misc]
 # upsample the cat ylts to the correct number of simulations
 ylt_sims = 10000
-up_sample_factor = math.ceil(n_sims / ylt_sims)
-sim_index = np.array(df["sim"].values).repeat(up_sample_factor)
+sim_index = df["sim"].to_numpy()
 cat_losses = ProteusVariable(
     "lob",
     {
         lob: FreqSevSims(
             sim_index,
-            df[lob].values.repeat(up_sample_factor),  # type: ignore[misc]
-            n_sims=config.n_sims,
+            df[lob].to_numpy(),
+            n_sims=ylt_sims,
         )
         for lob in lobs
     },
-)
+).upsample(n_sims)
 
 inflation_rate = Normal(0.05, 0.02).generate()
 
