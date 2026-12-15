@@ -210,8 +210,15 @@ class ClaytonCopula(ArchimedeanCopula, _SingleParameterCopula):
         Returns:
             Clayton joint cumulative probabilities for the supplied points.
         """
-        if self.theta == 0:
+        # Below the smallest normal theta, the Gamma frailty shape can overflow.
+        # The resulting departure from independence is below double precision.
+        if self.theta < np.finfo(np.float64).tiny:
             return np.prod(points, axis=1)
+        if self.theta <= 1e-2:
+            # Keep small corrections separate from one; at this theta the
+            # powers remain finite even for the smallest positive margin.
+            increments = np.expm1(-self.theta * np.log(points))
+            return np.exp(-np.log1p(np.sum(increments, axis=1)) / self.theta)
         # C = (1 + sum(u_i^-theta - 1))^(-1/theta).
         logs = np.concatenate(
             [np.zeros((points.shape[0], 1)), _log_expm1(-self.theta * np.log(points))],
@@ -222,19 +229,20 @@ class ClaytonCopula(ArchimedeanCopula, _SingleParameterCopula):
     def _generate_unnormalised(
         self, n_sims: int | None = None, rng: RandomGenerator | None = None
     ) -> npt.NDArray[np.floating]:
-        """Generate latent samples, using log-uniform coordinates for theta above one.
+        """Generate latent samples, using log-uniform coordinates for extreme theta.
 
         Args:
             n_sims: Number of simulations on the scenario axis.
             rng: Random number generator supplying the draws.
 
         Returns:
-            Latent samples, represented as log-uniform coordinates for theta above one.
+            Latent samples, represented as log-uniform coordinates for extreme theta.
 
         Raises:
             RuntimeError: If no random generator or copula dimension is configured.
         """
-        if self.theta <= 1:
+        tiny_shape = 0 < self.theta < np.finfo(np.float64).tiny
+        if self.theta <= 1 and not tiny_shape:
             return super()._generate_unnormalised(n_sims, rng)
         if n_sims is None:
             n_sims = config.n_sims
@@ -246,6 +254,9 @@ class ClaytonCopula(ArchimedeanCopula, _SingleParameterCopula):
         if n_vars is None:
             raise RuntimeError("Subclasses of ArchimedeanCopula must set self.dimension to the number of variables")
         uniforms = _open_unit(_draw_scenarios(rng, "uniform", size=(n_vars, n_sims), scenario_axis=1))
+        if tiny_shape:
+            # The normalised Gamma frailty rounds to one in this regime.
+            return np.log(uniforms)
         boosted = rng.gamma(1 + 1 / self.theta, size=n_sims)
         mixing_uniform = _open_unit(_draw_scenarios(rng, "uniform", size=n_sims, scenario_axis=0))
         # If G ~ Gamma(1+a) and V ~ Uniform, then G*V**(1/a) ~ Gamma(a).
@@ -262,13 +273,13 @@ class ClaytonCopula(ArchimedeanCopula, _SingleParameterCopula):
         """Transform the latent samples into open uniform margins.
 
         Args:
-            unnormalised_samples: Log-uniform samples for theta above one, or
+            unnormalised_samples: Log-uniform samples for extreme theta, or
                 the usual latent ratios otherwise.
 
         Returns:
             Uniform margins on the active backend.
         """
-        if self.theta <= 1:
+        if self.theta <= 1 and self.theta >= np.finfo(np.float64).tiny:
             return super()._transform_to_uniform(unnormalised_samples)
         return _open_unit(np.exp(unnormalised_samples))
 
@@ -284,7 +295,7 @@ class ClaytonCopula(ArchimedeanCopula, _SingleParameterCopula):
         """
         if self.theta == 0:
             return np.exp(-t)
-        return (1 + t) ** (-1 / self.theta)
+        return np.exp(-np.log1p(t) / self.theta)
 
     def generate_latent_distribution(self, n_sims: int, rng: RandomGenerator) -> npt.NDArray[np.floating]:
         """Generate samples from the latent distribution.
