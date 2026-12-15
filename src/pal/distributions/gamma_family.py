@@ -665,6 +665,31 @@ class LogGamma(_SeverityFit):
         return _special_call(evaluate, u, *self._params.values())
 
 
+def _inverse_gaussian_cdf(x: t.Any, mu: t.Any, lambda_: t.Any) -> t.Any:
+    """Evaluate inverse Gaussian probabilities without an overflowing exponential.
+
+    Args:
+        x: Evaluation points on the active numerical backend.
+        mu: Positive mean parameters.
+        lambda_: Positive shape parameters.
+
+    Returns:
+        Broadcast cumulative probabilities, including support endpoints.
+    """
+    x = xp.asarray(x, dtype=float)
+    valid = (x > 0) & xp.isfinite(x)
+    safe_x = xp.where(valid, x, 1.0)
+    with np.errstate(all="ignore"):
+        root = xp.sqrt(lambda_) / xp.sqrt(safe_x)
+        a = xp.where(safe_x == mu, 0.0, root * ((safe_x - mu) / mu))
+        b = root * (safe_x / mu + 1.0)
+        # 2*lambda/mu - b**2/2 = -a**2/2. erfcx retains the
+        # finite product even when the unscaled Normal tail underflows.
+        probability = special.ndtr(a) + 0.5 * xp.exp(-0.5 * a * a) * special.erfcx(b / np.sqrt(2.0))
+    probability = xp.where(x <= 0, 0.0, xp.where(x == xp.inf, 1.0, probability))
+    return xp.where(xp.isnan(x), xp.nan, xp.clip(probability, 0.0, 1.0))
+
+
 class InverseGaussian(_SeverityFit):
     r"""Inverse Gaussian (Wald) Distribution.
 
@@ -720,10 +745,7 @@ class InverseGaussian(_SeverityFit):
             Inverse Gaussian cumulative probabilities at x.
         """
         mu, lambda_ = self._params.values()
-        sqrt_lambda_x = np.sqrt(lambda_ / x)
-        term1 = _special_call(special.ndtr, sqrt_lambda_x * (x / mu - 1))
-        term2 = np.exp(2 * lambda_ / mu) * _special_call(special.ndtr, -sqrt_lambda_x * (x / mu + 1))
-        return term1 + term2
+        return _special_call(_inverse_gaussian_cdf, x, mu, lambda_)
 
     @override
     def invcdf(self, u: DistributionParameter) -> ReturnType:
