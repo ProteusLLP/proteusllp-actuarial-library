@@ -222,7 +222,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
                     self.n_sims = value.n_sims
                 else:
                     self.n_sims = 1
-            elif isinstance(value, (ProteusStochasticVariable, ProteusVariable)):
+            elif isinstance(value, (ProteusStochasticVariable, ProteusVariable)) and not (
+                isinstance(value, StochasticScalar) and value.n_sims == 1
+            ):
                 if value.n_sims != self.n_sims:
                     if self.n_sims == 1:
                         self.n_sims = value.n_sims
