@@ -24,16 +24,16 @@ _FUNCTIONS = set(
     """
     abs absolute add all allclose any arange argmax argmin argsort array_equal
     bincount broadcast_arrays broadcast_to ceil clip concatenate copy copyto
-    cumsum divide divmod empty empty_like equal exp expm1 floor full full_like greater
-    greater_equal isclose isfinite isinf isnan less less_equal log log1p logical_and
-    logical_not logical_or max maximum mean min minimum modf multiply nan_to_num
-    negative nonzero not_equal ones ones_like power prod repeat reciprocal reshape
-    round around searchsorted sign sort sqrt square stack std subtract count_nonzero
+    count_nonzero cumprod cumsum divide empty empty_like equal exp expm1 floor full full_like
+    greater greater_equal isclose isfinite isinf isnan less less_equal log log1p
+    logical_and logical_not logical_or max maximum mean min minimum multiply
+    nan_to_num negative nonzero not_equal ones ones_like power prod repeat reshape
+    round around searchsorted sign sort sqrt square squeeze stack std subtract
     percentile remainder
-    cumprod
+    divmod modf reciprocal
     sum take transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
-    diag diagonal eye moveaxis swapaxes matmul dot einsum column_stack
+    diag diagonal eye moveaxis swapaxes matmul dot einsum column_stack vstack
     """.split()
 )
 _METHODS = {
@@ -341,6 +341,8 @@ def main() -> int:
             "tests/test_matrix_density_support.py",
             "tests/test_masked_ufunc_evaluation.py",
             "tests/test_numpy_coupling_edge_cases.py",
+            "tests/test_plackett_sampling_extremes.py",
+            "tests/test_event_array_function_dispatch.py",
             "tests/test_correlation_anderson.py",
             "tests/test_correlation_higham_strabic.py",
             "tests/test_correlation_gpu.py",
@@ -356,6 +358,7 @@ def main() -> int:
             "tests/test_uncertainty_likelihoods.py::test_mbbefd_fitted_likelihood_and_joint_uncertainty",
             "tests/test_extreme_value_small_products.py",
             "tests/test_extreme_value_probability.py",
+            "tests/test_clayton_near_independence.py",
         ]
     )
 
