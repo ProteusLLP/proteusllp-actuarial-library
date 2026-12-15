@@ -33,7 +33,7 @@ _FUNCTIONS = set(
     divmod modf reciprocal
     sum take transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
-    diag diagonal eye moveaxis swapaxes matmul dot column_stack
+    diag diagonal eye moveaxis swapaxes matmul dot column_stack vstack
     """.split()
 )
 _METHODS = {
@@ -340,6 +340,7 @@ def main() -> int:
             "tests/test_masked_ufunc_evaluation.py",
             "tests/test_numpy_coupling_edge_cases.py",
             "tests/test_count_quantile_constants.py",
+            "tests/test_plackett_sampling_extremes.py",
             "tests/test_event_array_function_dispatch.py",
             "tests/test_correlation_anderson.py",
             "tests/test_correlation_higham_strabic.py",
