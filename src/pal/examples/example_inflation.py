@@ -11,7 +11,8 @@ n_sims = 100000
 config.n_sims = n_sims
 
 csv_path = files("pal").joinpath("data", "proteus_scenario_generator", "Economics_USD_Inflation_Inflation Index.csv")
-frame = pd.read_csv(csv_path)
+with csv_path.open("r") as input_file:
+    frame = pd.read_csv(input_file)
 # The initial index is deterministic and stored once; restore it for every path.
 future = frame.loc[frame["Time"] != 0]
 initial = pd.DataFrame(
