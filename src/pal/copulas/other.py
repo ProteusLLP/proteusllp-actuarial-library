@@ -308,6 +308,11 @@ class PlackettCopula(_SingleParameterCopula):
         if self.delta == 1:
             v = w
             return np.vstack((u, v))
+        # The direct discriminant grows cubically in delta. Keep its ordinary
+        # evaluation and random draws, switching before that product overflows.
+        if self.delta > np.finfo(float).max ** (1 / 3):
+            v = PairCopula("plackett", self.delta)._inverse(w, u, first=True)
+            return np.vstack((u, v))
         a = w * (1 - w)
         delta = self.delta
         b = delta + a * (delta - 1) ** 2
