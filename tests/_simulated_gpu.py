@@ -341,6 +341,7 @@ def main() -> int:
             "tests/test_generalized_dirichlet_tail_density.py",
             "tests/test_masked_ufunc_evaluation.py",
             "tests/test_numpy_coupling_edge_cases.py",
+            "tests/test_count_quantile_constants.py",
             "tests/test_plackett_sampling_extremes.py",
             "tests/test_event_array_function_dispatch.py",
             "tests/test_correlation_anderson.py",
