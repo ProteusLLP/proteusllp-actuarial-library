@@ -327,7 +327,20 @@ def _ordered_claims(
     event_column: str,
     n_sims: int | None,
 ) -> tuple[pd.DataFrame, np.ndarray, int]:
-    """Validate and order event rows for long and wide claim tables."""
+    """Validate and order event rows for long and wide claim tables.
+
+    Args:
+        frame: Input claim table.
+        simulation_column: Column containing simulation indices.
+        event_column: Column containing event identifiers.
+        n_sims: Declared scenario count, or None to infer it.
+
+    Returns:
+        Ordered claim rows, their simulation indices and the scenario count.
+
+    Raises:
+        ValueError: If claim identifiers or the declared scenario count are invalid.
+    """
     claims = frame.loc[frame[event_column].notna()]
     if claims[[simulation_column, event_column]].duplicated().any():
         raise ValueError("Event IDs must be unique within each simulation")
@@ -364,8 +377,9 @@ def from_dataframe(
 
     Dimension columns can describe multiple nested levels in long data. Event
     rows create FreqSevSims in either long or wide tables. The optional
-    N Simulations column in long data or n_sims preserves zero-claim simulations. Imported stochastic leaves sharing the scenario axis are
-    coupled by default so that subsequent reordering preserves their existing
+    N Simulations column in long data or n_sims preserves zero-claim simulations.
+    Imported stochastic leaves sharing the scenario axis are coupled by default
+    so that subsequent reordering preserves their existing
     joint samples. Use couple=False for independent marginals. Original PAL
     coupling-group boundaries require pal.serialization.load().
 
