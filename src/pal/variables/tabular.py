@@ -62,9 +62,11 @@ class _TabularMixin:
         event_column: str = "Event",
         n_sims: int | None = None,
         couple: bool = True,
-        singleton_constants: bool = False,
     ) -> ProteusVariable[t.Any]:
-        """Read tables; couple leaves sharing the imported scenario IDs by default.
+        """Read tables and couple leaves sharing the imported scenario IDs by default.
+
+        One-row stochastic groups in long tables broadcast as constants when the
+        table contains a larger scenario axis.
 
         Args:
             data: Input data used to construct the variable.
@@ -75,8 +77,6 @@ class _TabularMixin:
             event_column: Column identifying individual events within a simulation.
             n_sims: Number of simulations on the scenario axis.
             couple: Whether to couple restored stochastic leaves.
-            singleton_constants: Treat one-row stochastic groups in long data as constants,
-                excluding them from scenario-ID matching and coupling. Other groups must share IDs.
 
         Returns:
             Variable constructed from the table, with scenario coupling when requested.
@@ -92,7 +92,6 @@ class _TabularMixin:
             event_column=event_column,
             n_sims=n_sims,
             couple=couple,
-            singleton_constants=singleton_constants,
         )
 
     def to_csv(
@@ -143,12 +142,13 @@ class _TabularMixin:
         header_rows: int | None = None,
         storage_options: t.Mapping[str, t.Any] | None = None,
         couple: bool = True,
-        singleton_constants: bool = False,
     ) -> ProteusVariable[t.Any]:
         """Import CSV from any filesystem, including PAL's MultiIndex headers.
 
         header_rows overrides automatic detection for external pandas CSV.
         Existing positional arguments for one-dimensional imports are retained.
+        One-row stochastic groups in long tables broadcast as constants when the
+        table contains a larger scenario axis.
 
         Args:
             file_name: File path or supported storage URL.
@@ -161,8 +161,6 @@ class _TabularMixin:
             header_rows: Number of header rows describing the variable dimensions.
             storage_options: Options passed to the storage filesystem.
             couple: Whether to couple restored stochastic leaves.
-            singleton_constants: Treat one-row stochastic groups in long data as constants,
-                excluding them from scenario-ID matching and coupling. Other groups must share IDs.
 
         Returns:
             Variable constructed from the CSV records.
@@ -208,7 +206,6 @@ class _TabularMixin:
             event_column=event_column,
             n_sims=n_sims,
             couple=couple,
-            singleton_constants=singleton_constants,
         )
 
     def to_parquet(
@@ -260,6 +257,9 @@ class _TabularMixin:
         couple: bool = True,
     ) -> ProteusVariable[t.Any]:
         """Read ordinary Parquet, including nested pandas MultiIndex columns.
+
+        One-row stochastic groups in long tables broadcast as constants when the
+        table contains a larger scenario axis.
 
         Args:
             file_name: File path or supported storage URL.

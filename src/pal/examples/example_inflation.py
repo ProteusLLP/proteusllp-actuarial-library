@@ -10,7 +10,7 @@ config.n_sims = n_sims
 
 csv_path = files("pal").joinpath("data", "proteus_scenario_generator", "Economics_USD_Inflation_Inflation Index.csv")
 with csv_path.open("rb") as input_file:
-    inflation_index = ProteusVariable.from_csv(input_file, "Time", "Index", singleton_constants=True)
+    inflation_index = ProteusVariable.from_csv(input_file, "Time", "Index")
 # upsample the inflation index to the correct number of simulations
 upsampled_inflation_index = inflation_index.upsample(n_sims)
 

@@ -220,8 +220,8 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
         # Ensure that values is a mapping type
         if not isinstance(values, dict):  # type: ignore[redundant-expr]
             raise TypeError(f"Expected a mapping (dict-like) for 'values', got {type(values).__name__}")
-        # check the number of simulations in each variable
         self.n_sims = None
+        has_constant = False
         for value in (
             self.values.values() if isinstance(self.values, dict) else self.values  # type: ignore[reportUnknownMemberType]
         ):
@@ -233,17 +233,15 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
                         self._dimension_set.add(dimension)
                         self.dimensions.append(dimension)
 
-            if self.n_sims is None:
-                if isinstance(value, (ProteusStochasticVariable, ProteusVariable)):
-                    self.n_sims = value.n_sims
-                else:
-                    self.n_sims = 1
-            elif isinstance(value, (ProteusStochasticVariable, ProteusVariable)) and not _is_broadcast_constant(value):
-                if value.n_sims != self.n_sims:
-                    if self.n_sims == 1:
-                        self.n_sims = value.n_sims
-                    else:
-                        raise ValueError("Number of simulations do not match.")
+            if not isinstance(value, (ProteusStochasticVariable, ProteusVariable)) or _is_broadcast_constant(value):
+                has_constant = True
+            elif self.n_sims is None:
+                self.n_sims = value.n_sims
+            elif value.n_sims != self.n_sims:
+                raise ValueError("Number of simulations do not match.")
+
+        if self.n_sims is None and has_constant:
+            self.n_sims = 1
 
     def __len__(self) -> int:
         """Return the number of elements in the variable.

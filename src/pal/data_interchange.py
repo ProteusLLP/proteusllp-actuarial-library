@@ -254,9 +254,7 @@ def _nested_variable(values: dict[tuple[str, ...], t.Any], dimension_columns: Se
     return build((), 0)
 
 
-def _couple_imported(
-    variable: ProteusVariable[t.Any], *, couple: bool, singleton_constants: bool = False
-) -> ProteusVariable[t.Any]:
+def _couple_imported(variable: ProteusVariable[t.Any], *, couple: bool) -> ProteusVariable[t.Any]:
     """Preserve the joint scenario axis when importing a table as one dataset.
 
     A shared simulation ID identifies a joint scenario, not a particular
@@ -266,15 +264,16 @@ def _couple_imported(
     Args:
         variable: PAL variable to convert or serialize.
         couple: Whether to couple restored stochastic leaves to maintain simulation alignment.
-        singleton_constants: Whether to exclude one-value scalars from scenario coupling.
 
     Returns:
         The same variable, with its stochastic leaves coupled when requested.
     """
     if couple:
-        leaves = [value for _, value in _leaves(variable) if isinstance(value, ProteusStochasticVariable)]
-        if singleton_constants:
-            leaves = [value for value in leaves if not (isinstance(value, StochasticScalar) and value.n_sims == 1)]
+        leaves = [
+            value
+            for _, value in _leaves(variable)
+            if isinstance(value, ProteusStochasticVariable) and value.n_sims == variable.n_sims
+        ]
         if len(leaves) > 1:
             couple_stochastic_results(leaves)
     return variable
@@ -338,16 +337,16 @@ def from_dataframe(
     n_sims_column: str = _COUNT,
     n_sims: int | None = None,
     couple: bool = True,
-    singleton_constants: bool = False,
 ) -> ProteusVariable[t.Any]:
     """Import wide, long or MultiIndex data, with selectable column mappings.
 
     Dimension columns can describe multiple nested levels in long data. Event
     rows create FreqSevSims; the optional N Simulations column keeps zero-claim
-    simulations. Imported stochastic leaves sharing the scenario axis are
-    coupled by default so that subsequent reordering preserves their existing
-    joint samples. Use couple=False for independent marginals. Original PAL
-    coupling-group boundaries require pal.serialization.load().
+    simulations. On a larger scenario axis, a one-row stochastic group is
+    a scalar constant that broadcasts across scenarios. The other stochastic
+    groups must share simulation IDs and are coupled by default. Use couple=False
+    for independent marginals. Original PAL coupling-group boundaries require
+    pal.serialization.load().
 
     Args:
         frame: Data frame containing the records to convert.
@@ -365,8 +364,6 @@ def from_dataframe(
         n_sims: Total simulation count for frequency-severity leaves, overriding
             stored counts and including simulations with no claims.
         couple: Whether to couple restored stochastic leaves to maintain simulation alignment.
-        singleton_constants: Treat one-row stochastic groups in long data as constants,
-            excluding them from scenario-ID matching and coupling. Other groups must share IDs.
 
     Returns:
         A reconstructed variable hierarchy, preserving the joint scenario axis
@@ -423,7 +420,7 @@ def from_dataframe(
         raise ValueError(f"Missing simulation column {simulation_column!r}")
 
     leaves: dict[tuple[str, ...], t.Any] = {}
-    reference_sims: np.ndarray | None = None
+    simulation_ids: list[np.ndarray] = []
     for raw_path, group in frame.groupby(dimensions, sort=False, dropna=False):
         path_values = raw_path if isinstance(raw_path, tuple) else (raw_path,)
         path: list[str] = []
@@ -485,15 +482,12 @@ def from_dataframe(
             if simulation_column is None:
                 raise ValueError("Stochastic input requires a simulation column")
             samples = group.loc[group[simulation_column].notna()]
+            if 0 < len(samples) < len(group):
+                raise ValueError("Stochastic rows must have a simulation ID")
             if samples[simulation_column].duplicated().any():
                 raise ValueError("Duplicate simulation ID for a dimension label")
             ordered = samples.sort_values(simulation_column)
-            ids = ordered[simulation_column].to_numpy()
-            if not (singleton_constants and len(ids) == 1):
-                if reference_sims is None:
-                    reference_sims = ids
-                elif not np.array_equal(reference_sims, ids):
-                    raise ValueError("All dimension labels must have the same simulation IDs")
+            simulation_ids.append(ordered[simulation_column].to_numpy())
             if stored_n_sims is not None and len(ordered) != stored_n_sims:
                 raise ValueError("Stochastic data does not match its stored simulation count")
             leaves[tuple(path)] = StochasticScalar(
@@ -506,6 +500,8 @@ def from_dataframe(
         else:
             raise ValueError(f"Unknown value kind {kind!r}")
 
-    return _couple_imported(
-        _nested_variable(leaves, dimensions), couple=couple, singleton_constants=singleton_constants
-    )
+    variable = _nested_variable(leaves, dimensions)
+    scenario_ids = [ids for ids in simulation_ids if len(ids) == variable.n_sims]
+    if scenario_ids and any(not np.array_equal(scenario_ids[0], ids) for ids in scenario_ids[1:]):
+        raise ValueError("All dimension labels must have the same simulation IDs")
+    return _couple_imported(variable, couple=couple)
