@@ -173,9 +173,12 @@ the same economic and catastrophe conditions. If PAL later reorders scenarios
 for one variable, its corresponding values in other variables from that
 scenario should move together.
 
-By default, PAL puts all stochastic leaves **imported in one call** into
-one coupling group, because they share the scenario axis. This preserves
-their joint simulated outcomes during subsequent reordering.
+By default, PAL couples stochastic leaves that share a scenario axis within
+one import. This preserves their joint outcomes during subsequent reordering.
+In long-form data, a one-row stochastic group must use simulation ID `0`.
+On a larger scenario axis, this value broadcasts as a constant and stays
+outside the coupling group. Groups with multiple simulations must share the
+same simulation IDs.
 
 <!--pytest-codeblocks:cont-->
 
