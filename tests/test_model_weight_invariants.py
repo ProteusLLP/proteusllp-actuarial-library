@@ -66,6 +66,19 @@ def test_explicit_scenario_choices_preserve_selected_component_semantics() -> No
     assert result.coupled_variable_group is indices.coupled_variable_group
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("probability", [0.0, 0.5, 1.0])
+def test_scalar_quantile_with_only_inactive_stochastic_parameters(reverse, probability):
+    unused_location = StochasticScalar([2.0, 3.0])
+    active, inactive = Uniform(0, 1), Normal(unused_location, 1)
+    components, weights = ([inactive, active], [0, 1]) if reverse else ([active, inactive], [1, 0])
+    result = WeightedDistribution(components, weights).invcdf(probability)
+    assert result.n_sims == 2
+    assert_array_equal(result.values, [probability, probability])
+    assert result.coupled_variable_group is unused_location.coupled_variable_group
+    assert_array_equal(unused_location.values, [2.0, 3.0])
+
+
 def test_large_user_fit_weights_are_normalized() -> None:
     """Fitting uses the same stable model-weight normalization as construction."""
     result = WeightedDistribution.fit([1, 2, 3, 4, 5, 6, 8, 10], [Gamma, Exponential], model_weights=[1e308, 1e308])

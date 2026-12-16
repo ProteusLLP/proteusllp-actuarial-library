@@ -349,6 +349,8 @@ class WeightedDistribution(DistributionBase):
         # The mixture quantile lies between positive-weight component
         # quantiles at the same probability. No guess at a support bound needed.
         internal = xp.clip(probabilities, np.finfo(float).eps, 1 - np.finfo(float).eps)
+        if n_sims is not None:
+            internal = xp.broadcast_to(internal, (n_sims,))
         components = tuple(
             component for weight, component in zip(self.weights, self._components(), strict=True) if weight > 0
         )
