@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from pal import StochasticScalar
+from pal import FreqSevSims, StochasticScalar
 from pal._maths import asnumpy, xp
 
 
@@ -187,3 +187,36 @@ def test_stack_keyword_arrays_preserves_output_identity(device_output):
     result = np.stack(arrays=[left, right], out=output, casting="no")
     assert result is output
     np.testing.assert_array_equal(asnumpy(output), [[1.0, 2.0], [3.0, 4.0]])
+
+
+@pytest.mark.parametrize("event_input", [False, True])
+@pytest.mark.parametrize("function", [np.sum, np.mean])
+def test_numeric_dtype_descriptors_preserve_reduction_values(event_input, function):
+
+    source = FreqSevSims([0, 0, 2], [1.0, 2.0, 4.0], 4) if event_input else StochasticScalar([1.0, 2.0, 4.0, 0.0])
+    result = function(source, dtype="float64")
+    assert result == (7.0 if function is np.sum else 1.75)
+
+
+@pytest.mark.skipif(xp is np, reason="Requires the GPU backend")
+@pytest.mark.parametrize("event_input", [False, True])
+def test_reduction_numeric_dtype_options_do_not_copy_device_arrays(event_input, monkeypatch):
+
+    source = FreqSevSims([0, 0, 2], [1.0, 2.0, 4.0], 4) if event_input else StochasticScalar([1.0, 2.0, 4.0, 0.0])
+
+    def reject_host_copy(*args, **kwargs):
+        pytest.fail("Numeric reduction dtype copied device arrays to the host")
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(xp, "asnumpy", reject_host_copy)
+        assert np.sum(source, dtype="float64") == 7.0
+        assert np.sum(source, None, "float64") == 7.0
+        assert np.mean(source, dtype="float64") == 1.75
+
+
+def test_object_dtype_requests_still_use_host_storage():
+    source = StochasticScalar([1.0, 2.0, 4.0, 0.0])
+    assert np.sum(source, dtype="object") == 7.0
+    result = np.stack(arrays=[source, source], dtype="object")
+    assert isinstance(result, np.ndarray)
+    assert result.dtype.kind == "O"

@@ -66,6 +66,8 @@ def host_values(values: t.Any) -> bool:
     Returns:
         True if the input requires host storage, otherwise False.
     """
+    if isinstance(values, np.dtype):
+        return values.kind in "USMmO"
     if isinstance(values, np.ndarray):
         return values.dtype.kind in "USMmO"
     if isinstance(values, (str, bytes, dt.date, np.datetime64, np.timedelta64)):

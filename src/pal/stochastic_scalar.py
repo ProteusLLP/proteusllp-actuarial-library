@@ -319,6 +319,10 @@ class StochasticScalar(ProteusStochasticVariable):
             raise NotImplementedError("Use a controlled stochastic operation instead of raw NumPy mutation")
 
         kwargs = dict(kwargs)
+        if kwargs.get("dtype") is not None:
+            kwargs["dtype"] = np.dtype(kwargs["dtype"])
+        if func in (np.sum, np.mean) and len(args) > 2 and args[2] is not None:
+            args = (*args[:2], np.dtype(args[2]), *args[3:])
         if func in (np.concatenate, np.stack) and not args and "arrays" in kwargs:
             args = (kwargs.pop("arrays"),)
         if func is np.nan_to_num and not kwargs.get("copy", args[1] if len(args) > 1 else True):

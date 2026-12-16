@@ -811,6 +811,10 @@ class FreqSevSims(_ProteusStochasticVariable):
             raise NotImplementedError(f"Function {func.__name__} not supported")
 
         kwargs = dict(kwargs)
+        if kwargs.get("dtype") is not None:
+            kwargs["dtype"] = np.dtype(kwargs["dtype"])
+        if func in (np.sum, np.mean) and len(args) > 2 and args[2] is not None:
+            args = (*args[:2], np.dtype(args[2]), *args[3:])
         output_index = 2 if func is np.round else 3 if func in (np.sum, np.mean) else None
         has_keyword_out = "out" in kwargs
         output = kwargs.pop("out", None)
