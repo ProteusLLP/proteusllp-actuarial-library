@@ -134,3 +134,23 @@ def test_inverse_gaussian_subnormal_rows_preserve_device_and_coupling():
     assert isinstance(result.values, xp.ndarray)
     np.testing.assert_array_equal(asnumpy(result.values), [np.nextafter(0.0, 1.0), np.nextafter(0.0, 1.0), 0.0])
     assert result.coupled_variable_group is point.coupled_variable_group is shape.coupled_variable_group
+
+
+@pytest.mark.parametrize("mean,shape", [(np.inf, 1.0), (1.0, np.inf), (np.inf, np.inf), (-np.inf, 1.0), (1.0, -np.inf)])
+@pytest.mark.parametrize("point", [-1.0, 0.0, 1.0, np.inf])
+def test_inverse_gaussian_nonfinite_parameters_are_invalid(mean, shape, point):
+    assert np.isnan(InverseGaussian(mean, shape).cdf(point))
+
+
+def test_inverse_gaussian_infinite_parameters_do_not_hide_in_stochastic_endpoints():
+    mean = StochasticScalar([1.0, np.inf, 1.0, np.inf])
+    shape = StochasticScalar([1000.0, 1000.0, np.inf, np.inf])
+    points = StochasticScalar([np.inf, 0.0, 1.0, np.inf])
+    result = InverseGaussian(mean, shape).cdf(points)
+    np.testing.assert_array_equal(asnumpy(result.values), [1.0, np.nan, np.nan, np.nan])
+    assert (
+        result.coupled_variable_group
+        is mean.coupled_variable_group
+        is shape.coupled_variable_group
+        is points.coupled_variable_group
+    )

@@ -679,7 +679,7 @@ def _inverse_gaussian_cdf(x: t.Any, mu: t.Any, lambda_: t.Any) -> t.Any:
     x = xp.asarray(x, dtype=float)
     mu = xp.asarray(mu, dtype=float)
     lambda_ = xp.asarray(lambda_, dtype=float)
-    valid_parameters = (mu > 0) & (lambda_ > 0)
+    valid_parameters = (mu > 0) & (lambda_ > 0) & xp.isfinite(mu) & xp.isfinite(lambda_)
     valid = (x > 0) & xp.isfinite(x)
     safe_x = xp.where(valid, x, 1.0)
     with np.errstate(all="ignore"):
@@ -748,7 +748,8 @@ class InverseGaussian(_SeverityFit):
             x: Evaluation point, or stochastic evaluation points aligned with the model simulations.
 
         Returns:
-            Inverse Gaussian cumulative probabilities at x.
+            Inverse Gaussian cumulative probabilities at x. Nonpositive or nonfinite
+            parameters produce NaN.
         """
         mu, lambda_ = self._params.values()
         return _special_call(_inverse_gaussian_cdf, x, mu, lambda_)
