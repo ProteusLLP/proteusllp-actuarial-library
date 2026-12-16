@@ -19,7 +19,39 @@ from .families import _other_families, _supported_families
 from .gb2 import _fit_gb2
 from .likelihood import _log_likelihood, _prepare
 from .optimization import _boundary_warnings, _minimize, _with_uncertainty
-from .results import _T, FitResult, OptimizerMethod, UncertaintyMethod, _FitMethod
+from .results import _T, FitResult, FitResultWithUncertainty, OptimizerMethod, UncertaintyMethod, _FitMethod
+
+
+@t.overload
+def fit_distribution(
+    distribution: type[_T],
+    observations: t.Sequence[float] | np.ndarray,
+    *,
+    threshold: float = 0.0,
+    censored: t.Sequence[bool] | np.ndarray | None = None,
+    weights: t.Sequence[float] | np.ndarray | None = None,
+    free_location: bool = False,
+    optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+    optimizer_options: t.Mapping[str, t.Any] | None = None,
+    initial_parameters: t.Mapping[str, float] | None = None,
+    uncertainty_method: t.Literal[UncertaintyMethod.ASYMPTOTIC, "asymptotic"],
+) -> FitResultWithUncertainty[_T]: ...
+
+
+@t.overload
+def fit_distribution(
+    distribution: type[_T],
+    observations: t.Sequence[float] | np.ndarray,
+    *,
+    threshold: float = 0.0,
+    censored: t.Sequence[bool] | np.ndarray | None = None,
+    weights: t.Sequence[float] | np.ndarray | None = None,
+    free_location: bool = False,
+    optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+    optimizer_options: t.Mapping[str, t.Any] | None = None,
+    initial_parameters: t.Mapping[str, float] | None = None,
+    uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
+) -> FitResult[_T]: ...
 
 
 def fit_distribution(
@@ -33,7 +65,7 @@ def fit_distribution(
     optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
     optimizer_options: t.Mapping[str, t.Any] | None = None,
     initial_parameters: t.Mapping[str, float] | None = None,
-    uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+    uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
 ) -> FitResult[_T]:
     """Fit a supported PAL distribution by maximum likelihood.
 
@@ -106,7 +138,9 @@ def fit_distribution(
         raise ValueError("free_location is supported only for GPD")
     if free_location and threshold > 0:
         raise ValueError("The GPD location is not identifiable from a left-truncated sample")
-    x, c, w = _prepare(observations, threshold, censored, weights, allow_any_real=family is _distributions.GEV)
+    x, c, w = _prepare(
+        observations, threshold, censored, weights, allow_any_real=family in (_distributions.GEV, _distributions.Gumbel)
+    )
     if initial_parameters is not None and family in (_distributions.Pareto, _distributions.Exponential):
         raise ValueError(f"{family.__name__} uses an analytical fit and does not require initial_parameters")
     if family is not _distributions.Exponential and np.ptp(x) == 0:

@@ -10,5 +10,6 @@ from .excess import empirical_mean_excess as empirical_mean_excess
 from .excess import mean_excess as mean_excess
 from .fit import fit_distribution as fit_distribution
 from .results import FitResult as FitResult
+from .results import FitResultWithUncertainty as FitResultWithUncertainty
 from .results import OptimizerMethod as OptimizerMethod
 from .results import UncertaintyMethod as UncertaintyMethod

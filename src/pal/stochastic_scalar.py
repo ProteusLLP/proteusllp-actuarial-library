@@ -212,6 +212,14 @@ class StochasticScalar(ProteusStochasticVariable):
 
         # Calculate without touching destinations. Invalid shapes or ufunc errors
         # must not mutate data or join coupling groups.
+        if (
+            method == "__call__"
+            and (is_host or xp is np)
+            and not (isinstance(raw_mask, (bool, np.bool_)) and bool(raw_mask))
+        ):
+            # NumPy masks suppress evaluation errors as well as output writes.
+            kwargs["where"] = asnumpy(raw_mask)
+            kwargs["out"] = (None,) * ufunc.nout
         calculated = getattr(operation, method)(*prepared_inputs, **kwargs)
         values = calculated if isinstance(calculated, tuple) else (calculated,)
 
@@ -300,6 +308,13 @@ class StochasticScalar(ProteusStochasticVariable):
             ValueError: If a mutation, scenario axis, simulation count or output shape is
                 incompatible with the operation.
         """
+        # Event operands own scenario-to-event alignment. Defer before
+        # unwrapping a scalar mask or value and losing its scenario metadata.
+        if any(
+            isinstance(value, ProteusStochasticVariable) and not isinstance(value, StochasticScalar) for value in args
+        ):
+            return NotImplemented
+
         if func in (np.copyto, np.put, np.putmask, np.place):
             raise NotImplementedError("Use a controlled stochastic operation instead of raw NumPy mutation")
 

@@ -191,7 +191,7 @@ def test_fitting_argument_documentation_follows_signature_order():
     """Keep public fitting docstrings in the same order as the callable signatures."""
     import ast
 
-    from scripts.check_docstrings import ARGUMENT_SECTIONS, ROOT, section_entries
+    from scripts.check_docstrings import ARGUMENT_SECTIONS, ROOT, decorator_name, section_entries
 
     source = ROOT / "src" / "pal"
     paths = [
@@ -204,6 +204,8 @@ def test_fitting_argument_documentation_follows_signature_order():
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             if node.name not in {"fit", "fit_distribution", "fit_remaining"}:
+                continue
+            if any(decorator_name(decorator) == "overload" for decorator in node.decorator_list):
                 continue
             args = node.args
             expected = [a.arg for a in (*args.posonlyargs, *args.args)]

@@ -50,6 +50,29 @@ portfolio = ProteusVariable(
 
 Variable containers support numpy operations and can be added, multiplied together etc. Operations involving multiple variable containers will attempt to match on dictionary labels.
 
+### Logical reductions
+
+Use `any()` and `all()` to test whether at least one or every entry along
+the outer named dimension satisfies a condition, separately for each simulation.
+For nested containers, the remaining dimensions are retained.
+
+```python
+from pal import ProteusVariable, StochasticScalar
+
+loss_ratios = ProteusVariable("class", {
+    "Motor": StochasticScalar([0.9, 1.1, 1.2]),
+    "Property": StochasticScalar([0.8, 0.7, 1.3]),
+})
+
+print("Probability of at least one loss-making class:", (loss_ratios > 1).any().mean())
+print("Probability of all classes making a loss:", (loss_ratios > 1).all().mean())
+```
+
+The resulting boolean stochastic scalars retain their simulation coupling.
+Calling `any()` or `all()` again on a stochastic scalar reduces across
+its simulations to a single boolean. For a container of ordinary numerical
+scalars, the first reduction already returns a boolean.
+
 ### Date and categorical simulations
 
 Simulated values can represent claim dates, regions, policy types and other

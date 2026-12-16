@@ -28,6 +28,7 @@ import numpy as np
 
 from pal import distributions
 from pal._maths import xp
+from pal.couplings import couple_stochastic_results
 from pal.stochastic_scalar import StochasticScalar
 
 RiskProfileType = Literal["loss", "profit"]
@@ -97,6 +98,25 @@ class RiskMeasureResult:
         return f"RiskMeasureResult(value={self._value:.6f})"
 
 
+def _risk_measure_result(
+    value: float,
+    weights: StochasticScalar,
+    risk_profile: StochasticScalar,
+) -> RiskMeasureResult:
+    """Link completed allocation weights to their original loss scenarios.
+
+    Args:
+        value: Computed risk measure.
+        weights: Completed per-simulation allocation weights.
+        risk_profile: Source profile whose scenario ordering the weights follow.
+
+    Returns:
+        Risk measure with weights that follow subsequent scenario reordering.
+    """
+    couple_stochastic_results((weights,), (risk_profile,))
+    return RiskMeasureResult(value, weights)
+
+
 def _spectral_risk_measure(
     risk_profile: StochasticScalar,
     weight_fn: Callable[[StochasticScalar], StochasticScalar],
@@ -129,7 +149,7 @@ def _spectral_risk_measure(
         weights = normalized[n_sims - 1 - ranks]
     weights_ss = StochasticScalar(weights)
     value = float(xp.mean(risk_profile.values * weights_ss.values))
-    return RiskMeasureResult(value, weights_ss)
+    return _risk_measure_result(value, weights_ss, risk_profile)
 
 
 def proportional_hazards_transform(
@@ -312,7 +332,8 @@ def tvar(
     Note that TVaR is the only spectral risk measure whose
     risk spectrum is not continuous, which can lead to
     instability in capital allocation for small simulation
-    counts.
+    counts. Observations intersected by the percentile boundary
+    contribute in proportion to their included probability mass.
 
     References:
         Acerbi, C. and Tasche, D. (2002). "On the coherence of
@@ -339,21 +360,7 @@ def tvar(
     if not (0 <= percentile <= 100):
         raise ValueError("percentile must be between 0 and 100")
 
-    n = risk_profile.n_sims
-    alpha = percentile / 100
-    start = int(np.ceil(alpha * n))
-    if start >= n:
-        # Degenerate tail: TVaR(100) = max (loss) / min (profit).
-        return svar(risk_profile, 100, 100, risk_profile_type)
-
-    # Choose a cutoff on the helper's u-grid so exactly the worst (n-start)
-    # simulations receive non-zero weight.
-    cutoff = (start - 0.5) / n
-    return _spectral_risk_measure(
-        risk_profile,
-        lambda u: np.where(u > cutoff, 1.0, 0.0),  # type: ignore
-        risk_profile_type,
-    )
+    return svar(risk_profile, percentile, 100, risk_profile_type)
 
 
 def var(
@@ -511,9 +518,12 @@ def exponential_transform(
     Returns:
         Exponential-distortion risk measure and its allocation weights.
     """
+    n = risk_profile.n_sims
+    # A common factor cancels in normalization; keep the largest exponent zero.
+    anchor = (n - 0.5) / n if gamma >= 0 else 0.5 / n
     return _spectral_risk_measure(
         risk_profile,
-        lambda u: np.exp(gamma * u),  # type: ignore
+        lambda u: np.exp(gamma * (u - anchor)),  # type: ignore
         risk_profile_type,
     )
 
@@ -550,6 +560,9 @@ def svar(
             0 & \text{otherwise}
         \\end{cases}
 
+    Boundary observations contribute in proportion to their
+    probability mass inside the interval.
+
     When ``lower == upper`` the interval collapses to a point
     and the measure reduces to VaR (a single order statistic).
 
@@ -583,32 +596,24 @@ def svar(
         weights_arr = xp.where(mask, float(n), 0.0)
         weights = StochasticScalar(weights_arr)
         value = float(xp.mean(risk_profile.values * weights_arr))
-        return RiskMeasureResult(value, weights)
+        return _risk_measure_result(value, weights, risk_profile)
 
-    start = int(np.ceil(lower_q * n))
-    end = int(np.ceil(upper_q * n))
+    start = lower_q * n
+    end = upper_q * n
     if end <= start:
-        # Can occur for small n with a narrow window; fall back to VaR at upper.
-        target_rank = min(int(upper_q * n), n - 1)
-        if risk_profile_type == "loss":
-            mask = ranks.values == target_rank
-        else:
-            mask = ranks.values == (n - 1 - target_rank)
-        weights_arr = xp.where(mask, float(n), 0.0)
-        weights = StochasticScalar(weights_arr)
-        value = float(xp.mean(risk_profile.values * weights_arr))
-        return RiskMeasureResult(value, weights)
+        # Distinct percentile bounds can coincide at floating-point precision.
+        return svar(risk_profile, upper, upper, risk_profile_type)
 
-    # Choose cutoffs on the helper's u-grid so we select exactly the order
-    # statistics in ranks [start, end). This matches the docstring interval
-    # (lower, upper] on the u-grid.
-    lower_cutoff = (start - 0.5) / n
-    upper_cutoff = (end - 0.5) / n
-    return _spectral_risk_measure(
-        risk_profile,
-        lambda u: np.where((u > lower_cutoff) & (u <= upper_cutoff), 1.0, 0.0),  # type: ignore
-        risk_profile_type,
-    )
+    # Integrate the empirical quantile function: each order statistic occupies
+    # one unit-width bin on the rank axis, including partial boundary bins.
+    bins = xp.arange(n, dtype=float)
+    overlap = xp.maximum(xp.minimum(bins + 1, end) - xp.maximum(bins, start), 0.0)
+    normalized = overlap / xp.mean(overlap)
+    ordered_ranks = ranks.values if risk_profile_type == "loss" else n - 1 - ranks.values
+    weights_arr = normalized[ordered_ranks]
+    weights = StochasticScalar(weights_arr)
+    value = float(xp.mean(risk_profile.values * weights_arr))
+    return _risk_measure_result(value, weights, risk_profile)
 
 
 # =============================================
@@ -673,7 +678,7 @@ def standard_deviation_principle(
     else:
         weights_arr = xp.ones(risk_profile.n_sims)
     weights = StochasticScalar(weights_arr)
-    return RiskMeasureResult(value, weights)
+    return _risk_measure_result(value, weights, risk_profile)
 
 
 def percentile_layer(
@@ -772,7 +777,7 @@ def percentile_layer(
 
     weights = StochasticScalar(weights_arr)
     value = float(xp.mean(values * weights_arr))
-    return RiskMeasureResult(value, weights)
+    return _risk_measure_result(value, weights, risk_profile)
 
 
 if __name__ == "__main__":

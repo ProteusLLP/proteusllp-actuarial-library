@@ -12,8 +12,8 @@ from .._gig import _gig_log_probabilities
 from .._maths import scalar_or_array, special, xp
 from .._severity_probability import _inverse_weibull_terms
 from ..couplings import couple_stochastic_results, validate_stochastic_axes
-from ..fitting import OptimizerMethod, UncertaintyMethod, fit_distribution, mean_excess
-from ..fitting_remaining import fit_remaining, mean_excess_remaining
+from ..fitting import mean_excess
+from ..fitting_remaining import mean_excess_remaining
 from ..qmc import (
     _rng_value,
     _sample_generalized_inverse_gaussian,
@@ -25,7 +25,6 @@ from ..stochastic_scalar import StochasticScalar
 from ..types import DistributionParameter, RandomGenerator
 
 if t.TYPE_CHECKING:
-    from ..fitting import FitResult
     from ..multivariate_distributions import Dirichlet as Dirichlet
     from ..multivariate_distributions import GeneralizedDirichlet as GeneralizedDirichlet
     from ..multivariate_distributions import InverseWishart as InverseWishart
@@ -39,10 +38,10 @@ if t.TYPE_CHECKING:
     from ..multivariate_distributions import Wishart as Wishart
 from ..qmc import RandomizedQMCGenerator  # noqa: F401  (forward reference in RandomGenerator)
 from ._common import ReturnType, _special_call
-from .base import DistributionBase
+from ._fit_base import _AnalyticalSeverityFit, _ContinuousFit, _SeverityFit
 
 
-class Gamma(DistributionBase):
+class Gamma(_SeverityFit):
     r"""Gamma Distribution.
 
     The cumulative distribution function (CDF) is:
@@ -55,52 +54,6 @@ class Gamma(DistributionBase):
     lower incomplete gamma function, :math:`\alpha` is the shape parameter,
     :math:`\theta` is the scale parameter, and :math:`\mu` is the location parameter.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[Gamma]:
-        """Fit this distribution by maximum likelihood, with truncation and censoring.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return the theoretical mean loss in excess of the attachment.
@@ -172,7 +125,7 @@ class Gamma(DistributionBase):
         return StochasticScalar(_sample_shifted_gamma(rng, n_sims, alpha, theta, loc))
 
 
-class TransformedGamma(DistributionBase):
+class TransformedGamma(_SeverityFit):
     r"""Transformed Gamma (generalized Gamma) distribution.
 
     If :math:`G\sim\mathrm{Gamma}(\alpha,1)`, then
@@ -204,52 +157,6 @@ class TransformedGamma(DistributionBase):
             raw = xp.asarray(value.values if isinstance(value, StochasticScalar) else value)
             if not bool(xp.all(xp.isfinite(raw) & (raw > 0))):
                 raise ValueError(f"{name} must be positive and finite")
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[TransformedGamma]:
-        """Fit the three positive parameters with location fixed at zero.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return the conditional mean excess.
@@ -337,7 +244,7 @@ class TransformedGamma(DistributionBase):
         return StochasticScalar(_rng_value(loc, rng) + _rng_value(theta, rng) * samples ** (1 / _rng_value(tau, rng)))
 
 
-class InverseTransformedGamma(DistributionBase):
+class InverseTransformedGamma(_SeverityFit):
     r"""Inverse transformed Gamma (inverse generalized Gamma) distribution.
 
     If :math:`G\sim\mathrm{Gamma}(\alpha,1)`, then
@@ -370,52 +277,6 @@ class InverseTransformedGamma(DistributionBase):
             raw = xp.asarray(value.values if isinstance(value, StochasticScalar) else value)
             if not bool(xp.all(xp.isfinite(raw) & (raw > 0))):
                 raise ValueError(f"{name} must be positive and finite")
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[InverseTransformedGamma]:
-        """Fit the three positive parameters with location fixed at zero.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return the conditional mean excess.
@@ -506,7 +367,7 @@ class InverseTransformedGamma(DistributionBase):
         return StochasticScalar(_rng_value(loc, rng) + _rng_value(theta, rng) * samples ** (-1 / _rng_value(tau, rng)))
 
 
-class NonCentralChiSquared(DistributionBase):
+class NonCentralChiSquared(_ContinuousFit):
     r"""Noncentral chi-squared distribution.
 
     The noncentral chi-squared distribution with degrees of freedom
@@ -544,50 +405,6 @@ class NonCentralChiSquared(DistributionBase):
         Random generation supports both CPU and GPU execution. CDF and inverse
         CDF evaluation are currently supported on the CPU only.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        threshold: float | None = None,
-    ) -> FitResult[NonCentralChiSquared]:
-        """Estimate distribution parameters from observed values.
-
-        Args:
-            observations: Finite nonnegative observations or right-censoring limits.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            threshold: Optional left-truncation level; None (default) means no truncation.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_remaining(
-            cls,
-            observations,
-            weights=weights,
-            censored=censored,
-            threshold=threshold,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return conditional expected numeric excess above an attachment.
@@ -690,7 +507,7 @@ class NonCentralChiSquared(DistributionBase):
         return StochasticScalar(_sample_rng(rng, "noncentral_chisquare", n_sims, df, nonc))
 
 
-class InverseGamma(DistributionBase):
+class InverseGamma(_SeverityFit):
     r"""Inverse Gamma Distribution.
 
     The cumulative distribution function (CDF) is:
@@ -705,52 +522,6 @@ class InverseGamma(DistributionBase):
     :math:`\alpha > 0` is the shape parameter, :math:`\theta > 0` is the
     scale parameter, and :math:`\mu` is the location parameter.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[InverseGamma]:
-        """Estimate distribution parameters by maximum likelihood.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return the theoretical mean loss in excess of the attachment.
@@ -805,7 +576,7 @@ class InverseGamma(DistributionBase):
         return t.cast(ReturnType, np.divide(theta, _special_call(special.gammainccinv, alpha, u)) + loc)
 
 
-class LogGamma(DistributionBase):
+class LogGamma(_SeverityFit):
     r"""Log-gamma severity distribution, with log(X) gamma distributed.
 
     For X >= 1, F(x) = P(Y <= log(x)) where Y follows a Gamma
@@ -821,52 +592,6 @@ class LogGamma(DistributionBase):
             beta: Positive scale of the underlying log-loss gamma variable.
         """
         super().__init__(alpha=alpha, beta=beta)
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[LogGamma]:
-        """Estimate a log-gamma distribution by maximum likelihood.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return the expected loss in excess of the given threshold.
@@ -940,7 +665,7 @@ class LogGamma(DistributionBase):
         return _special_call(evaluate, u, *self._params.values())
 
 
-class InverseGaussian(DistributionBase):
+class InverseGaussian(_SeverityFit):
     r"""Inverse Gaussian (Wald) Distribution.
 
     The cumulative distribution function (CDF) is:
@@ -959,52 +684,6 @@ class InverseGaussian(DistributionBase):
     The inverse Gaussian distribution is widely used in operational risk modeling
     (Basel II) and for first passage time problems.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[InverseGaussian]:
-        """Estimate distribution parameters by maximum likelihood.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return the theoretical mean loss in excess of the attachment.
@@ -1089,7 +768,7 @@ class InverseGaussian(DistributionBase):
         return StochasticScalar(_sample_inverse_gaussian(rng, n_sims, mu, lambda_))
 
 
-class GeneralizedInverseGaussian(DistributionBase):
+class GeneralizedInverseGaussian(_SeverityFit):
     r"""Generalized inverse Gaussian distribution.
 
     Let :math:`Y=X-\mu`, where :math:`\mu` is the location parameter. The
@@ -1156,52 +835,6 @@ class GeneralizedInverseGaussian(DistributionBase):
         CDF evaluation, inverse CDF evaluation, and random generation are
         currently supported on the CPU only.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[GeneralizedInverseGaussian]:
-        """Fit parameters by maximum likelihood with truncation and censoring.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Calculate the theoretical mean residual loss above an attachment.
@@ -1343,7 +976,7 @@ class GeneralizedInverseGaussian(DistributionBase):
         return StochasticScalar(_sample_generalized_inverse_gaussian(rng, n_sims, p, scipy_shape, scipy_scale, loc))
 
 
-class Exponential(DistributionBase):
+class Exponential(_AnalyticalSeverityFit):
     r"""Exponential Distribution.
 
     The cumulative distribution function (CDF) is:
@@ -1358,48 +991,6 @@ class Exponential(DistributionBase):
     The exponential distribution is memoryless and commonly used to model
     waiting times.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[Exponential]:
-        """Fit the distribution using right-censored, left-truncated observations.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Accepted for API compatibility; ignored by the analytical estimator.
-            optimizer_options: Accepted for API compatibility; ignored by the analytical estimator.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Compute the mean residual loss above the attachment.
@@ -1449,7 +1040,7 @@ class Exponential(DistributionBase):
         return loc + scale * (-np.log(1 - u))  # type: ignore[return-value]
 
 
-class InverseExponential(DistributionBase):
+class InverseExponential(_SeverityFit):
     r"""Inverse Exponential Distribution.
 
     The cumulative distribution function (CDF) is:
@@ -1461,52 +1052,6 @@ class InverseExponential(DistributionBase):
     where :math:`\sigma > 0` is the scale parameter and :math:`\mu` is the
     location parameter.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[InverseExponential]:
-        """Fit the distribution using right-censored, left-truncated observations.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Compute the mean residual loss above the attachment.

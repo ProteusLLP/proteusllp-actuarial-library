@@ -58,7 +58,7 @@ Some distributions have infinite moments, depending on their parameters.
 ### Limited expected value and mean excess
 
 Two particularly useful functions in insurance modelling are the limited
-expected value and mean excess. For a loss \(X\) and threshold \(d\),
+expected value and mean excess. For a loss {math}`X` and threshold {math}`d`,
 these are
 
 ```{math}
@@ -67,7 +67,7 @@ these are
 e(d)=\mathbb{E}[X-d\mid X>d].
 ```
 
-The expected payment on a layer with attachment \(d\) and limit \(l\)
+The expected payment on a layer with attachment {math}`d` and limit {math}`l`
 is the difference between the limited expected values at the top and
 bottom of the layer.
 
@@ -196,8 +196,8 @@ print("Equity return standard deviation:", economic_factors["equity_return"].std
 ```
 
 The Student's t scale matrix is not its covariance matrix. For
-\(\nu>2\), the covariance is the scale matrix multiplied by
-\(\nu/(\nu-2)\).
+{math}`\nu>2`, the covariance is the scale matrix multiplied by
+{math}`\nu/(\nu-2)`.
 
 The generalized Dirichlet returns the final unallocated remainder as a
 component, so the components sum to one. The inverted Dirichlet uses

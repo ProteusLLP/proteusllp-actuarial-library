@@ -18,6 +18,7 @@ from pal.distributions import (
     GeneralizedBetaPrime,
     GeneralizedInverseGaussian,
     Geometric,
+    Gumbel,
     HyperGeometric,
     InverseBurr,
     InverseExponential,
@@ -242,8 +243,8 @@ def test_mbbefd_lev_extreme_scale(g, b, limit, expected):
 
 
 def test_severity_lev_dispatch_covers_supported_families():
-    """Every positive severity family has a formula; GEV uses a separate path."""
-    assert set(_SEVERITY_LEV_FORMULAS) == {*_supported_families(), *_other_families()} - {GEV}
+    """Positive severity formulas exclude the real-valued GEV/Gumbel path."""
+    assert set(_SEVERITY_LEV_FORMULAS) == {*_supported_families(), *_other_families()} - {GEV, Gumbel}
 
 
 def test_remaining_lev_dispatch_covers_numeric_families():

@@ -171,7 +171,8 @@ class Copula(ABC):
         flat = points.reshape(-1, width)
         # Formulas are evaluated on the open interval, where logarithms are
         # finite. The copula is exactly zero when any coordinate is zero.
-        interior = np.clip(flat, np.finfo(float).tiny, 1.0 - np.finfo(float).eps / 2)
+        # Positive subnormals have finite logarithms and must retain their value.
+        interior = np.clip(flat, np.finfo(float).smallest_subnormal, 1.0 - np.finfo(float).eps / 2)
         values = np.where(np.any(flat <= 0, axis=1), 0.0, self._cdf(interior))
         return scalar_or_array(values.reshape(points.shape[:-1]))
 

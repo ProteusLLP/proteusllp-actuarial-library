@@ -65,6 +65,7 @@ Continuous distributions
    pal.distributions.Weibull
    pal.distributions.InverseWeibull
    pal.distributions.GEV
+   pal.distributions.Gumbel
    pal.distributions.StudentsT
    pal.distributions.InverseGaussian
    pal.distributions.GeneralizedInverseGaussian
@@ -72,6 +73,12 @@ Continuous distributions
    pal.distributions.HyperExponential
    pal.distributions.Uniform
    pal.distributions.InverseExponential
+
+``Frechet`` is an alias of ``InverseWeibull`` with identical parameters.
+``Gumbel(scale, loc=0)`` is the maximum-type Gumbel distribution, equivalent
+to ``GEV(shape=0, scale=scale, loc=loc)``. Its fit estimates only scale and
+location, so its AIC/AICc and parameter uncertainty use two free parameters.
+As with GEV, a positive reporting threshold enables left-truncated fitting.
 
 Multivariate distributions
 --------------------------

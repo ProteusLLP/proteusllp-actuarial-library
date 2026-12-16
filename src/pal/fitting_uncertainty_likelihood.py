@@ -66,6 +66,8 @@ def _parameter_names(family: type[t.Any], parameters: dict[str, t.Any], threshol
         raise ValueError("MBBEFD fitted g=1 is a nonregular boundary")
     if family is d.NonCentralChiSquared and parameters["nonc"] <= 0.0:
         raise ValueError("Noncentral chi-squared fitted noncentrality is at the boundary")
+    if family is d.Gumbel:
+        return ("scale", "loc")
     if family is d.GEV:
         if parameters["shape"] <= -0.5:
             raise ValueError("Usual asymptotic GEV inference requires shape > -0.5")
@@ -95,7 +97,7 @@ def _transform_types(family: type[t.Any], names: tuple[str, ...]) -> tuple[str, 
     lower_bounded = {"shape"} if family in (d.GPD, d.GEV) else set()
     if family is d.GeneralizedInverseGaussian:
         real.add("p")
-    if family is d.GEV:
+    if family in (d.GEV, d.Gumbel):
         real.add("loc")
     probability = {"p"} if family in (d.Binomial, d.Bernoulli, d.Geometric, d.NegBinomial) else set()
     return tuple(

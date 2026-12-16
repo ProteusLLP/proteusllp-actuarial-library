@@ -13,7 +13,7 @@ from ..fitting import OptimizerMethod, UncertaintyMethod, fit_distribution, mean
 from ..types import DistributionParameter
 
 if t.TYPE_CHECKING:
-    from ..fitting import FitResult
+    from ..fitting import FitResult, FitResultWithUncertainty
     from ..multivariate_distributions import Dirichlet as Dirichlet
     from ..multivariate_distributions import GeneralizedDirichlet as GeneralizedDirichlet
     from ..multivariate_distributions import InverseWishart as InverseWishart
@@ -27,7 +27,44 @@ if t.TYPE_CHECKING:
     from ..multivariate_distributions import Wishart as Wishart
 from ..stochastic_scalar import StochasticScalar  # noqa: F401  (forward reference in DistributionParameter)
 from ._common import ReturnType, _special_call
+from ._fit_base import _SeverityFit
 from .base import DistributionBase
+
+
+def _log1p_shape_product(values: t.Any, shape: t.Any) -> t.Any:
+    """Evaluate log(1 + shape * values) / shape through its zero-shape limit.
+
+    Args:
+        values: Standardised evaluation coordinates.
+        shape: Extreme-value shape parameters.
+
+    Returns:
+        Logarithmic transform retaining values when the product underflows.
+    """
+    product = xp.where(shape == 0, 0.0, shape * values)
+    small = xp.abs(product) < 1e-8
+    series_product = xp.where(small, product, 0.0)
+    # The omitted relative term is at most |product|**3 / 4 here.
+    series = values * (1 - series_product / 2 + series_product * series_product / 3)
+    return xp.where(small, series, xp.log1p(product) / xp.where(shape == 0, 1.0, shape))
+
+
+def _expm1_shape_product(values: t.Any, shape: t.Any) -> t.Any:
+    """Evaluate (exp(shape * values) - 1) / shape through its zero-shape limit.
+
+    Args:
+        values: Transformed probability coordinates.
+        shape: Extreme-value shape parameters.
+
+    Returns:
+        Exponential transform retaining values when the product underflows.
+    """
+    product = xp.where(shape == 0, 0.0, shape * values)
+    small = xp.abs(product) < 1e-8
+    series_product = xp.where(small, product, 0.0)
+    # The omitted relative term is at most exp(|product|) * |product|**3 / 24.
+    series = values * (1 + series_product / 2 + series_product * series_product / 6)
+    return xp.where(small, series, xp.expm1(product) / xp.where(shape == 0, 1.0, shape))
 
 
 class GPD(DistributionBase):
@@ -47,11 +84,43 @@ class GPD(DistributionBase):
     """
 
     @classmethod
+    @t.overload
     def fit(
         cls,
         observations: t.Sequence[float] | np.ndarray,
         *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
+        uncertainty_method: t.Literal[UncertaintyMethod.ASYMPTOTIC, "asymptotic"],
+        threshold: float = 0.0,
+        censored: t.Sequence[bool] | np.ndarray | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+        free_location: bool = False,
+        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+        optimizer_options: t.Mapping[str, t.Any] | None = None,
+        initial_parameters: t.Mapping[str, float] | None = None,
+    ) -> FitResultWithUncertainty[GPD]: ...
+
+    @classmethod
+    @t.overload
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
+        threshold: float = 0.0,
+        censored: t.Sequence[bool] | np.ndarray | None = None,
+        weights: t.Sequence[float] | np.ndarray | None = None,
+        free_location: bool = False,
+        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
+        optimizer_options: t.Mapping[str, t.Any] | None = None,
+        initial_parameters: t.Mapping[str, float] | None = None,
+    ) -> FitResult[GPD]: ...
+
+    @classmethod
+    def fit(
+        cls,
+        observations: t.Sequence[float] | np.ndarray,
+        *,
+        uncertainty_method: UncertaintyMethod | t.Literal["none", "asymptotic"] = UncertaintyMethod.NONE,
         threshold: float = 0.0,
         censored: t.Sequence[bool] | np.ndarray | None = None,
         weights: t.Sequence[float] | np.ndarray | None = None,
@@ -148,9 +217,8 @@ class GPD(DistributionBase):
             x, shape, scale, loc = (xp.asarray(value) for value in (x, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
                 z = (x - loc) / scale
-                safe_shape = xp.where(shape == 0, 1.0, shape)
                 product = xp.where(shape == 0, 0.0, shape * z)
-                log_survival = xp.where(shape == 0, -z, -xp.log1p(product) / safe_shape)
+                log_survival = -_log1p_shape_product(z, shape)
                 result = -xp.expm1(log_survival)
                 result = xp.where((shape < 0) & (product <= -1), 1.0, result)
                 result = xp.where(z < 0, 0.0, result)
@@ -184,14 +252,13 @@ class GPD(DistributionBase):
             u, shape, scale, loc = (xp.asarray(value) for value in (u, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
                 y = -xp.log1p(-u)
-                safe_shape = xp.where(shape == 0, 1.0, shape)
-                z = xp.where(shape == 0, y, xp.expm1(safe_shape * y) / safe_shape)
+                z = _expm1_shape_product(y, shape)
                 return xp.where((scale > 0) & (u >= 0) & (u <= 1), loc + scale * z, xp.nan)
 
         return _special_call(evaluate, u, *self._params.values())
 
 
-class Weibull(DistributionBase):
+class Weibull(_SeverityFit):
     r"""Weibull Distribution.
 
     The cumulative distribution function (CDF) is:
@@ -206,52 +273,6 @@ class Weibull(DistributionBase):
     The Weibull distribution is widely used in reliability engineering and
     failure analysis.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[Weibull]:
-        """Estimate distribution parameters by maximum likelihood.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return the theoretical mean loss in excess of the attachment.
@@ -336,7 +357,7 @@ class Weibull(DistributionBase):
         return _special_call(evaluate, u, *self._params.values())
 
 
-class InverseWeibull(DistributionBase):
+class InverseWeibull(_SeverityFit):
     r"""Inverse Weibull Distribution.
 
     The cumulative distribution function (CDF) is:
@@ -351,52 +372,6 @@ class InverseWeibull(DistributionBase):
 
     Also known as the Fréchet distribution.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[InverseWeibull]:
-        """Estimate distribution parameters by maximum likelihood.
-
-        Args:
-            observations: Observed positive losses; for right-censored rows supply the recorded censoring
-                limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no reporting
-                truncation.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Return the theoretical mean loss in excess of the attachment.
@@ -521,7 +496,7 @@ class InverseWeibull(DistributionBase):
         return self._loc + self._scale * (-1 / np.log(u)) ** (1 / self._shape)  # type: ignore[return-value]
 
 
-class GEV(DistributionBase):
+class GEV(_SeverityFit):
     r"""Generalized Extreme Value Distribution.
 
     The cumulative distribution function (CDF) is:
@@ -542,52 +517,6 @@ class GEV(DistributionBase):
     Fréchet (:math:`\xi > 0`), and Weibull (:math:`\xi < 0`) families.
     Essential for extreme value analysis in catastrophe modeling.
     """
-
-    @classmethod
-    def fit(
-        cls,
-        observations: t.Sequence[float] | np.ndarray,
-        *,
-        uncertainty_method: UncertaintyMethod = UncertaintyMethod.NONE,
-        optimizer: OptimizerMethod | str = OptimizerMethod.L_BFGS_B,
-        optimizer_options: t.Mapping[str, t.Any] | None = None,
-        initial_parameters: t.Mapping[str, float] | None = None,
-        threshold: float = 0.0,
-        censored: t.Sequence[bool] | np.ndarray | None = None,
-        weights: t.Sequence[float] | np.ndarray | None = None,
-    ) -> FitResult[GEV]:
-        """Fit parameters by maximum likelihood with truncation and censoring.
-
-        Args:
-            observations: Finite observed values, including signed observations. For censored rows supply
-                the censoring limit.
-            uncertainty_method: Parameter uncertainty method. NONE (default) retains point estimates;
-                ASYMPTOTIC estimates joint covariance where supported.
-            optimizer: Numerical optimisation method; defaults to L-BFGS-B.
-            optimizer_options: Additional options passed to the numerical optimiser.
-            initial_parameters: Optional natural parameter starting values. Omitted parameters use
-                automatic estimates; fixed parameters cannot be changed.
-            threshold: Nonnegative left-truncation threshold; 0.0 (default) means no truncation,
-                including for signed observations.
-            censored: Boolean right-censoring indicators aligned with observations. None treats every
-                observation as uncensored.
-            weights: Finite nonnegative weights aligned with observations. None gives equal weights;
-                zero-weight rows are excluded.
-
-        Returns:
-            FitResult containing the fitted distribution, parameters and likelihood diagnostics.
-        """
-        return fit_distribution(
-            cls,
-            observations,
-            threshold=threshold,
-            censored=censored,
-            weights=weights,
-            uncertainty_method=uncertainty_method,
-            optimizer=optimizer,
-            optimizer_options=optimizer_options,
-            initial_parameters=initial_parameters,
-        )
 
     def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
         """Calculate the theoretical mean residual loss above an attachment.
@@ -641,9 +570,8 @@ class GEV(DistributionBase):
             x, shape, scale, loc = (xp.asarray(value) for value in (x, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
                 z = (x - loc) / scale
-                safe_shape = xp.where(shape == 0, 1.0, shape)
                 product = xp.where(shape == 0, 0.0, shape * z)
-                log_power = xp.where(shape == 0, -z, -xp.log1p(product) / safe_shape)
+                log_power = -_log1p_shape_product(z, shape)
                 result = xp.exp(-xp.exp(log_power))
                 result = xp.where((shape != 0) & (product <= -1), xp.where(shape > 0, 0.0, 1.0), result)
                 return xp.where(scale > 0, result, xp.nan)
@@ -676,8 +604,60 @@ class GEV(DistributionBase):
             u, shape, scale, loc = (xp.asarray(value) for value in (u, shape, scale, loc))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
                 y = -xp.log(-xp.log(u))
-                safe_shape = xp.where(shape == 0, 1.0, shape)
-                z = xp.where(shape == 0, y, xp.expm1(safe_shape * y) / safe_shape)
+                z = _expm1_shape_product(y, shape)
                 return xp.where((scale > 0) & (u >= 0) & (u <= 1), loc + scale * z, xp.nan)
 
         return _special_call(evaluate, u, *self._params.values())
+
+
+# The Fréchet and inverse Weibull parameterisations are identical.
+Frechet = InverseWeibull
+
+
+class Gumbel(_SeverityFit):
+    """Maximum-type Gumbel distribution (GEV with shape fixed at zero)."""
+
+    def __init__(self, scale: DistributionParameter, loc: DistributionParameter = 0.0) -> None:
+        """Initialize the Gumbel distribution.
+
+        Args:
+            scale: Positive scale parameter.
+            loc: Location parameter.
+        """
+        super().__init__(scale=scale, loc=loc)
+
+    @override
+    def cdf(self, x: DistributionParameter) -> ReturnType:
+        """Evaluate the cumulative distribution function.
+
+        Args:
+            x: Evaluation point or coupled stochastic evaluation points.
+
+        Returns:
+            Cumulative probabilities at x, retaining stochastic input alignment.
+        """
+        return GEV(0.0, self._params["scale"], self._params["loc"]).cdf(x)
+
+    @override
+    def invcdf(self, u: DistributionParameter) -> ReturnType:
+        """Evaluate the inverse cumulative distribution function.
+
+        Args:
+            u: Cumulative probability between zero and one.
+
+        Returns:
+            Quantiles corresponding to u, retaining stochastic input alignment.
+        """
+        return GEV(0.0, self._params["scale"], self._params["loc"]).invcdf(u)
+
+    def mean_excess(self, threshold: float | np.ndarray) -> float | np.ndarray:
+        """Calculate the theoretical mean residual loss above an attachment.
+
+        Args:
+            threshold: Attachment or array of attachments.
+
+        Returns:
+            Expected loss above each attachment conditional on exceeding it,
+            with the threshold shape preserved.
+        """
+        return mean_excess(self, threshold)

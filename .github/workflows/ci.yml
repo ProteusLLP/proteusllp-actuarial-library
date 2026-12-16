@@ -123,6 +123,9 @@ jobs:
       - name: Install documentation dependencies
         run: pip install -e ".[docs]"
 
+      - name: Test documentation navigation guard
+        run: python -m unittest tests.test_sphinx_toctree
+
       - name: Install Chrome for Plotly static export
         run: plotly_get_chrome -y
 
@@ -137,7 +140,9 @@ jobs:
         run: python scripts/check_rst_math.py src docs
 
       - name: Build documentation
-        run: sphinx-build -E -b html docs/source docs/build/html
+        run: |
+          sphinx-build -E -b html -D show_warning_types=1 -w "$RUNNER_TEMP/pal-sphinx-warnings.log" docs/source docs/build/html
+          python scripts/check_sphinx_toctree.py "$RUNNER_TEMP/pal-sphinx-warnings.log"
 
       - name: Install MathJax 4
         run: npm install --no-save --no-package-lock @mathjax/src@4

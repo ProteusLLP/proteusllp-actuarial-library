@@ -349,7 +349,7 @@ def asymptotic_parameter_uncertainty(
     is_severity = family in (*_supported_families(), *_other_families())
 
     if is_severity:
-        x, c, w = _prepare(observations, fit.threshold, censored, weights, allow_any_real=family is d.GEV)
+        x, c, w = _prepare(observations, fit.threshold, censored, weights, allow_any_real=family in (d.GEV, d.Gumbel))
     else:
         x, w = _input(observations, weights)
         x = np.asarray(x, dtype=float)
@@ -413,7 +413,7 @@ def asymptotic_parameter_uncertainty(
             reference = float(params.get("scale", params.get("sigma", 1.0)))
             if family is d.LogNormal and name == "mu":
                 reference = float(params["sigma"])
-            reference = max(abs(reference), 1e-9)
+            reference = abs(reference)
             origin_list.append(val)
             scale_list.append(reference)
             transformed_list.append(0.0)
