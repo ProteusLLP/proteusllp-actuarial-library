@@ -269,7 +269,11 @@ def _couple_imported(variable: ProteusVariable[t.Any], *, couple: bool) -> Prote
         The same variable, with its stochastic leaves coupled when requested.
     """
     if couple:
-        leaves = [value for _, value in _leaves(variable) if isinstance(value, ProteusStochasticVariable)]
+        leaves = [
+            value
+            for _, value in _leaves(variable)
+            if isinstance(value, ProteusStochasticVariable) and value.n_sims == variable.n_sims
+        ]
         if len(leaves) > 1:
             couple_stochastic_results(leaves)
     return variable
@@ -378,10 +382,11 @@ def from_dataframe(
     Dimension columns can describe multiple nested levels in long data. Event
     rows create FreqSevSims in either long or wide tables. The optional
     N Simulations column in long data or n_sims preserves zero-claim simulations.
-    Imported stochastic leaves sharing the scenario axis are coupled by default
-    so that subsequent reordering preserves their existing
-    joint samples. Use couple=False for independent marginals. Original PAL
-    coupling-group boundaries require pal.serialization.load().
+    A one-row stochastic group must use simulation ID 0 and broadcasts as a
+    constant across a larger scenario axis. Groups with multiple simulations
+    must share simulation IDs and are coupled by default so that reordering
+    preserves their joint samples. Use couple=False for independent marginals.
+    Original PAL coupling-group boundaries require pal.serialization.load().
 
     Args:
         frame: Data frame containing the records to convert.
@@ -467,7 +472,7 @@ def from_dataframe(
         raise ValueError(f"Missing simulation column {simulation_column!r}")
 
     leaves: dict[tuple[str, ...], t.Any] = {}
-    reference_sims: np.ndarray | None = None
+    reference_ids: np.ndarray | None = None
     for raw_path, group in frame.groupby(dimensions, sort=False, dropna=False):
         path_values = raw_path if isinstance(raw_path, tuple) else (raw_path,)
         path: list[str] = []
@@ -514,13 +519,18 @@ def from_dataframe(
             if simulation_column is None:
                 raise ValueError("Stochastic input requires a simulation column")
             samples = group.loc[group[simulation_column].notna()]
+            if 0 < len(samples) < len(group):
+                raise ValueError("Stochastic rows must have a simulation ID")
             if samples[simulation_column].duplicated().any():
                 raise ValueError("Duplicate simulation ID for a dimension label")
             ordered = samples.sort_values(simulation_column)
             ids = ordered[simulation_column].to_numpy()
-            if reference_sims is None:
-                reference_sims = ids
-            elif not np.array_equal(reference_sims, ids):
+            if len(ids) == 1:
+                if ids[0] not in (0, "0"):
+                    raise ValueError("A one-row stochastic group must have simulation ID 0")
+            elif reference_ids is None:
+                reference_ids = ids.copy()
+            elif not np.array_equal(reference_ids, ids):
                 raise ValueError("All dimension labels must have the same simulation IDs")
             if stored_n_sims is not None and len(ordered) != stored_n_sims:
                 raise ValueError("Stochastic data does not match its stored simulation count")
