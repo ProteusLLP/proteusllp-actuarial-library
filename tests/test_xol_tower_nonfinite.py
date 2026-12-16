@@ -51,8 +51,12 @@ def test_one_layer_tower_matches_standalone_layer_with_aggregate_terms(franchise
     assert result.reinstatement_premium.coupled_variable_group is claims.coupled_variable_group
 
 
-def test_nan_claims_still_propagate_when_a_layer_is_applied():
-    result = XoLTower([100.0], [0.0], [10.0]).apply(FreqSevSims([0, 1], [np.nan, 200.0], 3))
+@pytest.mark.parametrize(
+    "terms",
+    [{}, {"franchise": [200.0]}, {"reverse_franchise": [300.0]}, {"franchise": [200.0], "reverse_franchise": [300.0]}],
+)
+def test_nan_claims_still_propagate_when_a_layer_is_applied(terms):
+    result = XoLTower([100.0], [0.0], [10.0], **terms).apply(FreqSevSims([0, 1], [np.nan, 200.0], 3))
     np.testing.assert_array_equal(asnumpy(result.recoveries.values), [np.nan, 100.0])
 
 
@@ -68,3 +72,8 @@ def test_tower_initialization_does_not_copy_claim_arrays_to_host(monkeypatch):
         result = XoLTower([100.0], [0.0], [10.0]).apply(claims)
         assert isinstance(result.recoveries.values, xp.ndarray)
     np.testing.assert_array_equal(asnumpy(result.recoveries.values), [100.0, 100.0])
+
+
+def test_empty_tower_returns_zero_even_for_nan_claims():
+    result = XoLTower([], [], []).apply(FreqSevSims([0, 1], [np.nan, np.inf], 3))
+    np.testing.assert_array_equal(asnumpy(result.recoveries.values), [0.0, 0.0])

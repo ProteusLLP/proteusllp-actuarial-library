@@ -336,7 +336,11 @@ class XoLTower:
         Returns:
             ContractResults: The results of applying the XoL Tower to the claims.
         """
-        recoveries = claims.apply(xp.zeros_like)
+        recoveries = (
+            claims.apply(lambda values: xp.where(xp.isnan(values), xp.nan, 0.0))
+            if self.layers
+            else claims.apply(xp.zeros_like)
+        )
         reinstatement_premium = StochasticScalar(xp.zeros(claims.n_sims))
         for layer in self.layers:
             layer_results = layer.apply(claims)
