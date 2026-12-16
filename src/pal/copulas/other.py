@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 
 import numpy.typing as npt
+from numpy import errstate
 
 from .. import ProteusVariable, StochasticScalar
 from .._maths import xp as np
@@ -121,14 +122,19 @@ class MM1Copula(Copula):
             Joint cumulative probability for each input point.
         """
         dimension = points.shape[1]
-        # log of (-ln u_i)^theta / (d - 1) for each margin.
-        log_x = self.theta * np.log(-np.log(points)) - math.log(dimension - 1)
-        total = np.zeros(points.shape[0])
-        for j in range(dimension):
-            for i in range(j + 1, dimension):
-                delta = self.delta_matrix[i][j]
-                total += np.exp(np.logaddexp(delta * log_x[:, i], delta * log_x[:, j]) / delta)
-        return np.exp(-np.exp(np.log(total) / self.theta))
+        log_x = np.log(-np.log(points))
+        log_scale = np.max(log_x, axis=1)
+        log_total = np.full(points.shape[0], -np.inf)
+        # Factor out the largest marginal before either power. Overflow can
+        # then only produce negligible negative log terms, never an infinite sum.
+        with errstate(over="ignore"):
+            scaled = self.theta * (log_x - log_scale[:, None])
+            for j in range(dimension):
+                for i in range(j + 1, dimension):
+                    delta = self.delta_matrix[i][j]
+                    pair = np.logaddexp(delta * scaled[:, i], delta * scaled[:, j]) / delta
+                    log_total = np.logaddexp(log_total, pair)
+        return np.exp(-np.exp(log_scale + (log_total - math.log(dimension - 1)) / self.theta))
 
     def _transform_to_uniform(self, unnormalised_samples: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Transform max-mixture samples to uniform.
