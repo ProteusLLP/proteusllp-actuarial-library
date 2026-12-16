@@ -688,7 +688,10 @@ def _inverse_gaussian_cdf(x: t.Any, mu: t.Any, lambda_: t.Any) -> t.Any:
         b = root * (safe_x / mu + 1.0)
         # 2*lambda/mu - b**2/2 = -a**2/2. erfcx retains the
         # finite product even when the unscaled Normal tail underflows.
-        probability = special.ndtr(a) + 0.5 * xp.exp(-0.5 * a * a) * special.erfcx(b / np.sqrt(2.0))
+        log_second = -np.log(2.0) - 0.5 * a * a + xp.log(special.erfcx(b / np.sqrt(2.0)))
+        # Add before exponentiating: separately rounded terms can both be zero
+        # while their sum is still a representable subnormal probability.
+        probability = xp.exp(xp.logaddexp(special.log_ndtr(a), log_second))
     probability = xp.where(x <= 0, 0.0, xp.where(x == xp.inf, 1.0, probability))
     return xp.where(xp.isnan(x) | ~valid_parameters, xp.nan, xp.clip(probability, 0.0, 1.0))
 

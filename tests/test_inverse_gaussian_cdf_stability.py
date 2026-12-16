@@ -116,3 +116,21 @@ def test_inverse_gaussian_invalid_stochastic_rows_do_not_hide_at_endpoints():
         is shape.coupled_variable_group
         is point.coupled_variable_group
     )
+
+
+@pytest.mark.parametrize("unit", [1e-20, 1.0, 1e20])
+def test_inverse_gaussian_lower_tail_retains_subnormal_probability(unit):
+    # The defining CDF is about 4.14e-324: each separate term rounds to zero,
+    # but their sum rounds to the smallest positive binary64 value.
+    value = InverseGaussian(1e12 * unit, 1481.4801 * unit).cdf(unit)
+    assert value == np.nextafter(0.0, 1.0)
+    assert np.isfinite(np.log(value))
+
+
+def test_inverse_gaussian_subnormal_rows_preserve_device_and_coupling():
+    point = StochasticScalar([1.0, 1.0, 1.0])
+    shape = StochasticScalar([1481.47, 1481.4801, 1483.0])
+    result = InverseGaussian(1e12, shape).cdf(point)
+    assert isinstance(result.values, xp.ndarray)
+    np.testing.assert_array_equal(asnumpy(result.values), [np.nextafter(0.0, 1.0), np.nextafter(0.0, 1.0), 0.0])
+    assert result.coupled_variable_group is point.coupled_variable_group is shape.coupled_variable_group
