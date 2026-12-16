@@ -116,3 +116,40 @@ def test_wide_exchange_10000_simulations_avoids_per_value_json():
     assert frame.shape == (10000, 11)
     for i in range(10):
         np.testing.assert_array_equal(frame[f"risk{i}"], asnumpy(model[f"risk{i}"].values))
+
+
+@pytest.mark.parametrize("format", ["dataframe", "csv", "parquet"])
+def test_wide_claim_import_preserves_events_and_empty_years(tmp_path, format):
+    frame = pd.DataFrame(
+        {"sim": [2, 0, 2], "id": [22, 20, 21], "Motor": [3.0, 1.0, 2.0], "Property": [30.0, 10.0, 20.0]}
+    )
+    if format == "dataframe":
+        imported = ProteusVariable.from_dataframe(frame, "lob", simulation_column="sim", event_column="id", n_sims=5)
+    elif format == "csv":
+        path = tmp_path / "events.csv"
+        frame.to_csv(path, index=False)
+        imported = ProteusVariable.from_csv(path, "lob", simulation_column="sim", event_column="id", n_sims=5)
+    else:
+        pytest.importorskip("pyarrow")
+        path = tmp_path / "events.parquet"
+        frame.to_parquet(path, index=False)
+        imported = ProteusVariable.from_parquet(path, "lob", simulation_column="sim", event_column="id", n_sims=5)
+
+    assert imported.dim_name == "lob"
+    assert list(imported.values) == ["Motor", "Property"]
+    assert imported.n_sims == 5
+    motor, property_losses = imported["Motor"], imported["Property"]
+    assert isinstance(motor, FreqSevSims)
+    assert isinstance(property_losses, FreqSevSims)
+    assert motor.coupled_variable_group is property_losses.coupled_variable_group
+    np.testing.assert_array_equal(asnumpy(motor.sim_index), [0, 2, 2])
+    np.testing.assert_array_equal(asnumpy(property_losses.sim_index), [0, 2, 2])
+    np.testing.assert_array_equal(asnumpy(motor.values), [1.0, 2.0, 3.0])
+    np.testing.assert_array_equal(asnumpy(property_losses.values), [10.0, 20.0, 30.0])
+    np.testing.assert_array_equal(asnumpy(motor.aggregate().values), [1.0, 0.0, 5.0, 0.0, 0.0])
+
+
+def test_wide_claim_import_rejects_duplicate_events():
+    frame = pd.DataFrame({"Simulation": [0, 0], "Event": [1, 1], "Motor": [1.0, 2.0]})
+    with pytest.raises(ValueError, match="Event IDs must be unique"):
+        ProteusVariable.from_dataframe(frame)

@@ -12,7 +12,8 @@ from decimal import Decimal, localcontext
 import numpy as np
 import pytest
 
-from pal.copulas import FrankCopula, PairCopula, PlackettCopula
+from pal._maths import asnumpy, xp
+from pal.copulas import ClaytonCopula, FrankCopula, GumbelCopula, JoeCopula, PairCopula, PlackettCopula
 from tests._assertions import assert_allclose, host_values
 from tests._reference_cache import stored_float_reference
 
@@ -256,3 +257,61 @@ def test_clayton_survival_accepts_extreme_finite_parameters_without_overflow():
         warnings.simplefilter("error", RuntimeWarning)
         actual = PairCopula.Clayton(theta, rotation=180).cdf(u, u)
     assert actual == pytest.approx(expected, rel=2e-14)
+
+
+@stored_float_reference
+def _archimedean_subnormal_reference(family: str, theta: float, point: tuple[float, ...]) -> float:
+    with localcontext() as context:
+        context.prec = 400
+        values = [Decimal(value) for value in point]
+        if min(values) == 0:
+            return 0.0
+        one, parameter = Decimal(1), Decimal(theta)
+        if (family in ("clayton", "frank") and theta == 0) or (family in ("gumbel", "joe") and theta == 1):
+            product = one
+            for value in values:
+                product *= value
+            return float(product)
+        if family == "clayton":
+            return float((sum(value ** (-parameter) for value in values) - len(values) + 1) ** (-one / parameter))
+        if family == "gumbel":
+            return float((-(sum((-value.ln()) ** parameter for value in values) ** (one / parameter))).exp())
+        product = one
+        if family == "frank":
+            for value in values:
+                product *= (-parameter * value).exp() - one
+            return float(-(one + product / ((-parameter).exp() - one) ** (len(values) - 1)).ln() / parameter)
+        for value in values:
+            product *= one - (one - value) ** parameter
+        return float(one - (one - product) ** (one / parameter))
+
+
+@pytest.mark.parametrize(
+    ("family", "constructor", "theta"),
+    [
+        ("clayton", ClaytonCopula, 0.0),
+        ("clayton", ClaytonCopula, 2.0),
+        ("gumbel", GumbelCopula, 1.0),
+        ("gumbel", GumbelCopula, 2.0),
+        ("frank", FrankCopula, 0.0),
+        ("frank", FrankCopula, 2.0),
+        ("joe", JoeCopula, 1.0),
+        ("joe", JoeCopula, 2.0),
+    ],
+)
+@pytest.mark.parametrize("probability", [1e-310, 1e-315, 1e-320])
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_copula_cdf_subnormal_reference(family, constructor, theta, probability, dimension):
+    points = np.array([[probability, 0.5], [probability, 1.0], [0.0, 0.5], [probability, 0.0], [1.0, 1.0]])
+    if dimension == 3:
+        points = np.column_stack([points, [0.75, 1.0, 0.75, 0.75, 1.0]])
+    copula = constructor(theta, dimension)
+    actual = copula.cdf(xp.asarray(points.reshape(1, 5, dimension)))
+    assert isinstance(actual, xp.ndarray)
+    assert actual.shape == (1, 5)
+    expected = np.array([_archimedean_subnormal_reference(family, theta, tuple(point)) for point in points])
+    spacing = np.nextafter(0.0, 1.0)
+    np.testing.assert_allclose(asnumpy(actual).ravel(), expected, rtol=2e-12, atol=2 * spacing)
+    assert float(copula.cdf(xp.asarray(points[0]))) == pytest.approx(expected[0], rel=2e-12, abs=2 * spacing)
+    assert float(copula.cdf(xp.asarray(points[1]))) == pytest.approx(probability, rel=2e-12, abs=2 * spacing)
+    assert np.all(asnumpy(actual).ravel() <= points.min(axis=1) + 2 * spacing)

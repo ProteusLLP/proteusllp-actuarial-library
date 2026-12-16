@@ -82,7 +82,7 @@ def _discrete_count_ppf(
     """
     arguments = (u, *params)
     stochastic_args = [arg for arg in arguments if isinstance(arg, StochasticScalar)]
-    validate_stochastic_axes(stochastic_args)
+    target_n_sims = validate_stochastic_axes(stochastic_args)
     values = (arg.values if isinstance(arg, StochasticScalar) else arg for arg in arguments)
     result = _scipy_on_backend(function, *values)
     if isinstance(u, StochasticScalar):
@@ -90,7 +90,7 @@ def _discrete_count_ppf(
     elif u == 0:
         result = xp.zeros_like(result)
     if stochastic_args:
-        if getattr(result, "ndim", None) != 1 or len(result) != stochastic_args[0].n_sims:
+        if getattr(result, "ndim", None) != 1 or len(result) != target_n_sims:
             raise ValueError("Discrete quantile result has incompatible n_sims")
         wrapped = StochasticScalar(result)
         couple_stochastic_results((wrapped,), stochastic_args)
