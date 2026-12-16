@@ -96,3 +96,73 @@ def test_concatenation_keeps_host_category_values() -> None:
     np.testing.assert_array_equal(result.values, ["low", "high", "medium"])
     assert result.coupled_variable_group is not left.coupled_variable_group
     assert result.coupled_variable_group is not right.coupled_variable_group
+
+
+@pytest.mark.parametrize("function", [np.concatenate, np.stack])
+@pytest.mark.parametrize("device_output", [False, True])
+def test_sequence_positional_output_keeps_identity_and_storage(function, device_output):
+    left, right = StochasticScalar([1.0, 2.0]), StochasticScalar([3.0, 4.0])
+    shape = (4,) if function is np.concatenate else (2, 2)
+    destination = (xp if device_output else np).full(shape, -1.0)
+    result = function([left, right], 0, destination)
+    assert result is destination
+    expected = [1.0, 2.0, 3.0, 4.0] if function is np.concatenate else [[1.0, 2.0], [3.0, 4.0]]
+    np.testing.assert_array_equal(asnumpy(destination), expected)
+    assert left.coupled_variable_group is not right.coupled_variable_group
+
+
+@pytest.mark.parametrize("function", [np.concatenate, np.stack])
+@pytest.mark.parametrize("positional", [False, True])
+def test_sequence_output_honors_unsafe_casting(function, positional):
+    left, right = StochasticScalar([1.5, 2.5]), StochasticScalar([3.5, 4.5])
+    shape = (4,) if function is np.concatenate else (2, 2)
+    destination = xp.zeros(shape, dtype=int)
+    result = (
+        function([left, right], 0, destination, casting="unsafe")
+        if positional
+        else function([left, right], out=destination, casting="unsafe")
+    )
+    assert result is destination
+    expected = [1, 2, 3, 4] if function is np.concatenate else [[1, 2], [3, 4]]
+    np.testing.assert_array_equal(asnumpy(destination), expected)
+
+
+@pytest.mark.parametrize("function", [np.concatenate, np.stack])
+@pytest.mark.parametrize("casting", ["no", "equiv", "safe"])
+def test_sequence_rejected_casting_leaves_destination_unchanged(function, casting):
+    left, right = StochasticScalar([1.0, 2.0]), StochasticScalar([3.0, 4.0])
+    shape = (4,) if function is np.concatenate else (2, 2)
+    destination = xp.full(shape, -1.0, dtype=np.float32)
+    with pytest.raises(TypeError):
+        function([left, right], out=destination, casting=casting)
+    np.testing.assert_array_equal(asnumpy(destination), np.full(shape, -1.0))
+    assert left.coupled_variable_group is not right.coupled_variable_group
+
+
+@pytest.mark.parametrize("function", [np.concatenate, np.stack])
+def test_sequence_out_and_dtype_remain_mutually_exclusive(function):
+    values = StochasticScalar([1.0, 2.0])
+    destination = xp.zeros(4 if function is np.concatenate else (2, 2))
+    with pytest.raises(TypeError):
+        function([values, values], out=destination, dtype="float64")
+    np.testing.assert_array_equal(asnumpy(destination), np.zeros(destination.shape))
+
+
+@pytest.mark.skipif(xp is np, reason="Requires the GPU backend")
+@pytest.mark.parametrize(
+    "options", [{"dtype": "float64"}, {"casting": "safe"}, {"dtype": "float32", "casting": "same_kind"}]
+)
+def test_sequence_numeric_options_do_not_copy_device_operands(options, monkeypatch):
+    left, right = StochasticScalar([1.0, 2.0]), StochasticScalar([3.0, 4.0])
+
+    def reject_host_copy(*args, **kwargs):
+        pytest.fail("Numeric dispatch options caused a device-to-host transfer")
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(xp, "asnumpy", reject_host_copy)
+        concatenated = np.concatenate([left, right], **options)
+        stacked = np.stack([left, right], **options)
+        assert isinstance(concatenated.values, xp.ndarray)
+        assert isinstance(stacked, xp.ndarray)
+    np.testing.assert_array_equal(asnumpy(concatenated.values), [1.0, 2.0, 3.0, 4.0])
+    np.testing.assert_array_equal(asnumpy(stacked), [[1.0, 2.0], [3.0, 4.0]])

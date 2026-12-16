@@ -325,7 +325,13 @@ class StochasticScalar(ProteusStochasticVariable):
         # NumPy permits positional out= for several array functions. Extract it
         # before unwrapping, otherwise NumPy writes directly into the stochastic
         # destination and bypasses coupling management.
-        output_index = 3 if func in (np.clip, np.sum, np.mean) else 2 if func in (np.round, np.around) else None
+        output_index = (
+            3
+            if func in (np.clip, np.sum, np.mean)
+            else 2
+            if func in (np.round, np.around, np.concatenate, np.stack)
+            else None
+        )
         has_keyword_out = "out" in kwargs
         output = kwargs.pop("out", None)
         if output_index is not None and len(args) > output_index:
@@ -363,7 +369,20 @@ class StochasticScalar(ProteusStochasticVariable):
                 return any(requires_host(item) for item in value)
             return host_values(value)
 
-        is_host = requires_host(self) or any(requires_host(value) for value in (*args, *kwargs.values()))
+        sequence_function = func in (np.concatenate, np.stack)
+        requested_dtype = kwargs.get("dtype")
+        if sequence_function:
+            if output is not None and kwargs.get("dtype") is not None:
+                raise TypeError("Only one of out or dtype may be provided")
+            if output is not None:
+                if not isinstance(output, (np.ndarray, xp.ndarray)):
+                    raise TypeError("out= must be a NumPy/CuPy array")
+                requested_dtype = output.dtype
+            is_host = requires_host(args[0]) or (
+                requested_dtype is not None and np.dtype(requested_dtype).kind in "USMmO"
+            )
+        else:
+            is_host = requires_host(self) or any(requires_host(value) for value in (*args, *kwargs.values()))
 
         def unwrapped(value: t.Any) -> t.Any:
             """Extract the numerical values used by the dispatched array function.
@@ -390,6 +409,10 @@ class StochasticScalar(ProteusStochasticVariable):
         parsed_kwargs = {key: unwrapped(value) for key, value in kwargs.items()}
         if func is np.where:
             parsed_args = ((np if is_host else xp).asarray(parsed_args[0]), *parsed_args[1:])
+        if sequence_function and output is not None:
+            # Calculate into an independent buffer at the destination dtype, so
+            # NumPy validates the requested casting before any output mutation.
+            parsed_kwargs["dtype"] = requested_dtype
         calculated = func(*parsed_args, **parsed_kwargs)
 
         if output is not None:
@@ -398,11 +421,12 @@ class StochasticScalar(ProteusStochasticVariable):
                 raise TypeError("out= must be a NumPy/CuPy array or StochasticScalar")
             if destination.shape != np.shape(calculated):
                 raise ValueError("out= has an incompatible result shape")
-            if not np.can_cast(calculated.dtype, destination.dtype, casting="same_kind"):
+            casting = kwargs.get("casting", "same_kind")
+            if not np.can_cast(calculated.dtype, destination.dtype, casting=casting):
                 raise TypeError("out= cannot represent the result")
             destination_backend = np if isinstance(destination, np.ndarray) else xp
             values = asnumpy(calculated) if destination_backend is np else xp.asarray(calculated)
-            destination_backend.copyto(destination, values, casting="same_kind")
+            destination_backend.copyto(destination, values, casting=casting)
             if isinstance(output, StochasticScalar):
                 couple_stochastic_results((output,), sources, n_sims=target_n_sims)
             return output
