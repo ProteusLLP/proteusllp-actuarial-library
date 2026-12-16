@@ -73,22 +73,6 @@ from .plotting import _PlottingMixin
 from .tabular import _TabularMixin
 
 
-def _is_broadcast_constant(value: object) -> bool:
-    """Identify scalar constants, including constant-only nested dimensions.
-
-    Args:
-        value: Leaf or nested variable whose scenario axis is being validated.
-
-    Returns:
-        Whether the value can broadcast without changing an event scenario axis.
-    """
-    if isinstance(value, ProteusVariable):
-        return value.n_sims == 1 and all(_is_broadcast_constant(child) for child in value.values.values())
-    if isinstance(value, ProteusStochasticVariable):
-        return _is_scalar_constant(value)
-    return True
-
-
 def _format_number(val: int | float) -> str:
     """Format a numerical value for display.
 
@@ -235,13 +219,27 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
                     if dimension not in self._dimension_set:
                         self._dimension_set.add(dimension)
                         self.dimensions.append(dimension)
-
-            if _is_broadcast_constant(value):
+                if value.n_sims == 1:
+                    # A one-scenario child can contain a claim set or just scalar constants.
+                    pending: list[object] = [value]
+                    while pending:
+                        entry = pending.pop()
+                        if isinstance(entry, ProteusVariable):
+                            if entry.n_sims != 1:
+                                break
+                            pending.extend(reversed(entry.values.values()))
+                        elif isinstance(entry, ProteusStochasticVariable) and not _is_scalar_constant(entry):
+                            break
+                    else:
+                        has_constant = True
+                        continue
+            elif not isinstance(value, ProteusStochasticVariable) or _is_scalar_constant(value):
                 has_constant = True
-            elif isinstance(value, (ProteusStochasticVariable, ProteusVariable)):
-                if self.n_sims not in (None, value.n_sims):
-                    raise ValueError("Number of simulations do not match.")
-                self.n_sims = value.n_sims
+                continue
+
+            if self.n_sims not in (None, value.n_sims):
+                raise ValueError("Number of simulations do not match.")
+            self.n_sims = value.n_sims
 
         if self.n_sims is None and has_constant:
             self.n_sims = 1

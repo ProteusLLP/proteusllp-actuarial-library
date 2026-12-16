@@ -240,8 +240,13 @@ def test_nested_singleton_constants_are_independent_of_group_order(constant_firs
 
 
 @pytest.mark.parametrize("claims_first", [False, True])
-def test_nested_one_scenario_claims_require_matching_axes(claims_first):
-    claims = ProteusVariable("Time", {"Index": FreqSevSims([0], [1.0], 1)})
+@pytest.mark.parametrize("replace_constant", [False, True])
+def test_nested_one_scenario_claims_require_matching_axes(claims_first, replace_constant):
+    claim_scenarios = FreqSevSims([0], [1.0], 1)
+    initial = StochasticScalar([1.0]) if replace_constant else claim_scenarios
+    claims = ProteusVariable("Time", {"Index": initial})
+    if replace_constant:
+        claims["Index"] = claim_scenarios
     simulated = ProteusVariable("Time", {"Index": StochasticScalar([2.0, 3.0])})
     entries = {"Claims": claims, "Simulated": simulated} if claims_first else {"Simulated": simulated, "Claims": claims}
     with pytest.raises(ValueError, match="Number of simulations"):
