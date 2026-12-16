@@ -49,7 +49,9 @@ def test_catastrophe_examples_replicate_annual_losses_and_layer_recoveries(noteb
     expected_indices = np.repeat(np.arange(target), expected_counts)
     cat_losses = namespace["cat_losses"]
     assert cat_losses.n_sims == target
-    for lob in namespace["lobs"]:
+    lobs = ["Motor", "Property", "Liability", "Marine", "Aviation"]
+    assert list(cat_losses.values) == lobs
+    for lob in lobs:
         result = cat_losses[lob]
         original = data[lob].to_numpy()
         expected_annual = np.bincount(source_indices, weights=original, minlength=10_000)[selected_years]
@@ -61,7 +63,7 @@ def test_catastrophe_examples_replicate_annual_losses_and_layer_recoveries(noteb
                 asnumpy(result.values)[expected_indices == year], original[source_indices == year % 10_000]
             )
 
-    original_total = data[namespace["lobs"]].sum(axis=1).to_numpy()
+    original_total = data[lobs].sum(axis=1).to_numpy()
     groups = np.split(
         original_total[np.argsort(source_indices, kind="stable")],
         np.cumsum(np.bincount(source_indices, minlength=10_000))[:-1],
