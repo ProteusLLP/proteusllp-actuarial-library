@@ -193,14 +193,22 @@ def test_missing_and_duplicated_simulation_ids():
 
 
 @pytest.mark.parametrize("couple", [False, True])
-def test_single_scenario_import_requires_shared_id_and_preserves_coupling(couple):
-    frame = pd.DataFrame({"risk": ["A", "B"], "Simulation": [10, 10], "value": [1, 2]})
+def test_single_scenario_import_preserves_coupling(couple):
+    frame = pd.DataFrame({"risk": ["A", "B"], "Simulation": [0, 0], "value": [1, 2]})
     result = ProteusVariable.from_dataframe(frame, "risk", couple=couple)
     assert result.n_sims == 1
     assert (result["A"].coupled_variable_group is result["B"].coupled_variable_group) == couple
-    frame.loc[1, "Simulation"] = 20
-    with pytest.raises(ValueError, match="same simulation IDs"):
-        ProteusVariable.from_dataframe(frame, "risk", couple=couple)
+
+
+@pytest.mark.parametrize("simulation_id", [-1, 1, "missing"])
+@pytest.mark.parametrize("include_simulated_group", [False, True])
+def test_nonzero_singleton_simulation_id_is_rejected(simulation_id, include_simulated_group):
+    frame = pd.DataFrame({"risk": ["B"], "Simulation": [simulation_id], "value": [3]})
+    if include_simulated_group:
+        simulated = pd.DataFrame({"risk": ["A", "A"], "Simulation": [0, 1], "value": [1, 2]})
+        frame = pd.concat([simulated, frame], ignore_index=True)
+    with pytest.raises(ValueError, match="must have simulation ID 0"):
+        ProteusVariable.from_dataframe(frame, "risk")
 
 
 def test_singleton_constants_still_require_matching_simulated_ids():
@@ -211,12 +219,13 @@ def test_singleton_constants_still_require_matching_simulated_ids():
 
 @pytest.mark.parametrize("constant_first", [False, True])
 @pytest.mark.parametrize("couple", [False, True])
-def test_nested_singleton_constants_are_independent_of_group_order(constant_first, couple):
+@pytest.mark.parametrize("constant_id", [0, "0"])
+def test_nested_singleton_constants_are_independent_of_group_order(constant_first, couple, constant_id):
     frame = pd.DataFrame(
         {
             "Area": ["Simulated"] * 4 + ["Initial"],
             "Risk": ["Motor", "Motor", "Property", "Property", "Motor"],
-            "Simulation": [10, 20, 20, 10, 99],
+            "Simulation": [10, 20, 20, 10, constant_id],
             "value": [2.0, 3.0, 5.0, 4.0, 1.0],
         }
     )

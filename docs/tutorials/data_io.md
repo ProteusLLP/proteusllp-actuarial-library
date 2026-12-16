@@ -175,10 +175,10 @@ scenario should move together.
 
 By default, PAL couples stochastic leaves that share a scenario axis within
 one import. This preserves their joint outcomes during subsequent reordering.
-In long-form data with multiple scenarios, a one-row stochastic group, such
-as an initial index level, broadcasts across all scenarios and stays outside
-the coupling group. Groups with multiple simulations must share the same
-simulation IDs.
+In long-form data, a one-row stochastic group must use simulation ID `0`.
+On a larger scenario axis, this value broadcasts as a constant and stays
+outside the coupling group. Groups with multiple simulations must share the
+same simulation IDs.
 
 <!--pytest-codeblocks:cont-->
 

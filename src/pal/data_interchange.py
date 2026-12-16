@@ -342,11 +342,11 @@ def from_dataframe(
 
     Dimension columns can describe multiple nested levels in long data. Event
     rows create FreqSevSims; the optional N Simulations column keeps zero-claim
-    simulations. On a larger scenario axis, a one-row stochastic group is
-    a scalar constant that broadcasts across scenarios. The other stochastic
-    groups must share simulation IDs and are coupled by default. Use couple=False
-    for independent marginals. Original PAL coupling-group boundaries require
-    pal.serialization.load().
+    simulations. A one-row stochastic group must use simulation ID 0 and
+    broadcasts as a constant across a larger scenario axis. Groups with multiple
+    simulations must share simulation IDs and are coupled by default. Use
+    couple=False for independent marginals. Original PAL coupling-group
+    boundaries require pal.serialization.load().
 
     Args:
         frame: Data frame containing the records to convert.
@@ -420,7 +420,7 @@ def from_dataframe(
         raise ValueError(f"Missing simulation column {simulation_column!r}")
 
     leaves: dict[tuple[str, ...], t.Any] = {}
-    simulation_ids: list[np.ndarray] = []
+    reference_ids: np.ndarray | None = None
     for raw_path, group in frame.groupby(dimensions, sort=False, dropna=False):
         path_values = raw_path if isinstance(raw_path, tuple) else (raw_path,)
         path: list[str] = []
@@ -487,7 +487,14 @@ def from_dataframe(
             if samples[simulation_column].duplicated().any():
                 raise ValueError("Duplicate simulation ID for a dimension label")
             ordered = samples.sort_values(simulation_column)
-            simulation_ids.append(ordered[simulation_column].to_numpy())
+            ids = ordered[simulation_column].to_numpy()
+            if len(ids) == 1:
+                if ids[0] not in (0, "0"):
+                    raise ValueError("A one-row stochastic group must have simulation ID 0")
+            elif reference_ids is None:
+                reference_ids = ids.copy()
+            elif not np.array_equal(reference_ids, ids):
+                raise ValueError("All dimension labels must have the same simulation IDs")
             if stored_n_sims is not None and len(ordered) != stored_n_sims:
                 raise ValueError("Stochastic data does not match its stored simulation count")
             leaves[tuple(path)] = StochasticScalar(
@@ -500,8 +507,4 @@ def from_dataframe(
         else:
             raise ValueError(f"Unknown value kind {kind!r}")
 
-    variable = _nested_variable(leaves, dimensions)
-    scenario_ids = [ids for ids in simulation_ids if len(ids) == variable.n_sims]
-    if scenario_ids and any(not np.array_equal(scenario_ids[0], ids) for ids in scenario_ids[1:]):
-        raise ValueError("All dimension labels must have the same simulation IDs")
-    return _couple_imported(variable, couple=couple)
+    return _couple_imported(_nested_variable(leaves, dimensions), couple=couple)
