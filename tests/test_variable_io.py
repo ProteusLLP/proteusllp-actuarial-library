@@ -198,6 +198,43 @@ def test_singleton_constants_still_require_matching_simulated_ids():
         ProteusVariable.from_dataframe(frame, "risk", singleton_constants=True)
 
 
+@pytest.mark.parametrize("constant_first", [False, True])
+@pytest.mark.parametrize("couple", [False, True])
+def test_nested_singleton_constants_are_independent_of_group_order(constant_first, couple):
+    frame = pd.DataFrame(
+        {
+            "Area": ["Simulated", "Simulated", "Initial"],
+            "Time": ["Index"] * 3,
+            "Simulation": [10, 20, 99],
+            "value": [2.0, 3.0, 1.0],
+        }
+    )
+    if constant_first:
+        frame = frame.iloc[[2, 0, 1]]
+    result = ProteusVariable.from_dataframe(
+        frame, dimension_columns=["Area", "Time"], singleton_constants=True, couple=couple
+    )
+    assert result.n_sims == 2
+    constant = result["Initial"]["Index"]
+    simulated = result["Simulated"]["Index"]
+    assert constant.n_sims == 1
+    assert constant.coupled_variable_group is not simulated.coupled_variable_group
+    np.testing.assert_array_equal(asnumpy(constant.values), [1.0])
+    np.testing.assert_array_equal(asnumpy(simulated.values), [2.0, 3.0])
+    expanded = result.upsample(4)
+    np.testing.assert_array_equal(asnumpy(expanded["Initial"]["Index"].values), [1.0] * 4)
+    np.testing.assert_array_equal(asnumpy(expanded["Simulated"]["Index"].values), [2.0, 3.0, 2.0, 3.0])
+    with pytest.raises(ValueError, match="same simulation IDs"):
+        ProteusVariable.from_dataframe(frame, dimension_columns=["Area", "Time"])
+
+
+def test_nested_one_year_claims_are_not_broadcast_constants():
+    claims = ProteusVariable("Time", {"Index": FreqSevSims([0], [1.0], 1)})
+    simulated = ProteusVariable("Time", {"Index": StochasticScalar([2.0, 3.0])})
+    with pytest.raises(ValueError, match="Number of simulations"):
+        ProteusVariable("Area", {"Simulated": simulated, "Claims": claims})
+
+
 def test_invalid_schema_and_events_are_rejected():
     variable = ProteusVariable("risk", {"A": FreqSevSims([0, 1], [1.0, 2.0], 2)})
     frame = encode_snapshot(variable)

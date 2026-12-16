@@ -75,8 +75,8 @@ class _TabularMixin:
             event_column: Column identifying individual events within a simulation.
             n_sims: Number of simulations on the scenario axis.
             couple: Whether to couple restored stochastic leaves.
-
-            singleton_constants: Treat one-row stochastic groups in long data as constants.
+            singleton_constants: Treat one-row stochastic groups in long data as constants,
+                excluding them from scenario-ID matching and coupling. Other groups must share IDs.
 
         Returns:
             Variable constructed from the table, with scenario coupling when requested.
@@ -161,8 +161,8 @@ class _TabularMixin:
             header_rows: Number of header rows describing the variable dimensions.
             storage_options: Options passed to the storage filesystem.
             couple: Whether to couple restored stochastic leaves.
-
-            singleton_constants: Treat one-row stochastic groups in long data as constants.
+            singleton_constants: Treat one-row stochastic groups in long data as constants,
+                excluding them from scenario-ID matching and coupling. Other groups must share IDs.
 
         Returns:
             Variable constructed from the CSV records.

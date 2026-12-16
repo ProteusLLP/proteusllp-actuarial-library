@@ -266,7 +266,6 @@ def _couple_imported(
     Args:
         variable: PAL variable to convert or serialize.
         couple: Whether to couple restored stochastic leaves to maintain simulation alignment.
-
         singleton_constants: Whether to exclude one-value scalars from scenario coupling.
 
     Returns:
@@ -366,8 +365,8 @@ def from_dataframe(
         n_sims: Total simulation count for frequency-severity leaves, overriding
             stored counts and including simulations with no claims.
         couple: Whether to couple restored stochastic leaves to maintain simulation alignment.
-
-        singleton_constants: Treat one-row stochastic groups in long data as constants.
+        singleton_constants: Treat one-row stochastic groups in long data as constants,
+            excluding them from scenario-ID matching and coupling. Other groups must share IDs.
 
     Returns:
         A reconstructed variable hierarchy, preserving the joint scenario axis

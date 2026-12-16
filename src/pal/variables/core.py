@@ -68,6 +68,22 @@ from .plotting import _PlottingMixin
 from .tabular import _TabularMixin
 
 
+def _is_broadcast_constant(value: t.Any) -> bool:
+    """Identify scalar constants, including constant-only nested dimensions.
+
+    Args:
+        value: Leaf or nested variable whose scenario axis is being validated.
+
+    Returns:
+        Whether the value can broadcast without changing an event scenario axis.
+    """
+    if isinstance(value, ProteusVariable):
+        return bool(value.values) and all(_is_broadcast_constant(child) for child in value.values.values())
+    if isinstance(value, ProteusStochasticVariable):
+        return isinstance(value, StochasticScalar) and value.n_sims == 1
+    return True
+
+
 def _format_number(val: int | float) -> str:
     """Format a numerical value for display.
 
@@ -222,9 +238,7 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
                     self.n_sims = value.n_sims
                 else:
                     self.n_sims = 1
-            elif isinstance(value, (ProteusStochasticVariable, ProteusVariable)) and not (
-                isinstance(value, StochasticScalar) and value.n_sims == 1
-            ):
+            elif isinstance(value, (ProteusStochasticVariable, ProteusVariable)) and not _is_broadcast_constant(value):
                 if value.n_sims != self.n_sims:
                     if self.n_sims == 1:
                         self.n_sims = value.n_sims
