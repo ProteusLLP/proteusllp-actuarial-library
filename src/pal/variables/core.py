@@ -59,7 +59,12 @@ from .. import maths as pnp
 # local imports
 from .._compat import Self
 from .._maths import asnumpy, xp
-from ..couplings import ProteusStochasticVariable, couple_stochastic_results, validate_stochastic_axes
+from ..couplings import (
+    ProteusStochasticVariable,
+    _is_scalar_constant,
+    couple_stochastic_results,
+    validate_stochastic_axes,
+)
 from ..frequency_severity import FreqSevSims
 from ..stochastic_scalar import StochasticScalar
 from ..types import VectorLike
@@ -68,7 +73,7 @@ from .plotting import _PlottingMixin
 from .tabular import _TabularMixin
 
 
-def _is_broadcast_constant(value: t.Any) -> bool:
+def _is_broadcast_constant(value: object) -> bool:
     """Identify scalar constants, including constant-only nested dimensions.
 
     Args:
@@ -78,9 +83,9 @@ def _is_broadcast_constant(value: t.Any) -> bool:
         Whether the value can broadcast without changing an event scenario axis.
     """
     if isinstance(value, ProteusVariable):
-        return bool(value.values) and all(_is_broadcast_constant(child) for child in value.values.values())
+        return value.n_sims == 1 and all(_is_broadcast_constant(child) for child in value.values.values())
     if isinstance(value, ProteusStochasticVariable):
-        return isinstance(value, StochasticScalar) and value.n_sims == 1
+        return _is_scalar_constant(value)
     return True
 
 
@@ -222,9 +227,7 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
             raise TypeError(f"Expected a mapping (dict-like) for 'values', got {type(values).__name__}")
         self.n_sims = None
         has_constant = False
-        for value in (
-            self.values.values() if isinstance(self.values, dict) else self.values  # type: ignore[reportUnknownMemberType]
-        ):
+        for value in values.values():
             if isinstance(value, ProteusVariable):
                 if self.dim_name in value._dimension_set:
                     raise ValueError("Duplicate dimension names in ProteusVariable hierarchy.")
@@ -233,12 +236,12 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
                         self._dimension_set.add(dimension)
                         self.dimensions.append(dimension)
 
-            if not isinstance(value, (ProteusStochasticVariable, ProteusVariable)) or _is_broadcast_constant(value):
+            if _is_broadcast_constant(value):
                 has_constant = True
-            elif self.n_sims is None:
+            elif isinstance(value, (ProteusStochasticVariable, ProteusVariable)):
+                if self.n_sims not in (None, value.n_sims):
+                    raise ValueError("Number of simulations do not match.")
                 self.n_sims = value.n_sims
-            elif value.n_sims != self.n_sims:
-                raise ValueError("Number of simulations do not match.")
 
         if self.n_sims is None and has_constant:
             self.n_sims = 1

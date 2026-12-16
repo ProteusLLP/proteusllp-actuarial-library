@@ -63,10 +63,7 @@ class _TabularMixin:
         n_sims: int | None = None,
         couple: bool = True,
     ) -> ProteusVariable[t.Any]:
-        """Read tables and couple leaves sharing the imported scenario IDs by default.
-
-        One-row stochastic groups in long tables broadcast as constants when the
-        table contains a larger scenario axis.
+        """Read tables; couple leaves sharing the imported scenario IDs by default.
 
         Args:
             data: Input data used to construct the variable.
@@ -147,8 +144,6 @@ class _TabularMixin:
 
         header_rows overrides automatic detection for external pandas CSV.
         Existing positional arguments for one-dimensional imports are retained.
-        One-row stochastic groups in long tables broadcast as constants when the
-        table contains a larger scenario axis.
 
         Args:
             file_name: File path or supported storage URL.
@@ -257,9 +252,6 @@ class _TabularMixin:
         couple: bool = True,
     ) -> ProteusVariable[t.Any]:
         """Read ordinary Parquet, including nested pandas MultiIndex columns.
-
-        One-row stochastic groups in long tables broadcast as constants when the
-        table contains a larger scenario axis.
 
         Args:
             file_name: File path or supported storage URL.
