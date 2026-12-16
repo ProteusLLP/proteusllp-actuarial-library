@@ -254,7 +254,9 @@ def _nested_variable(values: dict[tuple[str, ...], t.Any], dimension_columns: Se
     return build((), 0)
 
 
-def _couple_imported(variable: ProteusVariable[t.Any], *, couple: bool) -> ProteusVariable[t.Any]:
+def _couple_imported(
+    variable: ProteusVariable[t.Any], *, couple: bool, singleton_constants: bool = False
+) -> ProteusVariable[t.Any]:
     """Preserve the joint scenario axis when importing a table as one dataset.
 
     A shared simulation ID identifies a joint scenario, not a particular
@@ -265,11 +267,15 @@ def _couple_imported(variable: ProteusVariable[t.Any], *, couple: bool) -> Prote
         variable: PAL variable to convert or serialize.
         couple: Whether to couple restored stochastic leaves to maintain simulation alignment.
 
+        singleton_constants: Whether to exclude one-value scalars from scenario coupling.
+
     Returns:
         The same variable, with its stochastic leaves coupled when requested.
     """
     if couple:
         leaves = [value for _, value in _leaves(variable) if isinstance(value, ProteusStochasticVariable)]
+        if singleton_constants:
+            leaves = [value for value in leaves if not (isinstance(value, StochasticScalar) and value.n_sims == 1)]
         if len(leaves) > 1:
             couple_stochastic_results(leaves)
     return variable
@@ -333,6 +339,7 @@ def from_dataframe(
     n_sims_column: str = _COUNT,
     n_sims: int | None = None,
     couple: bool = True,
+    singleton_constants: bool = False,
 ) -> ProteusVariable[t.Any]:
     """Import wide, long or MultiIndex data, with selectable column mappings.
 
@@ -359,6 +366,8 @@ def from_dataframe(
         n_sims: Total simulation count for frequency-severity leaves, overriding
             stored counts and including simulations with no claims.
         couple: Whether to couple restored stochastic leaves to maintain simulation alignment.
+
+        singleton_constants: Treat one-row stochastic groups in long data as constants.
 
     Returns:
         A reconstructed variable hierarchy, preserving the joint scenario axis
@@ -481,10 +490,11 @@ def from_dataframe(
                 raise ValueError("Duplicate simulation ID for a dimension label")
             ordered = samples.sort_values(simulation_column)
             ids = ordered[simulation_column].to_numpy()
-            if reference_sims is None:
-                reference_sims = ids
-            elif not np.array_equal(reference_sims, ids):
-                raise ValueError("All dimension labels must have the same simulation IDs")
+            if not (singleton_constants and len(ids) == 1):
+                if reference_sims is None:
+                    reference_sims = ids
+                elif not np.array_equal(reference_sims, ids):
+                    raise ValueError("All dimension labels must have the same simulation IDs")
             if stored_n_sims is not None and len(ordered) != stored_n_sims:
                 raise ValueError("Stochastic data does not match its stored simulation count")
             leaves[tuple(path)] = StochasticScalar(
@@ -497,4 +507,6 @@ def from_dataframe(
         else:
             raise ValueError(f"Unknown value kind {kind!r}")
 
-    return _couple_imported(_nested_variable(leaves, dimensions), couple=couple)
+    return _couple_imported(
+        _nested_variable(leaves, dimensions), couple=couple, singleton_constants=singleton_constants
+    )

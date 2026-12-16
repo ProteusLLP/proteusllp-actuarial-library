@@ -192,6 +192,12 @@ def test_missing_and_duplicated_simulation_ids():
         ProteusVariable.from_dataframe(frame, "risk")
 
 
+def test_singleton_constants_still_require_matching_simulated_ids():
+    frame = pd.DataFrame({"risk": ["A", "B", "B", "C", "C"], "Simulation": [0, 0, 1, 0, 2], "value": [1, 2, 3, 4, 5]})
+    with pytest.raises(ValueError, match="same simulation IDs"):
+        ProteusVariable.from_dataframe(frame, "risk", singleton_constants=True)
+
+
 def test_invalid_schema_and_events_are_rejected():
     variable = ProteusVariable("risk", {"A": FreqSevSims([0, 1], [1.0, 2.0], 2)})
     frame = encode_snapshot(variable)

@@ -32,6 +32,9 @@ def test_inflation_notebook_uses_packaged_data_outside_checkout(notebook, tmp_pa
         config.n_sims = old_count
     original = namespace["inflation_index"]
     result = namespace["upsampled_inflation_index"]
+    assert original["0"].n_sims == 1
+    assert original["1"].coupled_variable_group is original["2"].coupled_variable_group
+    assert original["0"].coupled_variable_group is not original["1"].coupled_variable_group
     assert result.n_sims == 100_000
     np.testing.assert_array_equal(asnumpy(result["0"].values), np.ones(100_000))
     assert original.values.keys() == result.values.keys()
