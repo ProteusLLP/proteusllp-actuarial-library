@@ -12,6 +12,7 @@ from numpy.lib.mixins import NDArrayOperatorsMixin
 
 from ._compat import Self
 
+def _is_scalar_constant(variable: ProteusStochasticVariable) -> bool: ...
 def validate_stochastic_axes(
     variables: t.Iterable[ProteusStochasticVariable], n_sims: int | None = None
 ) -> int | None: ...
