@@ -91,3 +91,28 @@ def test_inverse_gaussian_cdf_remains_on_device(monkeypatch):
     np.testing.assert_allclose(
         asnumpy(result.values), [0.0, REFERENCES[3][2], REFERENCES[4][2], REFERENCES[5][2], 1.0], rtol=3e-12
     )
+
+
+@pytest.mark.parametrize("mean,shape", [(10**20, 1e20), (1e20, 10**20), (10**20, 10**20)])
+def test_inverse_gaussian_cdf_accepts_large_integer_parameters(mean, shape):
+    assert InverseGaussian(mean, shape).cdf(1e20) == pytest.approx(REFERENCES[0][2], rel=3e-12)
+
+
+@pytest.mark.parametrize("mean,shape", [(0, 1), (-1, 1), (np.nan, 1), (1, 0), (1, -1), (1, np.nan)])
+@pytest.mark.parametrize("point", [-1.0, 0.0, 1.0, np.inf])
+def test_inverse_gaussian_invalid_parameters_remain_nan_at_support_endpoints(mean, shape, point):
+    assert np.isnan(InverseGaussian(mean, shape).cdf(point))
+
+
+def test_inverse_gaussian_invalid_stochastic_rows_do_not_hide_at_endpoints():
+    mean = StochasticScalar([1.0, np.nan, 0.0, 1.0, 1.0, 1.0])
+    shape = StochasticScalar([1000.0, 1000.0, 1000.0, np.nan, -1.0, 1000.0])
+    point = StochasticScalar([0.0, 0.0, 1.0, np.inf, -1.0, np.inf])
+    result = InverseGaussian(mean, shape).cdf(point)
+    np.testing.assert_array_equal(asnumpy(result.values), [0.0, np.nan, np.nan, np.nan, np.nan, 1.0])
+    assert (
+        result.coupled_variable_group
+        is mean.coupled_variable_group
+        is shape.coupled_variable_group
+        is point.coupled_variable_group
+    )

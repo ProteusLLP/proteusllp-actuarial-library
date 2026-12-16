@@ -677,6 +677,9 @@ def _inverse_gaussian_cdf(x: t.Any, mu: t.Any, lambda_: t.Any) -> t.Any:
         Broadcast cumulative probabilities, including support endpoints.
     """
     x = xp.asarray(x, dtype=float)
+    mu = xp.asarray(mu, dtype=float)
+    lambda_ = xp.asarray(lambda_, dtype=float)
+    valid_parameters = (mu > 0) & (lambda_ > 0)
     valid = (x > 0) & xp.isfinite(x)
     safe_x = xp.where(valid, x, 1.0)
     with np.errstate(all="ignore"):
@@ -687,7 +690,7 @@ def _inverse_gaussian_cdf(x: t.Any, mu: t.Any, lambda_: t.Any) -> t.Any:
         # finite product even when the unscaled Normal tail underflows.
         probability = special.ndtr(a) + 0.5 * xp.exp(-0.5 * a * a) * special.erfcx(b / np.sqrt(2.0))
     probability = xp.where(x <= 0, 0.0, xp.where(x == xp.inf, 1.0, probability))
-    return xp.where(xp.isnan(x), xp.nan, xp.clip(probability, 0.0, 1.0))
+    return xp.where(xp.isnan(x) | ~valid_parameters, xp.nan, xp.clip(probability, 0.0, 1.0))
 
 
 class InverseGaussian(_SeverityFit):
