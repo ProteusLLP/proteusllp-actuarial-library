@@ -1,6 +1,7 @@
 """MM1 joint probabilities retain marginal powers until after the final root."""
 
 import math
+from itertools import permutations
 
 import numpy as np
 import pytest
@@ -66,3 +67,20 @@ def test_heterogeneous_mm1_matches_high_precision_definition(theta, expected):
     host = host_values(actual)
     assert np.all(host <= points.min(axis=1) + 2e-15)
     assert np.all(host >= np.maximum(points.sum(axis=1) - 2, 0) - 2e-15)
+
+
+@pytest.mark.parametrize("theta", [1.0, 10.0, 1e308])
+def test_large_pair_parameters_preserve_pairs_excluding_largest_margin(theta):
+    """At huge delta, each pair norm is its larger log-loss coordinate."""
+    points = np.array(list(permutations([0.1, 0.8, 0.9])))
+    x = -np.log(points)
+    scale = x.max(axis=1)
+    total = np.zeros(len(points))
+    for i in range(3):
+        for j in range(i):
+            total += (np.maximum(x[:, i], x[:, j]) / scale) ** theta
+    expected = np.exp(-scale * (total / 2) ** (1 / theta))
+    result = MM1Copula([[1e308] * 3 for _ in range(3)], theta).cdf(xp.asarray(points))
+    assert_allclose(result, expected, rtol=2e-13, atol=0)
+    if theta == 1.0:
+        assert_allclose(result, 0.1 * math.sqrt(0.8), rtol=2e-13, atol=0)

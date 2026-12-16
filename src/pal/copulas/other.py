@@ -125,14 +125,17 @@ class MM1Copula(Copula):
         log_x = np.log(-np.log(points))
         log_scale = np.max(log_x, axis=1)
         log_total = np.full(points.shape[0], -np.inf)
-        # Factor out the largest marginal before either power. Overflow can
-        # then only produce negligible negative log terms, never an infinite sum.
+        # Normalize the global power and each pair's power separately. A pair
+        # may exclude the largest marginal and still contribute after summation.
         with errstate(over="ignore"):
             scaled = self.theta * (log_x - log_scale[:, None])
             for j in range(dimension):
                 for i in range(j + 1, dimension):
                     delta = self.delta_matrix[i][j]
-                    pair = np.logaddexp(delta * scaled[:, i], delta * scaled[:, j]) / delta
+                    pair_max = np.maximum(scaled[:, i], scaled[:, j])
+                    finite_max = np.where(np.isfinite(pair_max), pair_max, 0.0)
+                    difference = np.minimum(scaled[:, i], scaled[:, j]) - finite_max
+                    pair = pair_max + np.logaddexp(0.0, delta * difference) / delta
                     log_total = np.logaddexp(log_total, pair)
         return np.exp(-np.exp(log_scale + (log_total - math.log(dimension - 1)) / self.theta))
 
