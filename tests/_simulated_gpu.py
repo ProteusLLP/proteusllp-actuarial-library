@@ -29,7 +29,7 @@ _FUNCTIONS = set(
     logical_and logical_not logical_or max maximum mean min minimum multiply
     nan_to_num negative nonzero not_equal ones ones_like power prod repeat reshape
     round around searchsorted sign sort sqrt square squeeze stack std subtract
-    percentile remainder
+    logaddexp percentile remainder
     divmod modf reciprocal
     sum take transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
@@ -69,6 +69,7 @@ _SPECIAL = {
     "ndtri",
     "erf",
     "erfc",
+    "erfcx",
     "erfinv",
     "erfcinv",
     "gammainc",
@@ -337,7 +338,14 @@ def main() -> int:
             "-q",
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
+            "tests/test_inverse_gaussian_cdf_stability.py",
+            "tests/test_catastrophe_example_replication.py",
             "tests/test_container_singleton_order.py",
+            "tests/test_variable_io.py::test_nested_singleton_constants_are_independent_of_group_order",
+            "tests/test_variable_io.py::test_nested_one_scenario_claims_require_matching_axes",
+            "tests/test_variable_io.py::test_single_scenario_import_preserves_coupling",
+            "tests/test_variable_io.py::test_nonzero_singleton_simulation_id_is_rejected",
+            "tests/test_variable_io.py::test_singleton_constants_still_require_matching_simulated_ids",
             "tests/test_generalized_dirichlet_tail_density.py",
             "tests/test_masked_ufunc_evaluation.py",
             "tests/test_numpy_coupling_edge_cases.py",
