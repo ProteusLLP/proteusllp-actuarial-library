@@ -33,14 +33,14 @@ def test_catastrophe_examples_replicate_annual_losses_and_layer_recoveries(noteb
     ast.fix_missing_locations(tree)
     monkeypatch.setattr(BaseFigure, "show", lambda *args, **kwargs: None)
     monkeypatch.setenv("PAL_SUPPRESS_PLOTS", "true")
-    previous_count, previous_rng = config.n_sims, config.rng
+    previous_count, previous_rng, previous_seed = config.n_sims, config.rng, config.seed
     try:
         set_random_seed(45)
         example_path = tmp_path / "catastrophe_example.py"
         example_path.write_text(ast.unparse(tree))
         namespace = runpy.run_path(str(example_path))
     finally:
-        config.n_sims, config.rng = previous_count, previous_rng
+        config.n_sims, config.rng, config.seed = previous_count, previous_rng, previous_seed
 
     data = pd.read_csv(files("pal").joinpath("data", "catastrophes", "cat_ylt.csv"), index_col=0)
     source_indices = data["sim"].to_numpy()
