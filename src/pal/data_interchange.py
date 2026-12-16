@@ -325,6 +325,45 @@ def _multiindex_import(
     return _couple_imported(_nested_variable(vals, [str(name) for name in names]), couple=couple)
 
 
+def _ordered_claims(
+    frame: pd.DataFrame,
+    simulation_column: str,
+    event_column: str,
+    n_sims: int | None,
+) -> tuple[pd.DataFrame, np.ndarray, int]:
+    """Validate and order event rows for long and wide claim tables.
+
+    Args:
+        frame: Input claim table.
+        simulation_column: Column containing simulation indices.
+        event_column: Column containing event identifiers.
+        n_sims: Declared scenario count, or None to infer it.
+
+    Returns:
+        Ordered claim rows, their simulation indices and the scenario count.
+
+    Raises:
+        ValueError: If claim identifiers or the declared scenario count are invalid.
+    """
+    claims = frame.loc[frame[event_column].notna()]
+    if claims[[simulation_column, event_column]].duplicated().any():
+        raise ValueError("Event IDs must be unique within each simulation")
+    if claims[simulation_column].isna().any():
+        raise ValueError("Claim rows must have a simulation ID")
+    # Exported PAL event IDs give a global order. External data often
+    # numbers claims separately within each simulation.
+    sort_columns = [simulation_column, event_column] if claims[event_column].duplicated().any() else [event_column]
+    ordered = claims.sort_values(sort_columns, kind="stable")
+    indices = ordered[simulation_column].to_numpy(dtype=np.int64)
+    if (indices < 0).any():
+        raise ValueError("Simulation indices must be nonnegative")
+    observed = int(indices.max()) + 1 if len(indices) else 0
+    total = n_sims if n_sims is not None else observed
+    if total < observed:
+        raise ValueError("n_sims cannot be smaller than the largest simulation index")
+    return ordered, indices, total
+
+
 def from_dataframe(
     frame: pd.DataFrame,
     dim_name: str | None = None,
@@ -341,12 +380,13 @@ def from_dataframe(
     """Import wide, long or MultiIndex data, with selectable column mappings.
 
     Dimension columns can describe multiple nested levels in long data. Event
-    rows create FreqSevSims; the optional N Simulations column keeps zero-claim
-    simulations. A one-row stochastic group must use simulation ID 0 and
-    broadcasts as a constant across a larger scenario axis. Groups with multiple
-    simulations must share simulation IDs and are coupled by default. Use
-    couple=False for independent marginals. Original PAL coupling-group
-    boundaries require pal.serialization.load().
+    rows create FreqSevSims in either long or wide tables. The optional
+    N Simulations column in long data or n_sims preserves zero-claim simulations.
+    A one-row stochastic group must use simulation ID 0 and broadcasts as a
+    constant across a larger scenario axis. Groups with multiple simulations
+    must share simulation IDs and are coupled by default so that reordering
+    preserves their joint samples. Use couple=False for independent marginals.
+    Original PAL coupling-group boundaries require pal.serialization.load().
 
     Args:
         frame: Data frame containing the records to convert.
@@ -388,6 +428,18 @@ def from_dataframe(
             return ProteusVariable(dim_name or "Variable", {str(c): frame[c].iloc[0] for c in frame})
         if simulation_column not in frame:
             raise ValueError(f"Missing simulation column {simulation_column!r}")
+        if event_column in frame:
+            labels = [c for c in frame if c not in (simulation_column, event_column)]
+            if not labels:
+                raise ValueError("Wide table has no value columns")
+            ordered, indices, total = _ordered_claims(frame, simulation_column, event_column, n_sims)
+            return _couple_imported(
+                ProteusVariable(
+                    dim_name or (dimension_columns[0] if dimension_columns else "Variable"),
+                    {str(c): FreqSevSims(indices, ordered[c].to_numpy(copy=False), total) for c in labels},
+                ),
+                couple=couple,
+            )
         if frame[simulation_column].isna().any() or frame[simulation_column].duplicated().any():
             raise ValueError("Simulation IDs must be present and unique in wide tables")
         labels = [c for c in frame if c != simulation_column]
@@ -458,24 +510,9 @@ def from_dataframe(
         if kind == "frequency_severity":
             if simulation_column is None or event_column not in group:
                 raise ValueError("Frequency-severity input requires simulation and event columns")
-            claims = group.loc[group[event_column].notna()]
-            if claims[[simulation_column, event_column]].duplicated().any():
-                raise ValueError("Event IDs must be unique within each simulation")
-            if claims[simulation_column].isna().any():
-                raise ValueError("Claim rows must have a simulation ID")
-            # Exported PAL event IDs give a global order. External data often
-            # numbers claims separately within each simulation.
-            sort_columns = (
-                [simulation_column, event_column] if claims[event_column].duplicated().any() else [event_column]
+            ordered, indices, total = _ordered_claims(
+                group, simulation_column, event_column, n_sims if n_sims is not None else stored_n_sims
             )
-            ordered = claims.sort_values(sort_columns, kind="stable")
-            indices = ordered[simulation_column].to_numpy(dtype=np.int64)
-            if (indices < 0).any():
-                raise ValueError("Simulation indices must be nonnegative")
-            observed = int(indices.max()) + 1 if len(indices) else 0
-            total = n_sims if n_sims is not None else (stored_n_sims if stored_n_sims is not None else observed)
-            if total < observed:
-                raise ValueError("n_sims cannot be smaller than the largest simulation index")
             vals = ordered[values_column].to_numpy(copy=False) if len(ordered) else np.array([], dtype=float)
             leaves[tuple(path)] = FreqSevSims(indices, vals, total)
         elif kind == "stochastic":

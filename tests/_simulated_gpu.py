@@ -337,6 +337,7 @@ def main() -> int:
             "-q",
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
+            "tests/test_catastrophe_example_replication.py",
             "tests/test_container_singleton_order.py",
             "tests/test_variable_io.py::test_nested_singleton_constants_are_independent_of_group_order",
             "tests/test_variable_io.py::test_nested_one_scenario_claims_require_matching_axes",
