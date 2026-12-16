@@ -162,7 +162,28 @@ def test_sequence_numeric_options_do_not_copy_device_operands(options, monkeypat
         patcher.setattr(xp, "asnumpy", reject_host_copy)
         concatenated = np.concatenate([left, right], **options)
         stacked = np.stack([left, right], **options)
+        keyword_stacked = np.stack(arrays=[left, right], **options)
+        assert isinstance(keyword_stacked, xp.ndarray)
         assert isinstance(concatenated.values, xp.ndarray)
         assert isinstance(stacked, xp.ndarray)
     np.testing.assert_array_equal(asnumpy(concatenated.values), [1.0, 2.0, 3.0, 4.0])
     np.testing.assert_array_equal(asnumpy(stacked), [[1.0, 2.0], [3.0, 4.0]])
+
+
+@pytest.mark.parametrize("axis", [0, 1, -1])
+def test_stack_accepts_keyword_arrays_without_joining_sources(axis):
+    left, right = StochasticScalar([1.0, 2.0]), StochasticScalar([3.0, 4.0])
+    result = np.stack(arrays=[left, right], axis=axis)
+    expected = [[1.0, 2.0], [3.0, 4.0]] if axis == 0 else [[1.0, 3.0], [2.0, 4.0]]
+    np.testing.assert_array_equal(asnumpy(result), expected)
+    assert isinstance(result, xp.ndarray)
+    assert left.coupled_variable_group is not right.coupled_variable_group
+
+
+@pytest.mark.parametrize("device_output", [False, True])
+def test_stack_keyword_arrays_preserves_output_identity(device_output):
+    left, right = StochasticScalar([1.0, 2.0]), StochasticScalar([3.0, 4.0])
+    output = (xp if device_output else np).zeros((2, 2))
+    result = np.stack(arrays=[left, right], out=output, casting="no")
+    assert result is output
+    np.testing.assert_array_equal(asnumpy(output), [[1.0, 2.0], [3.0, 4.0]])

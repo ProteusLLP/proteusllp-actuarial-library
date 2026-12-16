@@ -319,6 +319,8 @@ class StochasticScalar(ProteusStochasticVariable):
             raise NotImplementedError("Use a controlled stochastic operation instead of raw NumPy mutation")
 
         kwargs = dict(kwargs)
+        if func in (np.concatenate, np.stack) and not args and "arrays" in kwargs:
+            args = (kwargs.pop("arrays"),)
         if func is np.nan_to_num and not kwargs.get("copy", args[1] if len(args) > 1 else True):
             raise ValueError("np.nan_to_num(copy=False) would mutate stochastic values without a controlled operation")
 
