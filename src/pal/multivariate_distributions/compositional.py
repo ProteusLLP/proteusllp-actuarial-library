@@ -471,15 +471,19 @@ class GeneralizedDirichlet(MultivariateDistributionBase):
         alpha = _active_parameter_matrix(self.alpha, n_sims)
         beta = _active_parameter_matrix(self.beta, n_sims)
         valid = xp.all(observations > 0, axis=0) & xp.isclose(xp.sum(observations, axis=0), 1.0)
+        # Positive suffix sums retain tiny remaining components that disappear
+        # when the preceding component masses are subtracted from one.
+        tails = xp.cumsum(observations[::-1], axis=0)[::-1]
         remainder = xp.ones(n_sims)
         result = xp.zeros(n_sims)
         with np.errstate(divide="ignore", invalid="ignore"):
             for index in range(len(self.alpha)):
-                proportion = observations[index] / remainder
-                result += (alpha[index] - 1) * xp.log(proportion)
-                result += (beta[index] - 1) * xp.log1p(-proportion)
-                result -= special.betaln(alpha[index], beta[index]) + xp.log(remainder)
-                remainder = remainder - observations[index]
+                tail = tails[index + 1]
+                result += (alpha[index] - 1) * xp.log(observations[index])
+                result += (beta[index] - 1) * xp.log(tail)
+                result -= (alpha[index] + beta[index] - 1) * xp.log(remainder)
+                result -= special.betaln(alpha[index], beta[index])
+                remainder = tail
         result = xp.where(valid, result, -xp.inf)
         return _density_result(result, (*stochastic_inputs, *self._parameters))
 
