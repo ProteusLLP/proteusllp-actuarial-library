@@ -84,3 +84,11 @@ def test_large_pair_parameters_preserve_pairs_excluding_largest_margin(theta):
     assert_allclose(result, expected, rtol=2e-13, atol=0)
     if theta == 1.0:
         assert_allclose(result, 0.1 * math.sqrt(0.8), rtol=2e-13, atol=0)
+
+
+@pytest.mark.parametrize("theta", [1.0, 1e308])
+def test_negligible_pair_correction_respects_strict_underflow_policy(theta):
+    """A subnormal log-norm correction must not interrupt an ordinary CDF."""
+    with np.errstate(under="raise"):
+        result = MM1Copula([[1e308] * 2 for _ in range(2)], theta).cdf(xp.asarray([0.1, 0.1]))
+    assert_allclose(result, 0.1, rtol=2e-14, atol=0)

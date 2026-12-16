@@ -127,7 +127,8 @@ class MM1Copula(Copula):
         log_total = np.full(points.shape[0], -np.inf)
         # Normalize the global power and each pair's power separately. A pair
         # may exclude the largest marginal and still contribute after summation.
-        with errstate(over="ignore"):
+        # Negligible log-norm corrections may underflow before the final CDF.
+        with errstate(over="ignore", under="ignore"):
             scaled = self.theta * (log_x - log_scale[:, None])
             for j in range(dimension):
                 for i in range(j + 1, dimension):
@@ -137,7 +138,8 @@ class MM1Copula(Copula):
                     difference = np.minimum(scaled[:, i], scaled[:, j]) - finite_max
                     pair = pair_max + np.logaddexp(0.0, delta * difference) / delta
                     log_total = np.logaddexp(log_total, pair)
-        return np.exp(-np.exp(log_scale + (log_total - math.log(dimension - 1)) / self.theta))
+            log_exponent = log_scale + (log_total - math.log(dimension - 1)) / self.theta
+        return np.exp(-np.exp(log_exponent))
 
     def _transform_to_uniform(self, unnormalised_samples: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Transform max-mixture samples to uniform.
