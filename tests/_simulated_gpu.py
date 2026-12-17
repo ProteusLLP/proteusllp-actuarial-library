@@ -25,7 +25,7 @@ _FUNCTIONS = set(
     abs absolute add all allclose any arange argmax argmin argsort array_equal
     bincount broadcast_arrays broadcast_to ceil clip concatenate copy copyto
     count_nonzero cumprod cumsum divide empty empty_like equal exp expm1 floor full full_like
-    greater greater_equal isclose isfinite isinf isnan less less_equal log log1p logaddexp
+    greater greater_equal isclose isfinite isinf isnan less less_equal log log1p
     logical_and logical_not logical_or max maximum mean min minimum multiply
     nan_to_num negative nonzero not_equal ones ones_like power prod repeat reshape
     round around searchsorted sign sort sqrt square squeeze stack std subtract
