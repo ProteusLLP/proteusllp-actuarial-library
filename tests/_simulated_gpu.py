@@ -338,6 +338,7 @@ def main() -> int:
             "-q",
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
+            "tests/test_exponential_fit_extremes.py",
             "tests/test_inverse_gaussian_cdf_stability.py",
             "tests/test_catastrophe_example_replication.py",
             "tests/test_container_singleton_order.py",
