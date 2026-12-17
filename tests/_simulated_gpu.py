@@ -351,6 +351,7 @@ def main() -> int:
             "tests/test_numpy_coupling_edge_cases.py",
             "tests/test_count_quantile_constants.py",
             "tests/test_plackett_sampling_extremes.py",
+            "tests/test_mm1_cdf_extremes.py",
             "tests/test_event_array_function_dispatch.py",
             "tests/test_correlation_anderson.py",
             "tests/test_correlation_higham_strabic.py",
