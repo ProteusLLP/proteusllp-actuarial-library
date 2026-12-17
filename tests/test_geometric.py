@@ -1,5 +1,7 @@
 """Regression tests for the zero-based geometric count distribution."""
 
+from decimal import ROUND_CEILING, Decimal, localcontext
+
 import numpy as np
 import pytest
 from scipy import stats
@@ -12,6 +14,17 @@ from pal.qmc import RandomizedQMCGenerator
 from tests._assertions import assert_allclose, assert_array_equal, host_values
 
 
+def _decimal_quantile(p: float, u: float) -> int:
+    """Invert the defining survival inequality using the supplied binary floats."""
+    with localcontext() as context:
+        context.prec = 100
+        log_q = (1 - Decimal.from_float(p)).ln()
+        tail = 1 - Decimal.from_float(u)
+        count = max(int((tail.ln() / log_q).to_integral_value(rounding=ROUND_CEILING)) - 1, 0)
+        assert count * log_q > tail.ln() >= (count + 1) * log_q
+        return count
+
+
 @pytest.mark.parametrize("p", [1e-9, 0.01, 0.2, 0.5, 0.99])
 def test_geometric_probability_functions(p: float) -> None:
     dist = Geometric(p)
@@ -19,7 +32,9 @@ def test_geometric_probability_functions(p: float) -> None:
     counts = [-1.0, -0.1, 0, 0.5, 1, 5, 20, 1e5]
     probs = [1e-12, 1e-8, 0.01, 0.1, 0.5, 0.9, 0.99, 1 - 1e-10]
     assert_allclose(dist.cdf(StochasticScalar(counts)), ref.cdf(counts), rtol=1e-10, atol=1e-15)
-    assert_array_equal(dist.invcdf(StochasticScalar(probs)), ref.ppf(probs))
+    # SciPy's PPF also loses a count in some small-p upper tails.
+    expected = [_decimal_quantile(p, u) for u in probs]
+    assert_array_equal(dist.invcdf(StochasticScalar(probs)), expected)
     assert dist.invcdf(0) == 0
     assert np.isinf(float(dist.invcdf(1)))
     assert np.isnan(float(dist.invcdf(-0.1)))
@@ -103,3 +118,18 @@ def test_geometric_generation(rqmc: bool) -> None:
     p = StochasticScalar(np.full(4, 0.25))
     result = Geometric(p).generate(4, rng)
     assert result.coupled_variable_group is p.coupled_variable_group
+
+
+@pytest.mark.parametrize("p", [1e-9, 1e-6, 0.01, 0.2, 0.5, 0.99])
+@pytest.mark.parametrize("u", [0.999999, 1 - 1e-10, np.nextafter(1.0, 0.0)])
+def test_geometric_upper_tail_decimal_reference(p: float, u: float) -> None:
+    """Quantiles retain counts when rounded CDFs no longer separate the tail."""
+    expected = _decimal_quantile(p, u)
+    assert Geometric(p).invcdf(u) == expected
+    probability = StochasticScalar([u, u])
+    parameter = StochasticScalar([p, p])
+    result = Geometric(parameter).invcdf(probability)
+    assert_array_equal(result, [expected, expected])
+    assert isinstance(result.values, xp.ndarray)
+    assert result.coupled_variable_group is parameter.coupled_variable_group
+    assert result.coupled_variable_group is probability.coupled_variable_group
