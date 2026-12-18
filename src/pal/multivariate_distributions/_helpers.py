@@ -418,4 +418,7 @@ def _positive_definite_support(observations: t.Any) -> tuple[t.Any, t.Any]:
     safe = xp.where(finite[:, xp.newaxis, xp.newaxis], observations, identity)
     symmetric = xp.all(xp.isclose(safe, xp.swapaxes(safe, 1, 2)), axis=(1, 2))
     positive_definite = xp.linalg.eigvalsh(safe)[:, 0] > 0
-    return finite & symmetric & positive_definite, safe
+    valid = finite & symmetric & positive_definite
+    # Unsupported finite points may be singular, so mask them before solves.
+    safe = xp.where(valid[:, xp.newaxis, xp.newaxis], safe, identity)
+    return valid, safe
