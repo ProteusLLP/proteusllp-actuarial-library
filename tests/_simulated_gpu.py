@@ -25,7 +25,7 @@ _FUNCTIONS = set(
     abs absolute add all allclose any arange argmax argmin argsort array_equal
     bincount broadcast_arrays broadcast_to ceil clip concatenate copy copyto
     count_nonzero cumprod cumsum divide empty empty_like equal exp expm1 floor full full_like
-    flip roll greater greater_equal isclose isfinite isinf isnan less less_equal log log1p
+    sin cos hypot flip roll greater greater_equal isclose isfinite isinf isnan less less_equal log log1p
     logical_and logical_not logical_or max maximum mean min minimum multiply
     nan_to_num negative nonzero not_equal ones ones_like power prod repeat reshape
     round around searchsorted sign sort sqrt square squeeze stack std subtract
@@ -350,6 +350,18 @@ def main() -> int:
             "tests/test_masked_ufunc_evaluation.py",
             "tests/test_numpy_coupling_edge_cases.py",
             "tests/test_numpy_unusual_paths.py",
+            "tests/test_copula_dependence_measures.py::test_bivariate_gaussian_cdf_keeps_relative_accuracy_in_the_joint_lower_tail",
+            "tests/test_copula_dependence_measures.py::test_cdf_is_a_copula[gaussian]",
+            "tests/test_copula_dependence_measures.py::test_cdf_is_a_copula[gaussian_negative]",
+            "tests/test_copula_dependence_measures.py::test_blomqvist_beta_is_four_c_half_half_minus_one[gaussian]",
+            "tests/test_copula_dependence_measures.py::test_blomqvist_beta_is_four_c_half_half_minus_one[gaussian_negative]",
+            "tests/test_copula_dependence_measures.py::test_blomqvist_beta_is_four_c_half_half_minus_one[plackett]",
+            "tests/test_copula_dependence_measures.py::test_blomqvist_beta_is_four_c_half_half_minus_one[plackett_negative]",
+            "tests/test_copula_dependence_measures.py::test_pair_copula_cdf_differentiates_to_the_conditional_distribution[gaussian-0]",
+            "tests/test_copula_dependence_measures.py::test_pair_copula_cdf_differentiates_to_the_conditional_distribution[gaussian-90]",
+            "tests/test_copula_dependence_measures.py::test_pair_copula_cdf_differentiates_to_the_conditional_distribution[gaussian-180]",
+            "tests/test_copula_dependence_measures.py::test_pair_copula_cdf_differentiates_to_the_conditional_distribution[gaussian-270]",
+            "tests/test_copula_dependence_measures.py::test_rotated_pair_copula_cdf_follows_the_documented_identities[gaussian]",
             "tests/test_count_quantile_constants.py",
             "tests/test_plackett_sampling_extremes.py",
             "tests/test_mm1_cdf_extremes.py",
