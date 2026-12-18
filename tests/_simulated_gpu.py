@@ -65,6 +65,8 @@ _METHODS = {
     "searchsorted",
 }
 _SPECIAL = {
+    "bdtr",
+    "pdtr",
     "ndtr",
     "ndtri",
     "erf",
@@ -338,6 +340,7 @@ def main() -> int:
             "-q",
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
+            "tests/test_distribution_probability_coupling.py",
             "tests/test_inverse_gaussian_cdf_stability.py",
             "tests/test_catastrophe_example_replication.py",
             "tests/test_container_singleton_order.py",
@@ -359,6 +362,7 @@ def main() -> int:
             "tests/test_frequency_severity_invariants.py",
             "tests/test_nested_upsample.py",
             "tests/test_stochastic_chain_invariants.py",
+            "tests/test_discrete_cdf_boundaries.py",
             "tests/test_dimension_cumulative_coupling.py",
             "tests/test_stochastic_review_regressions.py",
             "tests/test_odp_example_moments.py",
