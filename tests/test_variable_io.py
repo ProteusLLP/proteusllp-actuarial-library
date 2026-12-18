@@ -187,9 +187,79 @@ def test_missing_and_duplicated_simulation_ids():
     frame = pd.DataFrame({"risk": ["A", "A", "B"], "Simulation": [0, 0, 0], "value": [1, 2, 3]})
     with pytest.raises(ValueError, match="Duplicate simulation"):
         ProteusVariable.from_dataframe(frame, "risk")
-    frame.loc[1, "Simulation"] = 1
+    frame.loc[1, "Simulation"] = np.nan
+    with pytest.raises(ValueError, match="must have a simulation ID"):
+        ProteusVariable.from_dataframe(frame, "risk")
+
+
+@pytest.mark.parametrize("couple", [False, True])
+def test_single_scenario_import_preserves_coupling(couple):
+    frame = pd.DataFrame({"risk": ["A", "B"], "Simulation": [0, 0], "value": [1, 2]})
+    result = ProteusVariable.from_dataframe(frame, "risk", couple=couple)
+    assert result.n_sims == 1
+    assert (result["A"].coupled_variable_group is result["B"].coupled_variable_group) == couple
+
+
+@pytest.mark.parametrize("simulation_id", [-1, 1, "missing"])
+@pytest.mark.parametrize("include_simulated_group", [False, True])
+def test_nonzero_singleton_simulation_id_is_rejected(simulation_id, include_simulated_group):
+    frame = pd.DataFrame({"risk": ["B"], "Simulation": [simulation_id], "value": [3]})
+    if include_simulated_group:
+        simulated = pd.DataFrame({"risk": ["A", "A"], "Simulation": [0, 1], "value": [1, 2]})
+        frame = pd.concat([simulated, frame], ignore_index=True)
+    with pytest.raises(ValueError, match="must have simulation ID 0"):
+        ProteusVariable.from_dataframe(frame, "risk")
+
+
+def test_singleton_constants_still_require_matching_simulated_ids():
+    frame = pd.DataFrame({"risk": ["A", "B", "B", "C", "C"], "Simulation": [0, 0, 1, 0, 2], "value": [1, 2, 3, 4, 5]})
     with pytest.raises(ValueError, match="same simulation IDs"):
         ProteusVariable.from_dataframe(frame, "risk")
+
+
+@pytest.mark.parametrize("constant_first", [False, True])
+@pytest.mark.parametrize("couple", [False, True])
+@pytest.mark.parametrize("constant_id", [0, "0"])
+def test_nested_singleton_constants_are_independent_of_group_order(constant_first, couple, constant_id):
+    frame = pd.DataFrame(
+        {
+            "Area": ["Simulated"] * 4 + ["Initial"],
+            "Risk": ["Motor", "Motor", "Property", "Property", "Motor"],
+            "Simulation": [10, 20, 20, 10, constant_id],
+            "value": [2.0, 3.0, 5.0, 4.0, 1.0],
+        }
+    )
+    if constant_first:
+        frame = frame.iloc[[4, 0, 1, 2, 3]]
+    result = ProteusVariable.from_dataframe(frame, dimension_columns=["Area", "Risk"], couple=couple)
+    assert result.n_sims == 2
+    constant = result["Initial"]["Motor"]
+    motor = result["Simulated"]["Motor"]
+    property_risk = result["Simulated"]["Property"]
+    assert constant.n_sims == 1
+    assert constant.coupled_variable_group is not motor.coupled_variable_group
+    assert constant.coupled_variable_group is not property_risk.coupled_variable_group
+    assert (motor.coupled_variable_group is property_risk.coupled_variable_group) == couple
+    np.testing.assert_array_equal(asnumpy(constant.values), [1.0])
+    np.testing.assert_array_equal(asnumpy(motor.values), [2.0, 3.0])
+    np.testing.assert_array_equal(asnumpy(property_risk.values), [4.0, 5.0])
+    expanded = result.upsample(4)
+    np.testing.assert_array_equal(asnumpy(expanded["Initial"]["Motor"].values), [1.0] * 4)
+    np.testing.assert_array_equal(asnumpy(expanded["Simulated"]["Motor"].values), [2.0, 3.0, 2.0, 3.0])
+
+
+@pytest.mark.parametrize("claims_first", [False, True])
+@pytest.mark.parametrize("replace_constant", [False, True])
+def test_nested_one_scenario_claims_require_matching_axes(claims_first, replace_constant):
+    claim_scenarios = FreqSevSims([0], [1.0], 1)
+    initial = StochasticScalar([1.0]) if replace_constant else claim_scenarios
+    claims = ProteusVariable("Time", {"Index": initial})
+    if replace_constant:
+        claims["Index"] = claim_scenarios
+    simulated = ProteusVariable("Time", {"Index": StochasticScalar([2.0, 3.0])})
+    entries = {"Claims": claims, "Simulated": simulated} if claims_first else {"Simulated": simulated, "Claims": claims}
+    with pytest.raises(ValueError, match="Number of simulations"):
+        ProteusVariable("Area", entries)
 
 
 def test_invalid_schema_and_events_are_rejected():

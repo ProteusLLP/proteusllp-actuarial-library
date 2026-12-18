@@ -27,11 +27,13 @@ _FUNCTIONS = set(
     count_nonzero cumprod cumsum divide empty empty_like equal exp expm1 floor full full_like
     greater greater_equal isclose isfinite isinf isnan less less_equal log log1p
     logical_and logical_not logical_or max maximum mean min minimum multiply
-    nan_to_num negative nonzero not_equal ones ones_like percentile power prod repeat
-    remainder reshape round around searchsorted sign sort sqrt square stack std subtract
+    nan_to_num negative nonzero not_equal ones ones_like power prod repeat reshape
+    round around searchsorted sign sort sqrt square squeeze stack std subtract
+    logaddexp percentile remainder
+    divmod modf reciprocal
     sum take transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
-    diag diagonal eye moveaxis swapaxes matmul dot column_stack
+    diag diagonal eye moveaxis swapaxes matmul dot column_stack vstack
     """.split()
 )
 _METHODS = {
@@ -69,6 +71,7 @@ _SPECIAL = {
     "ndtri",
     "erf",
     "erfc",
+    "erfcx",
     "erfinv",
     "erfcinv",
     "gammainc",
@@ -338,6 +341,21 @@ def main() -> int:
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
             "tests/test_distribution_probability_coupling.py",
+            "tests/test_inverse_gaussian_cdf_stability.py",
+            "tests/test_catastrophe_example_replication.py",
+            "tests/test_container_singleton_order.py",
+            "tests/test_variable_io.py::test_nested_singleton_constants_are_independent_of_group_order",
+            "tests/test_variable_io.py::test_nested_one_scenario_claims_require_matching_axes",
+            "tests/test_variable_io.py::test_single_scenario_import_preserves_coupling",
+            "tests/test_variable_io.py::test_nonzero_singleton_simulation_id_is_rejected",
+            "tests/test_variable_io.py::test_singleton_constants_still_require_matching_simulated_ids",
+            "tests/test_generalized_dirichlet_tail_density.py",
+            "tests/test_masked_ufunc_evaluation.py",
+            "tests/test_numpy_coupling_edge_cases.py",
+            "tests/test_count_quantile_constants.py",
+            "tests/test_plackett_sampling_extremes.py",
+            "tests/test_mm1_cdf_extremes.py",
+            "tests/test_event_array_function_dispatch.py",
             "tests/test_correlation_anderson.py",
             "tests/test_correlation_higham_strabic.py",
             "tests/test_correlation_gpu.py",
@@ -349,10 +367,12 @@ def main() -> int:
             "tests/test_stochastic_review_regressions.py",
             "tests/test_odp_example_moments.py",
             "tests/test_spectral_risk_measures.py",
+            "tests/test_exponential_risk_extremes.py",
             "tests/test_uncertainty_likelihoods.py::test_fitted_likelihood_covariance_and_parameter_coupling",
             "tests/test_uncertainty_likelihoods.py::test_mbbefd_fitted_likelihood_and_joint_uncertainty",
             "tests/test_extreme_value_small_products.py",
             "tests/test_extreme_value_probability.py",
+            "tests/test_clayton_near_independence.py",
         ]
     )
 
