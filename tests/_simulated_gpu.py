@@ -25,7 +25,7 @@ _FUNCTIONS = set(
     abs absolute add all allclose any arange argmax argmin argsort array_equal
     bincount broadcast_arrays broadcast_to ceil clip concatenate copy copyto
     count_nonzero cumprod cumsum divide empty empty_like equal exp expm1 floor full full_like
-    greater greater_equal isclose isfinite isinf isnan less less_equal log log1p
+    flip roll greater greater_equal isclose isfinite isinf isnan less less_equal log log1p
     logical_and logical_not logical_or max maximum mean min minimum multiply
     nan_to_num negative nonzero not_equal ones ones_like power prod repeat reshape
     round around searchsorted sign sort sqrt square squeeze stack std subtract
@@ -349,6 +349,7 @@ def main() -> int:
             "tests/test_generalized_dirichlet_tail_density.py",
             "tests/test_masked_ufunc_evaluation.py",
             "tests/test_numpy_coupling_edge_cases.py",
+            "tests/test_numpy_unusual_paths.py",
             "tests/test_count_quantile_constants.py",
             "tests/test_plackett_sampling_extremes.py",
             "tests/test_mm1_cdf_extremes.py",
