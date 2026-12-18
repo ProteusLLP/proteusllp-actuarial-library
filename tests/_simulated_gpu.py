@@ -337,6 +337,7 @@ def main() -> int:
             "-q",
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
+            "tests/test_distribution_probability_coupling.py",
             "tests/test_correlation_anderson.py",
             "tests/test_correlation_higham_strabic.py",
             "tests/test_correlation_gpu.py",
