@@ -59,7 +59,12 @@ from .. import maths as pnp
 # local imports
 from .._compat import Self
 from .._maths import asnumpy, xp
-from ..couplings import ProteusStochasticVariable, couple_stochastic_results, validate_stochastic_axes
+from ..couplings import (
+    ProteusStochasticVariable,
+    _is_scalar_constant,
+    couple_stochastic_results,
+    validate_stochastic_axes,
+)
 from ..frequency_severity import FreqSevSims
 from ..stochastic_scalar import StochasticScalar
 from ..types import VectorLike
@@ -204,11 +209,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
         # Ensure that values is a mapping type
         if not isinstance(values, dict):  # type: ignore[redundant-expr]
             raise TypeError(f"Expected a mapping (dict-like) for 'values', got {type(values).__name__}")
-        # check the number of simulations in each variable
         self.n_sims = None
-        for value in (
-            self.values.values() if isinstance(self.values, dict) else self.values  # type: ignore[reportUnknownMemberType]
-        ):
+        has_constant = False
+        for value in values.values():
             if isinstance(value, ProteusVariable):
                 if self.dim_name in value._dimension_set:
                     raise ValueError("Duplicate dimension names in ProteusVariable hierarchy.")
@@ -216,20 +219,30 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
                     if dimension not in self._dimension_set:
                         self._dimension_set.add(dimension)
                         self.dimensions.append(dimension)
-
-            if self.n_sims is None:
-                if isinstance(value, (ProteusStochasticVariable, ProteusVariable)):
-                    self.n_sims = value.n_sims
-                else:
-                    self.n_sims = 1
-            elif isinstance(value, (ProteusStochasticVariable, ProteusVariable)) and not (
-                isinstance(value, StochasticScalar) and value.n_sims == 1
-            ):
-                if value.n_sims != self.n_sims:
-                    if self.n_sims == 1:
-                        self.n_sims = value.n_sims
+                if value.n_sims == 1:
+                    # A one-scenario child can contain a claim set or just scalar constants.
+                    pending: list[object] = [value]
+                    while pending:
+                        entry = pending.pop()
+                        if isinstance(entry, ProteusVariable):
+                            if entry.n_sims != 1:
+                                break
+                            pending.extend(reversed(entry.values.values()))
+                        elif isinstance(entry, ProteusStochasticVariable) and not _is_scalar_constant(entry):
+                            break
                     else:
-                        raise ValueError("Number of simulations do not match.")
+                        has_constant = True
+                        continue
+            elif not isinstance(value, ProteusStochasticVariable) or _is_scalar_constant(value):
+                has_constant = True
+                continue
+
+            if self.n_sims not in (None, value.n_sims):
+                raise ValueError("Number of simulations do not match.")
+            self.n_sims = value.n_sims
+
+        if self.n_sims is None and has_constant:
+            self.n_sims = 1
 
     def __len__(self) -> int:
         """Return the number of elements in the variable.
