@@ -838,8 +838,8 @@ class FreqSevSims(_ProteusStochasticVariable):
         if isinstance(output, _ProteusStochasticVariable) and (not preserving or not isinstance(output, FreqSevSims)):
             raise ValueError("Event-wise out= requires an event-aligned FreqSevSims result")
 
-        if func is np.mean and args and args[0] is self and all(value is None for value in args[1:]):
-            mean_result = func(self.aggregate(), **kwargs)
+        if func is np.mean and args and args[0] is self:
+            mean_result = func(self.aggregate(), *args[1:], **kwargs)
             if output is None:
                 return mean_result
             if not isinstance(output, (np.ndarray, xp.ndarray)) or output.shape != ():

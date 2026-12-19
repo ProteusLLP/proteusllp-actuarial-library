@@ -212,6 +212,27 @@ def test_reduction_numeric_dtype_options_do_not_copy_device_arrays(event_input, 
         assert np.sum(source, dtype="float64") == 7.0
         assert np.sum(source, None, "float64") == 7.0
         assert np.mean(source, dtype="float64") == 1.75
+        assert np.mean(source, None, "float64") == 1.75
+
+
+@pytest.mark.parametrize("axis", [None, 0, -1])
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+def test_event_mean_positional_dtype_uses_annual_totals(axis, dtype):
+    """Annual means include empty years regardless of positional options."""
+    source = FreqSevSims([0, 0, 2], [1.0, 2.0, 4.0], 4)
+    output = xp.zeros((), dtype=dtype)
+    assert np.mean(source, axis, dtype) == 1.75
+    assert np.mean(source, axis, dtype, output) is output
+    assert float(output) == 1.75
+
+
+def test_event_mean_positional_dtype_retains_argument_validation():
+    """Forward reduction options so NumPy rejects duplicate or invalid axes."""
+    source = FreqSevSims([0, 0, 2], [1.0, 2.0, 4.0], 4)
+    with pytest.raises(TypeError):
+        np.mean(source, None, "float64", dtype="float64")
+    with pytest.raises(ValueError):
+        np.mean(source, 1, "float64")
 
 
 def test_object_dtype_requests_still_use_host_storage():
