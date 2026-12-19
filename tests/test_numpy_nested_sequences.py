@@ -245,3 +245,9 @@ def test_concatenation_preserves_explicit_object_dtype(dtype, right_values):
     assert right.coupled_variable_group is groups[1]
     np.testing.assert_array_equal(asnumpy(left.values), left_values)
     np.testing.assert_array_equal(asnumpy(right.values), right_values)
+
+    repeated = np.concatenate([result, result])
+    assert isinstance(repeated.values, np.ndarray)
+    assert repeated.values.dtype == expected.dtype
+    np.testing.assert_array_equal(repeated.values, np.concatenate([expected, expected]))
+    assert repeated.coupled_variable_group is not result.coupled_variable_group
