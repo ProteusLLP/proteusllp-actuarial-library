@@ -235,6 +235,33 @@ def test_event_mean_positional_dtype_retains_argument_validation():
         np.mean(source, 1, "float64")
 
 
+@pytest.mark.parametrize("keepdims", [False, True])
+@pytest.mark.parametrize("device_output", [False, True])
+@pytest.mark.parametrize("positional", [False, True])
+def test_event_mean_output_matches_reduction_shape(keepdims, device_output, positional):
+    """Raw destinations match the annual mean's scalar or retained axis."""
+    source = FreqSevSims([0, 0, 2], [1.0, 2.0, 4.0], 4)
+    expected = np.mean([3.0, 0.0, 4.0, 0.0], dtype="float64", keepdims=keepdims)
+    output = (xp if device_output else np).full(np.shape(expected), -1.0)
+    result = (
+        np.mean(source, None, "float64", output, keepdims)
+        if positional
+        else np.mean(source, dtype="float64", out=output, keepdims=keepdims)
+    )
+    assert result is output
+    np.testing.assert_array_equal(asnumpy(output), expected)
+
+
+@pytest.mark.parametrize("keepdims", [False, True])
+def test_event_mean_wrong_output_shape_is_not_written(keepdims):
+    """An incompatible destination retains its original values."""
+    source = FreqSevSims([0, 0, 2], [1.0, 2.0, 4.0], 4)
+    output = xp.full((2,), -1.0)
+    with pytest.raises(ValueError):
+        np.mean(source, None, "float64", output, keepdims)
+    np.testing.assert_array_equal(asnumpy(output), [-1.0, -1.0])
+
+
 def test_object_dtype_requests_still_use_host_storage():
     source = StochasticScalar([1.0, 2.0, 4.0, 0.0])
     assert np.sum(source, dtype="object") == 7.0

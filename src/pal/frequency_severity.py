@@ -842,10 +842,11 @@ class FreqSevSims(_ProteusStochasticVariable):
             mean_result = func(self.aggregate(), *args[1:], **kwargs)
             if output is None:
                 return mean_result
-            if not isinstance(output, (np.ndarray, xp.ndarray)) or output.shape != ():
-                raise ValueError("Mean reduction requires a scalar raw-array destination")
+            raw_mean = mean_result.values if isinstance(mean_result, StochasticScalar) else mean_result
+            if not isinstance(output, (np.ndarray, xp.ndarray)) or output.shape != np.shape(raw_mean):
+                raise ValueError("Mean reduction requires a raw-array destination matching the result shape")
             backend = np if isinstance(output, np.ndarray) else xp
-            mean_value = asnumpy(mean_result) if backend is np else xp.asarray(mean_result)
+            mean_value = asnumpy(raw_mean) if backend is np else xp.asarray(raw_mean)
             if not np.can_cast(mean_value.dtype, output.dtype, casting="same_kind"):
                 raise TypeError("out= cannot represent the mean")
             backend.copyto(output, mean_value, casting="same_kind")
