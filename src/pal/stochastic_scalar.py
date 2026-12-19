@@ -446,6 +446,14 @@ class StochasticScalar(ProteusStochasticVariable):
             if self.n_sims != 1 and len(calculated) != target_n_sims:
                 raise ValueError("Stochastic result has incompatible n_sims")
             return self._wrap_result_with_coupling(calculated, sources)
+        if func is np.concatenate and requested_dtype is not None and np.dtype(requested_dtype).kind == "O":
+            # NumPy has validated this explicit object array. Constructor type
+            # inference would discard its dtype or reject mixed categories.
+            result = StochasticScalar.__new__(StochasticScalar)
+            ProteusStochasticVariable.__init__(result)
+            result.values = calculated
+            result.n_sims = len(calculated)
+            return result
         return StochasticScalar(calculated)
 
     def __array__(self, dtype: t.Any = None, copy: bool | None = None) -> npt.NDArray[t.Any]:

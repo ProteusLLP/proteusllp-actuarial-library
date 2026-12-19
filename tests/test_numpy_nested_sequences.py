@@ -220,3 +220,28 @@ def test_object_dtype_requests_still_use_host_storage():
     result = np.stack(arrays=[source, source], dtype="object")
     assert isinstance(result, np.ndarray)
     assert result.dtype.kind == "O"
+
+
+@pytest.mark.parametrize("dtype", [object, "object", np.dtype("O")])
+@pytest.mark.parametrize("right_values", [[3.0, 4.0], ["low", "high"], []])
+def test_concatenation_preserves_explicit_object_dtype(dtype, right_values):
+    """An explicit object result retains both numeric and category entries."""
+    left = StochasticScalar([1.0, 2.0])
+    right = StochasticScalar(right_values)
+    groups = (left.coupled_variable_group, right.coupled_variable_group)
+    left_values = asnumpy(left.values).copy()
+    right_values = asnumpy(right.values).copy()
+    expected = np.concatenate([left_values, right_values], dtype=dtype)
+
+    result = np.concatenate([left, right], dtype=dtype)
+
+    assert isinstance(result, StochasticScalar)
+    assert isinstance(result.values, np.ndarray)
+    assert result.values.dtype == expected.dtype
+    assert result.n_sims == len(expected)
+    np.testing.assert_array_equal(result.values, expected)
+    assert all(result.coupled_variable_group is not group for group in groups)
+    assert left.coupled_variable_group is groups[0]
+    assert right.coupled_variable_group is groups[1]
+    np.testing.assert_array_equal(asnumpy(left.values), left_values)
+    np.testing.assert_array_equal(asnumpy(right.values), right_values)
