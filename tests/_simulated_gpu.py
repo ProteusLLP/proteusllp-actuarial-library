@@ -370,6 +370,7 @@ def main() -> int:
             "tests/test_correlation_higham_strabic.py",
             "tests/test_correlation_gpu.py",
             "tests/test_frequency_severity_invariants.py",
+            "tests/test_model_selection_constants.py",
             "tests/test_nested_upsample.py",
             "tests/test_stochastic_chain_invariants.py",
             "tests/test_dimension_cumulative_coupling.py",

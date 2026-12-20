@@ -113,7 +113,7 @@ class WeightedDistribution(DistributionBase):
                 raise TypeError("model_indices must have an integer dtype")
             if bool(xp.any((model_indices.values < 0) | (model_indices.values >= len(members)))):
                 raise ValueError("model_indices contains an invalid component index")
-            validate_stochastic_axes(self._sources(), n_sims=model_indices.n_sims)
+            validate_stochastic_axes(self._sources())
 
     @classmethod
     def fit(
@@ -232,7 +232,11 @@ class WeightedDistribution(DistributionBase):
     @property
     def model_indices(self) -> StochasticScalar | None:
         """Selected distribution index for each simulation, when sampled."""
-        return t.cast(StochasticScalar | None, self._params.get("model_indices"))
+        indices = self._params.get("model_indices")
+        if indices is not None and not isinstance(indices, StochasticScalar):
+            # Compound generation resolves singleton parameters to scalars.
+            return StochasticScalar(xp.asarray(indices).reshape(-1))
+        return t.cast(StochasticScalar | None, indices)
 
     def _sources(self, extra: t.Any = None) -> tuple[StochasticScalar, ...]:
         """Collect the stochastic parameter sources used by the mixture.
@@ -286,16 +290,16 @@ class WeightedDistribution(DistributionBase):
         if self.model_indices is None:
             raise RuntimeError("No scenario model has been selected")
         sources = self._sources(argument)
-        validate_stochastic_axes(sources, n_sims=self.model_indices.n_sims)
+        n_sims = validate_stochastic_axes(sources) or 1
         selected = self.model_indices.values
-        values = xp.zeros(self.model_indices.n_sims, dtype=float)
+        values = xp.zeros(n_sims, dtype=float)
         for i, distribution in enumerate(self._components()):
             evaluated = xp.asarray(to_backend(_raw(getattr(distribution, method)(argument))))
             if method == "cdf":
                 evaluated = xp.clip(evaluated, 0.0, 1.0)
             values = xp.where(selected == i, evaluated, values)
         result = StochasticScalar(values)
-        couple_stochastic_results((result,), sources, n_sims=self.model_indices.n_sims)
+        couple_stochastic_results((result,), sources)
         return result
 
     def cdf(self, x: t.Any) -> t.Any:
