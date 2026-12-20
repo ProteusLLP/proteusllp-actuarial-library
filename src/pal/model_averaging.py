@@ -286,11 +286,16 @@ class WeightedDistribution(DistributionBase):
 
         Raises:
             RuntimeError: If no scenario model has been selected.
+            ValueError: If the argument shape is incompatible with the scenario axis.
         """
         if self.model_indices is None:
             raise RuntimeError("No scenario model has been selected")
         sources = self._sources(argument)
         n_sims = validate_stochastic_axes(sources) or 1
+        if not isinstance(argument, StochasticScalar):
+            shape = argument.shape if hasattr(argument, "shape") else np.shape(argument)
+            if len(shape) > 1 or (n_sims > 1 and shape not in ((), (1,), (n_sims,))):
+                raise ValueError("Probability input must be scalar or match n_sims")
         selected = self.model_indices.values
         values = xp.zeros(n_sims, dtype=float)
         for i, distribution in enumerate(self._components()):

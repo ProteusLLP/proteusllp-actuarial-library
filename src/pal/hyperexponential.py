@@ -88,10 +88,22 @@ class HyperExponential(DistributionBase):
         if len(weights) != len(rates):
             raise ValueError("weights and rates must have the same number of components.")
 
-        self._weights = tuple(weights)
-        self._rates = tuple(rates)
-        super().__init__(loc=loc)
+        self._n_components = len(weights)
+        parameters = {"loc": loc}
+        parameters.update({f"weight_{i}": value for i, value in enumerate(weights)})
+        parameters.update({f"rate_{i}": value for i, value in enumerate(rates)})
+        super().__init__(**parameters)
         self._validated_component_parameters()
+
+    @property
+    def _weights(self) -> tuple[DistributionParameter, ...]:
+        """Component probabilities in their original order."""
+        return tuple(self._params[f"weight_{i}"] for i in range(self._n_components))
+
+    @property
+    def _rates(self) -> tuple[DistributionParameter, ...]:
+        """Component rates in their original order."""
+        return tuple(self._params[f"rate_{i}"] for i in range(self._n_components))
 
     @classmethod
     def from_scales(
@@ -181,7 +193,7 @@ class HyperExponential(DistributionBase):
         Returns:
             Scalar or array result, or a stochastic scalar coupled to stochastic inputs.
         """
-        candidates = (argument, self._params["loc"], *self._component_inputs())
+        candidates = (argument, *self._params.values())
         stochastic_inputs = [value for value in candidates if isinstance(value, StochasticScalar)]
         if not stochastic_inputs:
             return scalar_or_array(result)
@@ -282,11 +294,7 @@ class HyperExponential(DistributionBase):
         Returns:
             Samples coupled to the stochastic component parameters.
         """
-        sources = tuple(
-            value
-            for value in (*self._params.values(), *self._component_inputs())
-            if isinstance(value, StochasticScalar)
-        )
+        sources = tuple(value for value in self._params.values() if isinstance(value, StochasticScalar))
         validate_stochastic_axes(sources, n_sims=config.n_sims if n_sims is None else n_sims)
         result = super().generate(n_sims=n_sims, rng=rng)
         couple_stochastic_results((result,), sources)
