@@ -11,6 +11,72 @@ from pal.distributions import DistributionBase, HyperExponential, Normal, Unifor
 from pal.model_averaging import WeightedDistribution
 
 
+@pytest.mark.parametrize("method", ["cdf", "invcdf"])
+@pytest.mark.parametrize("parameter", ["rate", "weight", "loc"])
+@pytest.mark.parametrize("argument", [0.5, np.array([0.5]), np.array([0.2, 0.5, 0.8])])
+def test_unselected_mixture_singleton_parameters_broadcast(method, parameter, argument):
+    """Constant mixture parameters permit raw probability axes of any length."""
+    constant = StochasticScalar([2.0 if parameter == "rate" else 1.0])
+    group = constant.coupled_variable_group
+    hyper = HyperExponential(
+        [constant if parameter == "weight" else 1.0],
+        [constant if parameter == "rate" else 2.0],
+        loc=constant if parameter == "loc" else 0.0,
+    )
+    model = WeightedDistribution([hyper, Uniform(0, 2)], [3, 1])
+    values = np.atleast_1d(argument)
+    loc = 1.0 if parameter == "loc" else 0.0
+
+    def mixture_cdf(x):
+        return 0.75 * -np.expm1(-2 * np.maximum(x - loc, 0)) + 0.25 * np.clip(x / 2, 0, 1)
+
+    expected = (
+        mixture_cdf(values)
+        if method == "cdf"
+        else np.array([brentq(lambda x, p=p: mixture_cdf(x) - p, 0, 30) for p in values])
+    )
+    result = getattr(model, method)(argument)
+    np.testing.assert_allclose(asnumpy(result.values), expected, rtol=1e-11, atol=1e-12)
+    assert result.n_sims == len(values)
+    assert constant.n_sims == 1
+    if result.n_sims > 1:
+        assert constant.coupled_variable_group is group
+        assert result.coupled_variable_group is not group
+
+
+@pytest.mark.parametrize("parameter", ["rate", "weight", "both"])
+@pytest.mark.parametrize("selection", [None, 0, 1])
+def test_hyperexponential_singleton_generation_broadcast(parameter, selection):
+    """One-row component arrays broadcast without changing the RNG draw order."""
+    rate = StochasticScalar([2.0]) if parameter != "weight" else 2.0
+    weight = StochasticScalar([1.0]) if parameter != "rate" else 1.0
+    hyper = HyperExponential([weight], [rate])
+    lower = StochasticScalar([10.0, 20.0, 30.0])
+    model = (
+        hyper
+        if selection is None
+        else WeightedDistribution(
+            [hyper, Uniform(lower, lower + 1)], [1, 1], model_indices=StochasticScalar([selection])
+        )
+    )
+    rng = np.random.default_rng(629)
+    result = model.generate(3, rng)
+    reference = np.random.default_rng(629)
+    reference.uniform(size=3)
+    expected = -np.log1p(-reference.uniform(size=3)) / 2
+    if selection is not None:
+        other = np.array([10, 20, 30]) + reference.uniform(size=3)
+        if selection == 1:
+            expected = other
+        assert result.coupled_variable_group is lower.coupled_variable_group
+    np.testing.assert_allclose(asnumpy(result.values), expected, rtol=1e-13)
+    np.testing.assert_array_equal(rng.uniform(size=3), reference.uniform(size=3))
+    for source in (rate, weight):
+        if isinstance(source, StochasticScalar):
+            assert source.n_sims == 1
+            assert result.coupled_variable_group is not source.coupled_variable_group
+
+
 @pytest.mark.parametrize("selected", [0, 1])
 @pytest.mark.parametrize("stochastic_parameter", [False, True])
 @pytest.mark.parametrize("stochastic_argument", [False, True])

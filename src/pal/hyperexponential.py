@@ -320,7 +320,7 @@ class HyperExponential(DistributionBase):
 
         weights, rates = self._validated_component_parameters()
         n_components = len(self._weights)
-        if weights.ndim == 1:
+        if weights.ndim == 1 or (weights.ndim == 2 and weights.shape[0] == 1):
             weights = xp.broadcast_to(weights, (n_sims, n_components))
             rates = xp.broadcast_to(rates, (n_sims, n_components))
         elif weights.ndim != 2 or weights.shape[0] != n_sims:

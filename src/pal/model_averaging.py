@@ -327,6 +327,7 @@ class WeightedDistribution(DistributionBase):
                 probability = xp.clip(xp.asarray(to_backend(_raw(component.cdf(x)))), 0.0, 1.0)
                 result = result + weight * probability
         if n_sims is not None:
+            n_sims = xp.size(result) if n_sims == 1 else n_sims
             output = StochasticScalar(xp.broadcast_to(result, (n_sims,)).copy())
             couple_stochastic_results((output,), sources, n_sims=n_sims)
             return output
@@ -397,6 +398,7 @@ class WeightedDistribution(DistributionBase):
                 top = xp.maximum(top, endpoint)
             result = xp.where(probabilities == 1, top, result)
         if n_sims is not None:
+            n_sims = xp.size(result) if n_sims == 1 else n_sims
             output = StochasticScalar(xp.broadcast_to(result, (n_sims,)).copy())
             couple_stochastic_results((output,), sources, n_sims=n_sims)
             return output
