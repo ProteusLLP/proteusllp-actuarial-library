@@ -10,12 +10,40 @@ from __future__ import annotations
 import typing as t
 
 import numpy as np
-from scipy import stats
+from scipy import special, stats
 
 from .fitting.families import _frozen_distribution, _other_families, _supported_families
 from .fitting.gb2 import _gb2_terms
 from .fitting.likelihood import _gamma_logsf, _log_likelihood, _transformed_gamma_loglik
 from .fitting_remaining._common import _continuous_families, _discrete_families
+
+
+def _negative_binomial_information(parameters: dict[str, t.Any], x: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """Evaluate observed information in log-size and logit-probability coordinates.
+
+    Args:
+        parameters: Fitted negative-binomial size n and success probability p.
+        x: Observed nonnegative integer counts.
+        w: Integer frequency weights for the observed counts.
+
+    Returns:
+        Exact transformed likelihood Hessian, including the score term from the
+        log-size transformation at the numerically fitted point.
+    """
+    size, probability = float(parameters["n"]), float(parameters["p"])
+    total = float(np.sum(w))
+    count_sum = float(np.dot(w, x))
+    score = float(np.dot(w, special.digamma(size + x) - special.digamma(size))) + total * np.log(probability)
+    size_information = float(np.dot(w, special.polygamma(1, size) - special.polygamma(1, size + x)))
+    # Finite-difference error is amplified by the near-Poisson size/probability
+    # correlation. Differentiate the likelihood before inverting its information.
+    cross = -total * size * (1 - probability)
+    return np.array(
+        [
+            [size**2 * size_information - size * score, cross],
+            [cross, probability * (1 - probability) * (total * size + count_sum)],
+        ]
+    )
 
 
 def _parameter_names(family: type[t.Any], parameters: dict[str, t.Any], threshold: float) -> tuple[str, ...]:

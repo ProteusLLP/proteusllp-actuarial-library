@@ -337,7 +337,12 @@ def asymptotic_parameter_uncertainty(
     from . import distributions as d
     from .fitting.families import _other_families, _supported_families
     from .fitting_remaining._common import _discrete_families, _input
-    from .fitting_uncertainty_likelihood import _loglik, _parameter_names, _transform_types
+    from .fitting_uncertainty_likelihood import (
+        _loglik,
+        _negative_binomial_information,
+        _parameter_names,
+        _transform_types,
+    )
 
     if not fit.converged:
         raise ValueError("Parameter uncertainty requires a converged maximum-likelihood fit")
@@ -442,7 +447,10 @@ def asymptotic_parameter_uncertainty(
             ll = _loglik(family, trial, x, c, w, fit.threshold, threshold_specified)
         return -ll if np.isfinite(ll) else np.inf
 
-    information = _observed_hessian(objective, center)
+    if family is d.NegBinomial:
+        information = _negative_binomial_information(params, x, w)
+    else:
+        information = _observed_hessian(objective, center)
     eigenvalues = np.linalg.eigvalsh(information)
     if np.min(eigenvalues) <= max(np.max(eigenvalues), 1.0) * 1e-10:
         raise ValueError("Observed information is singular or not positive definite")
