@@ -31,7 +31,7 @@ _FUNCTIONS = set(
     round around searchsorted sign sort sqrt square squeeze stack std subtract
     logaddexp percentile remainder
     divmod modf reciprocal
-    sum take transpose true_divide unique var where zeros zeros_like
+    sum take take_along_axis transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
     diag diagonal eye moveaxis swapaxes matmul dot column_stack vstack
     """.split()
@@ -370,6 +370,7 @@ def main() -> int:
             "tests/test_correlation_higham_strabic.py",
             "tests/test_correlation_gpu.py",
             "tests/test_frequency_severity_invariants.py",
+            "tests/test_model_selection_constants.py",
             "tests/test_nested_upsample.py",
             "tests/test_stochastic_chain_invariants.py",
             "tests/test_dimension_cumulative_coupling.py",
