@@ -14,6 +14,7 @@ import pytest
 import scipy.stats
 
 from pal import config
+from pal._maths import create_random_generator
 from pal.copulas import GaussianCopula, StudentsTCopula
 from pal.copulas import _measures as measures
 from pal.copulas._measures import (
@@ -30,7 +31,7 @@ from tests._student_t_reference import student_t_rho_quadrature
 
 @pytest.fixture(autouse=True)
 def _reset_config_rng() -> None:
-    config.rng = np.random.default_rng(config.seed)
+    config.rng = create_random_generator(config.seed)
 
 
 def _gaussian_rho(rho: float) -> float:

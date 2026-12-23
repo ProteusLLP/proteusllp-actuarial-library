@@ -5,6 +5,7 @@ import pytest
 from scipy import stats
 
 from pal import distributions as d
+from pal._maths import create_random_generator
 from pal.fitting_uncertainty_likelihood import _loglik, _mbbefd_log_likelihood, _parameter_names
 from pal.maths import asnumpy
 
@@ -130,7 +131,7 @@ def test_fitted_likelihood_covariance_and_parameter_coupling(family):
     )
     uncertainty = fitted.asymptotic_uncertainty(observed, censored=flags, weights=weights)
     assert np.linalg.eigvalsh(uncertainty.covariance).min() > 0
-    draws = uncertainty.parameter_samples(128, rng=np.random.default_rng(944))
+    draws = uncertainty.parameter_samples(128, rng=create_random_generator(944))
     group = draws[uncertainty.parameter_names[0]].coupled_variable_group
     for name in uncertainty.parameter_names:
         assert draws[name].coupled_variable_group is group
@@ -182,7 +183,7 @@ def test_mbbefd_fitted_likelihood_and_joint_uncertainty():
     assert _loglik(d.MBBEFD, fit.parameters, sample, flags, weights, 0.0, False) == pytest.approx(fit.log_likelihood)
     uncertainty = fit.asymptotic_uncertainty(sample)
     assert np.linalg.eigvalsh(uncertainty.covariance).min() > 0
-    draws = uncertainty.parameter_samples(128, rng=np.random.default_rng(41))
+    draws = uncertainty.parameter_samples(128, rng=create_random_generator(41))
     assert draws["g"].coupled_variable_group is draws["b"].coupled_variable_group
     assert np.all(asnumpy(draws["g"].values) > 1)
     assert np.all(asnumpy(draws["b"].values) > 0)

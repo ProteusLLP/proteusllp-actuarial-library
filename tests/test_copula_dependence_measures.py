@@ -17,7 +17,7 @@ import scipy.special
 import scipy.stats
 
 from pal import config, copulas
-from pal._maths import xp
+from pal._maths import create_random_generator, xp
 from pal.copulas import (
     ClaytonCopula,
     ExtremalTCopula,
@@ -42,7 +42,7 @@ from tests._reference_cache import reference_value
 @pytest.fixture(autouse=True)
 def _reset_config_rng() -> None:
     """Reset PAL's global RNG so Monte Carlo checks do not depend on test order."""
-    config.rng = np.random.default_rng(config.seed)
+    config.rng = create_random_generator(config.seed)
 
 
 def _corr(rho: float) -> list[list[float]]:
@@ -118,7 +118,8 @@ def test_tail_dependence_is_the_limit_of_the_cdf(factory):
 
 
 @bivariate
-@pytest.mark.parametrize("sample_size", [60_000])
+# The rank estimates' standard errors are about 0.002 here, so the 0.01 tolerance is about 5 sigma on any stream.
+@pytest.mark.parametrize("sample_size", [250_000])
 def test_rank_correlations_match_simulation(factory, sample_size):
     copula = factory()
     samples = _sample(copula, sample_size)

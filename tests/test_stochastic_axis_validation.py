@@ -7,9 +7,10 @@ import pytest
 from scipy import stats
 
 from pal import StochasticScalar
-from pal._maths import asnumpy
+from pal._maths import asnumpy, create_random_generator
 from pal.copulas import apply_copula
 from pal.distributions import Binomial, Gamma, LogNormal, NegBinomial, Normal, Poisson
+from tests._backend_rng import HostReplay
 
 
 def _assert_separate_and_unchanged(*variables: StochasticScalar) -> None:
@@ -128,10 +129,10 @@ def test_discrete_quantiles_reject_mismatched_axes_atomically(distribution) -> N
 
 def test_distribution_generate_checks_parameter_length_before_rng_use() -> None:
     param = StochasticScalar([2.0, 3.0])
-    rng = np.random.default_rng(317)
+    rng = create_random_generator(317)
     with pytest.raises(ValueError, match="matching n_sims"):
         Gamma(alpha=param, theta=1.0).generate(n_sims=3, rng=rng)
-    assert rng.random() == np.random.default_rng(317).random()
+    np.testing.assert_array_equal(asnumpy(rng.uniform(size=4)), HostReplay(317).uniform(size=4))
     assert len(param.coupled_variable_group) == 1
 
 

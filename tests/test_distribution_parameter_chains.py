@@ -1,7 +1,8 @@
 """End-to-end tests for distribution outputs used as stochastic parameters.
 
 These cover entire dependency chains rather than checking only one generator.
-Numerical references use independent NumPy and SciPy operations.
+Numerical references replay PAL's active-backend stream and use independent
+NumPy and SciPy operations.
 """
 
 from __future__ import annotations
@@ -10,9 +11,11 @@ import numpy as np
 import scipy.special
 
 from pal import FrequencySeverityModel, StochasticScalar
+from pal._maths import create_random_generator
 from pal.copulas import apply_copula
 from pal.distributions import Gamma, LogNormal, Normal, Poisson
 from tests._assertions import assert_allclose, assert_array_equal, host_values
+from tests._backend_rng import HostReplay
 
 
 def _copula_permutation(marginal: np.ndarray, copula_scores: list[int]) -> np.ndarray:
@@ -26,7 +29,7 @@ def test_three_stage_distribution_parameter_chain_reorders_every_ancestor() -> N
     """Gamma -> Poisson -> Normal preserves all parameters and seed-level draws."""
     n_sims = 7
     seed = 419
-    generator = np.random.default_rng(seed)
+    generator = create_random_generator(seed)
 
     root = Gamma(alpha=2.5, theta=3.0).generate(n_sims, generator)
     rate = 0.25 + root / 2.0
@@ -34,7 +37,7 @@ def test_three_stage_distribution_parameter_chain_reorders_every_ancestor() -> N
     location = 1.0 + counts
     output = Normal(mu=location, sigma=0.5).generate(n_sims, generator)
 
-    reference = np.random.default_rng(seed)
+    reference = HostReplay(seed)
     expected_root = reference.gamma(2.5, 3.0, size=n_sims)
     expected_rate = 0.25 + expected_root / 2.0
     expected_counts = reference.poisson(expected_rate, size=n_sims)
@@ -75,7 +78,7 @@ def test_independent_distribution_parameter_branches_merge_in_downstream_gamma()
     """Two independent generators become coupled through one compound distribution."""
     n_sims = 8
     seed = 72
-    generator = np.random.default_rng(seed)
+    generator = create_random_generator(seed)
 
     shape = Gamma(alpha=2.0, theta=1.2).generate(n_sims, generator)
     scale = LogNormal(mu=-1.5, sigma=0.2).generate(n_sims, generator)
@@ -83,7 +86,7 @@ def test_independent_distribution_parameter_branches_merge_in_downstream_gamma()
 
     output = Gamma(alpha=shape, theta=scale).generate(n_sims, generator)
 
-    reference = np.random.default_rng(seed)
+    reference = HostReplay(seed)
     expected_shape = reference.gamma(2.0, 1.2, size=n_sims)
     expected_scale = np.exp(-1.5 + 0.2 * scipy.special.ndtri(reference.uniform(size=n_sims)))
     expected_output = reference.gamma(expected_shape, expected_scale, size=n_sims)
@@ -110,7 +113,7 @@ def test_chained_frequency_and_severity_distributions_preserve_both_ancestry_bra
     """Independent upstream chains merge through compound losses, including empty sims."""
     n_sims = 8
     seed = 1134
-    rng = np.random.default_rng(seed)
+    rng = create_random_generator(seed)
 
     frequency_driver = Gamma(alpha=1.5, theta=0.8).generate(n_sims, rng)
     rate = Gamma(alpha=2.0, theta=frequency_driver + 0.1).generate(n_sims, rng)
@@ -122,7 +125,7 @@ def test_chained_frequency_and_severity_distributions_preserve_both_ancestry_bra
     losses = model.generate(n_sims, rng)
     aggregate = losses.aggregate()
 
-    reference = np.random.default_rng(seed)
+    reference = HostReplay(seed)
     expected_frequency_driver = reference.gamma(1.5, 0.8, size=n_sims)
     expected_rate = reference.gamma(2.0, expected_frequency_driver + 0.1, size=n_sims)
     expected_severity_driver = np.exp(-0.7 + 0.3 * scipy.special.ndtri(reference.uniform(size=n_sims)))
