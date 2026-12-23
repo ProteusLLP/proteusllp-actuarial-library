@@ -5,7 +5,7 @@ from decimal import Decimal, localcontext
 import numpy as np
 import pytest
 
-from pal._maths import asnumpy
+from pal._maths import asnumpy, create_random_generator
 from pal.distributions import NegBinomial
 
 
@@ -65,14 +65,14 @@ def test_negative_binomial_information_keeps_predictive_coupling():
     weights = np.array([20, 10, 5, 3, 2])
     fit = NegBinomial.fit(counts, weights=weights, uncertainty_method="asymptotic")
     _, covariance = _reference_covariance(fit.parameters, counts, weights)
-    distribution = fit.uncertainty.sample_distribution(8192, rng=np.random.default_rng(731))
+    distribution = fit.uncertainty.sample_distribution(8192, rng=create_random_generator(731))
     size, probability = distribution._params["n"], distribution._params["p"]
     transformed_draws = np.stack(
         [np.log(asnumpy(size.values)), np.log(asnumpy(probability.values) / (1 - asnumpy(probability.values)))]
     )
     correlation = covariance[0, 1] / np.sqrt(covariance[0, 0] * covariance[1, 1])
     assert np.corrcoef(transformed_draws)[0, 1] == pytest.approx(correlation, abs=0.015)
-    generated = distribution.generate(8192, rng=np.random.default_rng(732))
+    generated = distribution.generate(8192, rng=create_random_generator(732))
     assert generated.coupled_variable_group is size.coupled_variable_group
     assert generated.coupled_variable_group is probability.coupled_variable_group
     assert np.all(asnumpy(generated.values) >= 0)
