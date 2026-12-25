@@ -80,6 +80,7 @@ pip install proteusllp-actuarial-library[gpu]
 
 **[Read the full documentation on Read the Docs](https://proteusllp-actuarial-library.readthedocs.io/)**
 
+- [Numerical benchmarks](docs/source/numerical_benchmarks.md) - Reference calculations, MC/RQMC convergence, CPU/GPU performance and versioned results
 - [Usage Guide](docs/usage.md) - Comprehensive examples and API documentation
 - [Development Guide](docs/development.md) - Setting up the development environment and running tests
 - [Runnable Python examples](src/pal/examples/) - Importable as `pal.examples` modules
