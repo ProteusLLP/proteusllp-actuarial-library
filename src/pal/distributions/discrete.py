@@ -135,10 +135,13 @@ def _geometric_ppf(u: t.Any, p: t.Any) -> t.Any:
     safe_u = xp.where((u > 0) & (u < 1), u, 0.5)
     log_q = xp.log1p(-safe_p)
     k = xp.maximum(xp.ceil(xp.log1p(-safe_u) / log_q) - 1, 0)
-    # Correct rounding at jumps using the same CDF arithmetic.
-    lower = -xp.expm1(k * log_q)
-    upper = -xp.expm1((k + 1) * log_q)
-    k = xp.where((k > 0) & (lower >= safe_u), k - 1, xp.where(upper < safe_u, k + 1, k))
+    # Compare survival probabilities before their subtraction from one loses
+    # upper-tail resolution. Allow roundoff in log space at rounded CDF jumps.
+    log_tail = xp.log1p(-safe_u)
+    tolerance = 2 * np.finfo(float).eps * xp.abs(log_tail)
+    lower_reaches = k * log_q <= log_tail + tolerance
+    upper_short = (k + 1) * log_q > log_tail + tolerance
+    k = xp.where((k > 0) & lower_reaches, k - 1, xp.where(upper_short, k + 1, k))
     k = xp.where(u == 1, xp.inf, k)
     k = xp.where((u == 0) | (p == 1), 0.0, k)
     return xp.where(valid_p & valid_u, k, xp.nan)
