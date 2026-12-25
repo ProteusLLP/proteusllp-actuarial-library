@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import typing as t
 from abc import ABC, abstractmethod
 
 import numpy.typing as npt
@@ -221,7 +222,7 @@ class ClaytonCopula(ArchimedeanCopula, _SingleParameterCopula):
             return np.exp(-np.log1p(np.sum(increments, axis=1)) / self.theta)
         # C = (1 + sum(u_i^-theta - 1))^(-1/theta).
         logs = np.concatenate(
-            [np.zeros((points.shape[0], 1)), _log_expm1(-self.theta * np.log(points))],
+            [np.zeros((points.shape[0], 1)), _log_expm1(t.cast(npt.NDArray[np.float64], -self.theta * np.log(points)))],
             axis=1,
         )
         return np.exp(-_logsumexp(logs, axis=1) / self.theta)
