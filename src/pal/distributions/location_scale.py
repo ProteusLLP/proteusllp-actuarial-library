@@ -6,6 +6,7 @@ import typing as t
 
 import numpy as np
 
+from .._beta import betainc, betaincinv
 from .._compat import override
 from .._maths import special
 from ..fitting import mean_excess
@@ -303,7 +304,7 @@ class StudentsT(_ContinuousFit):
         # F(t; ν) = 1/2 + t * Γ((ν+1)/2) / (√(νπ) * Γ(ν/2)) * 2F1(...)
         # Or equivalently: F(t; ν) = 1 - 1/2 * I_{ν/(ν+t²)}(ν/2, 1/2) for t > 0
         x_pos = np.abs(z)
-        p = _special_call(special.betainc, nu / 2, 0.5, nu / (nu + x_pos**2)) / 2
+        p = _special_call(betainc, nu / 2, 0.5, nu / (nu + x_pos**2)) / 2
         result = np.where(z >= 0, 1 - p, p)
         return result  # type: ignore[return-value]
 
@@ -326,7 +327,7 @@ class StudentsT(_ContinuousFit):
 
         p_tilde = np.minimum(u, 1 - u)
         y = 2 * p_tilde
-        x_beta = _special_call(special.betaincinv, nu / 2, 0.5, y)
+        x_beta = _special_call(betaincinv, nu / 2, 0.5, y)
         x_sq = nu * (1 / x_beta - 1)
         x = np.sqrt(x_sq)
         sign = np.sign(u - 0.5)
