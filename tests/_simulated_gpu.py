@@ -349,6 +349,7 @@ def main() -> int:
             "tests/test_generalized_dirichlet_tail_density.py",
             "tests/test_masked_ufunc_evaluation.py",
             "tests/test_numpy_coupling_edge_cases.py",
+            "tests/test_logical_reduction_lifetime.py",
             "tests/test_numpy_unusual_paths.py",
             "tests/test_copula_dependence_measures.py::test_bivariate_gaussian_cdf_keeps_relative_accuracy_in_the_joint_lower_tail",
             "tests/test_copula_dependence_measures.py::test_cdf_is_a_copula[gaussian]",
