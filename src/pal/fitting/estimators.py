@@ -5,7 +5,7 @@ from __future__ import annotations
 import typing as t
 
 import numpy as np
-from scipy import stats
+from scipy import special, stats
 
 from .._fitting_initial import (
     _gpd_initial,
@@ -460,18 +460,29 @@ def _fit_exponential(
         conditional likelihood and information criteria.
 
     Raises:
-        ValueError: If the weighted uncensored count or weighted total excess above the
-            threshold is nonpositive, so the scale is not identifiable.
+        ValueError: If the scale is not identifiable, or the fitted scale or likelihood
+            diagnostics are outside the representable floating-point range.
     """
-    events = float(np.sum(weights[~censored]))
-    total = float(np.sum(weights * (x - threshold)))
-    if events <= 0 or total <= 0:
-        raise ValueError("Exponential scale is not identifiable")
-    scale = total / events
+    excess = x - threshold
+    log_weights = np.log(weights)
+    log_events = float(special.logsumexp(log_weights[~censored]))
+    with np.errstate(divide="ignore"):
+        log_total = float(special.logsumexp(log_weights + np.log(excess)))
+    log_scale = log_total - log_events
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        scale = float(np.exp(log_scale))
+    if not np.isfinite(scale) or scale <= 0:
+        raise ValueError("Exponential scale is not identifiable or representable")
+    # At the analytical optimum, total exposure / scale equals the event
+    # weight. Evaluate that identity without rebuilding either large sum.
+    factor = -(log_scale + 1)
+    with np.errstate(over="ignore", under="ignore", invalid="ignore", divide="ignore"):
+        ll = float(np.sign(factor) * np.exp(log_events + np.log(abs(factor)))) if factor else 0.0
+        aic = 2 - 2 * ll
+        sample_size = float(np.exp(special.logsumexp(log_weights)))
+    if not np.isfinite(ll) or not np.isfinite(aic):
+        raise ValueError("Exponential likelihood diagnostics are not representable")
     params = {"scale": scale, "loc": 0.0}
-    ll = float(-events * np.log(scale) - total / scale)
-    aic = 2 - 2 * ll
-    sample_size = float(np.sum(weights))
     freq = bool(np.all(weights == np.floor(weights)))
     aicc = aic + 4 / (sample_size - 2) if freq and sample_size > 2 else np.nan
     return FitResult(
