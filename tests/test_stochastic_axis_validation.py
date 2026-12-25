@@ -132,7 +132,9 @@ def test_distribution_generate_checks_parameter_length_before_rng_use() -> None:
     rng = create_random_generator(317)
     with pytest.raises(ValueError, match="matching n_sims"):
         Gamma(alpha=param, theta=1.0).generate(n_sims=3, rng=rng)
-    np.testing.assert_array_equal(asnumpy(rng.uniform(size=4)), HostReplay(317).uniform(size=4))
+    replay = HostReplay(317)
+    np.testing.assert_array_equal(asnumpy(rng.uniform(size=4)), replay.uniform(size=4))
+    np.testing.assert_array_equal(asnumpy(rng.gamma(2.0, 3.0, size=4)), replay.gamma(2.0, 3.0, size=4))
     assert len(param.coupled_variable_group) == 1
 
 

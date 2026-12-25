@@ -50,8 +50,10 @@ def test_stochastic_axis_mismatch_is_atomic_and_preserves_rng_state(bad_axis: st
     rng = create_random_generator(31)
     with pytest.raises(ValueError, match="n_sims|one value per simulation"):
         model.generate(3, rng)
-    # CuPy's RandomState exposes no bit-generator state, so compare the next draws.
-    assert_array_equal(rng.uniform(size=4), HostReplay(31).uniform(size=4))
+    # CuPy uses separate uniform and distribution-kernel streams; check both.
+    replay = HostReplay(31)
+    assert_array_equal(rng.uniform(size=4), replay.uniform(size=4))
+    assert_array_equal(rng.gamma(2.0, 3.0, size=4), replay.gamma(2.0, 3.0, size=4))
     assert frequency_rate.coupled_variable_group is not severity_scale.coupled_variable_group
 
 
@@ -59,7 +61,9 @@ def test_nonpositive_simulation_count_rejected_before_sampling() -> None:
     rng = create_random_generator(13)
     with pytest.raises(ValueError, match="n_sims must be >= 1"):
         FrequencySeverityModel(Poisson(2.0), Gamma(2.0, 10.0)).generate(0, rng)
-    assert_array_equal(rng.uniform(size=4), HostReplay(13).uniform(size=4))
+    replay = HostReplay(13)
+    assert_array_equal(rng.uniform(size=4), replay.uniform(size=4))
+    assert_array_equal(rng.gamma(2.0, 3.0, size=4), replay.gamma(2.0, 3.0, size=4))
 
 
 def test_compound_simulation_preserves_parameter_ancestry_and_event_alignment() -> None:
