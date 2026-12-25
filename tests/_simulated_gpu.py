@@ -33,7 +33,7 @@ _FUNCTIONS = set(
     divmod modf reciprocal
     sum take take_along_axis transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
-    diag diagonal eye moveaxis swapaxes matmul dot column_stack vstack
+    diag diagonal eye moveaxis swapaxes matmul dot column_stack arctan tan sin cos vstack
     """.split()
 )
 _METHODS = {
@@ -376,6 +376,7 @@ def main() -> int:
             "tests/test_dimension_cumulative_coupling.py",
             "tests/test_stochastic_review_regressions.py",
             "tests/test_odp_example_moments.py",
+            "tests/test_underwriting_example.py",
             "tests/test_spectral_risk_measures.py",
             "tests/test_exponential_risk_extremes.py",
             "tests/test_uncertainty_likelihoods.py::test_fitted_likelihood_covariance_and_parameter_coupling",
