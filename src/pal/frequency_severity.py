@@ -811,6 +811,10 @@ class FreqSevSims(_ProteusStochasticVariable):
             raise NotImplementedError(f"Function {func.__name__} not supported")
 
         kwargs = dict(kwargs)
+        if kwargs.get("dtype") is not None:
+            kwargs["dtype"] = np.dtype(kwargs["dtype"])
+        if func in (np.sum, np.mean) and len(args) > 2 and args[2] is not None:
+            args = (*args[:2], np.dtype(args[2]), *args[3:])
         output_index = 2 if func is np.round else 3 if func in (np.sum, np.mean) else None
         has_keyword_out = "out" in kwargs
         output = kwargs.pop("out", None)
@@ -834,14 +838,15 @@ class FreqSevSims(_ProteusStochasticVariable):
         if isinstance(output, _ProteusStochasticVariable) and (not preserving or not isinstance(output, FreqSevSims)):
             raise ValueError("Event-wise out= requires an event-aligned FreqSevSims result")
 
-        if func is np.mean and args and args[0] is self and all(value is None for value in args[1:]):
-            mean_result = func(self.aggregate(), **kwargs)
+        if func is np.mean and args and args[0] is self:
+            mean_result = func(self.aggregate(), *args[1:], **kwargs)
             if output is None:
                 return mean_result
-            if not isinstance(output, (np.ndarray, xp.ndarray)) or output.shape != ():
-                raise ValueError("Mean reduction requires a scalar raw-array destination")
+            raw_mean = mean_result.values if isinstance(mean_result, StochasticScalar) else mean_result
+            if not isinstance(output, (np.ndarray, xp.ndarray)) or output.shape != np.shape(raw_mean):
+                raise ValueError("Mean reduction requires a raw-array destination matching the result shape")
             backend = np if isinstance(output, np.ndarray) else xp
-            mean_value = asnumpy(mean_result) if backend is np else xp.asarray(mean_result)
+            mean_value = asnumpy(raw_mean) if backend is np else xp.asarray(raw_mean)
             if not np.can_cast(mean_value.dtype, output.dtype, casting="same_kind"):
                 raise TypeError("out= cannot represent the mean")
             backend.copyto(output, mean_value, casting="same_kind")
