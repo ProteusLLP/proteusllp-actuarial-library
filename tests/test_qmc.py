@@ -117,8 +117,8 @@ def test_stochastic_parameter_coupling_and_explicit_rng_override():
     assert parameter in result.coupled_variable_group
     assert np.all(asnumpy(result.values) > 0)
 
-    ordinary = np.random.default_rng(7)
-    expected = np.random.default_rng(7).normal(size=n)
+    ordinary = create_random_generator(7)
+    expected = asnumpy(create_random_generator(7).normal(size=n))
     actual = Normal(mu=0, sigma=1).generate(n, rng=ordinary)
     # Exact equality of raw normal draws is not assumed because PAL samples by inverse CDF.
     assert np.isfinite(asnumpy(actual.values)).all()

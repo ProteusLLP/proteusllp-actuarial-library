@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from scipy import optimize, stats
 
-from pal._maths import asnumpy, xp
+from pal._maths import asnumpy, create_random_generator, xp
 from pal.distributions import StudentsT
 
 
@@ -86,8 +86,8 @@ def test_student_information_and_simulation_coupling_respect_units():
         rtol=0.003,
         atol=1e-5,
     )
-    distribution = fitted.uncertainty.sample_distribution(128, rng=np.random.default_rng(123))
-    simulated = distribution.generate(128, rng=np.random.default_rng(124))
+    distribution = fitted.uncertainty.sample_distribution(128, rng=create_random_generator(123))
+    simulated = distribution.generate(128, rng=create_random_generator(124))
     assert isinstance(simulated.values, xp.ndarray)
     assert np.all(np.isfinite(asnumpy(simulated.values)))
     for name in ("nu", "mu", "sigma"):

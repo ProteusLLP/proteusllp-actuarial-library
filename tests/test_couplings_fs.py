@@ -8,6 +8,7 @@ import numpy as np
 import scipy
 
 from pal import config
+from pal._maths import create_random_generator
 from pal.copulas import GumbelCopula, apply_copula
 from pal.distributions import GPD, Poisson
 from pal.frequency_severity import FreqSevSims, FrequencySeverityModel
@@ -74,7 +75,7 @@ def test_fs_reordering2():
 
 def test_fs_reordering3():
     """Tests that other variables attached to FreqSevSims are correctly reordered."""
-    config.rng = np.random.default_rng(123456)
+    config.rng = create_random_generator(123456)
 
     x = FrequencySeverityModel(Poisson(mean=2), GPD(shape=0.33, scale=100000, loc=0)).generate()
     y = FrequencySeverityModel(Poisson(mean=2), GPD(shape=0.33, scale=100000, loc=0)).generate()

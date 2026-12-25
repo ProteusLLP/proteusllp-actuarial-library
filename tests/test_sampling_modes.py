@@ -174,6 +174,7 @@ def test_sampling_dispatch_preserves_numpy_streams():
             lambda g: 3 * (g.gamma(4, 1.0, size=n) / g.gamma(5, 1.0, size=n)) ** 0.5,
         ),
     ]
+    # NumPy generators on purpose: this pins PAL's draws to NumPy's own samplers.
     for distribution, reference in cases:
         actual = asnumpy(distribution.generate(n_sims=n, rng=np.random.default_rng(seed)).values)
         expected = reference(np.random.default_rng(seed))
@@ -183,6 +184,7 @@ def test_sampling_dispatch_preserves_numpy_streams():
 def test_inverse_gaussian_dispatch_preserves_two_draw_algorithm():
     """The specialized inverse Gaussian construction still uses two draws."""
     n, seed, mu, shape = 128, 937, 2.0, 4.0
+    # A NumPy generator on purpose, to compare against NumPy's own two-draw stream.
     generator = np.random.default_rng(seed)
     nu = generator.normal(0, 1, n) ** 2
     y = mu + mu**2 * nu / (2 * shape) - mu / (2 * shape) * np.sqrt(4 * mu * shape * nu + mu**2 * nu**2)

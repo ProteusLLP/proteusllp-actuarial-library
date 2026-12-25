@@ -19,6 +19,7 @@ import scipy.special
 import scipy.stats
 
 from pal import config
+from pal._maths import create_random_generator
 from pal.copulas import ClaytonCopula, GaussianCopula, PairCopula, StudentsTCopula
 from pal.copulas import _measures as measures
 from pal.copulas._measures import (
@@ -36,7 +37,7 @@ from tests._assertions import assert_allclose, host_values
 
 @pytest.fixture(autouse=True)
 def _reset_config_rng() -> None:
-    config.rng = np.random.default_rng(config.seed)
+    config.rng = create_random_generator(config.seed)
 
 
 # ---------------------------------------------------------------------------

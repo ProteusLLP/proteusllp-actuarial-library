@@ -9,11 +9,12 @@ import numpy as np
 import pytest
 
 from pal import FreqSevSims, StochasticScalar
-from pal._maths import asnumpy
+from pal._maths import asnumpy, create_random_generator
 from pal.couplings import couple_stochastic_results
 from pal.distributions import Gamma, HyperGeometric, Normal
 from pal.hyperexponential import HyperExponential
 from pal.multivariate_distributions import MultivariateNormal, Wishart
+from tests._backend_rng import HostReplay
 
 
 def test_shared_helper_links_multiple_outputs_and_upstream_ancestry() -> None:
@@ -61,7 +62,7 @@ def test_distribution_chains_preserve_all_ancestors() -> None:
     scale = StochasticScalar([1.0, 1.5, 2.0])
     first = Gamma(alpha=shape, theta=scale).invcdf(0.6)
     second = Normal(mu=first, sigma=0.5).cdf(2.0)
-    third = Gamma(alpha=second + 1, theta=scale).generate(3, np.random.default_rng(42))
+    third = Gamma(alpha=second + 1, theta=scale).generate(3, create_random_generator(42))
 
     assert all(
         variable.coupled_variable_group is shape.coupled_variable_group for variable in (scale, first, second, third)
@@ -71,13 +72,13 @@ def test_distribution_chains_preserve_all_ancestors() -> None:
 def test_multivariate_and_matrix_leaves_share_parameter_ancestry() -> None:
     mean = StochasticScalar([0.0, 1.0, 2.0, 3.0])
     multivariate = MultivariateNormal([mean, 1.0], np.eye(2))
-    generated = multivariate.generate(4, np.random.default_rng(51))
+    generated = multivariate.generate(4, create_random_generator(51))
     density = multivariate.logpdf([0.0, 1.0])
     assert all(entry.coupled_variable_group is mean.coupled_variable_group for entry in generated)
     assert density.coupled_variable_group is mean.coupled_variable_group
 
     df = StochasticScalar([4.0, 5.0, 6.0, 7.0])
-    matrices = Wishart(df=df, scale=np.eye(2)).generate(4, np.random.default_rng(52))
+    matrices = Wishart(df=df, scale=np.eye(2)).generate(4, create_random_generator(52))
     leaves = [entry for row in matrices for entry in row]
     assert len(leaves) == 4
     assert all(entry.coupled_variable_group is df.coupled_variable_group for entry in leaves)
@@ -159,10 +160,10 @@ def test_mixture_prevalidates_all_stochastic_parameter_axes_before_rng_use() -> 
     rate = StochasticScalar([1.0, 2.0, 3.0])
     location = StochasticScalar([0.0, 0.5])
     mixture = HyperExponential(weights=[0.3, 0.7], rates=[rate, 2.0], loc=location)
-    rng = np.random.default_rng(270)
+    rng = create_random_generator(270)
 
     with pytest.raises(ValueError, match="matching n_sims"):
         mixture.generate(3, rng)
 
-    assert rng.random() == np.random.default_rng(270).random()
+    np.testing.assert_array_equal(asnumpy(rng.uniform(size=4)), HostReplay(270).uniform(size=4))
     assert rate.coupled_variable_group is not location.coupled_variable_group
