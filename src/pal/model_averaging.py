@@ -354,6 +354,30 @@ class WeightedDistribution(DistributionBase):
         if bool(xp.any(~xp.isfinite(probabilities) | (probabilities < 0) | (probabilities > 1))):
             raise ValueError("u must contain finite probabilities between zero and one")
 
+        # Empirical observations need not lie on the integer count lattice.
+        # Import here because Empirical itself imports the distributions facade.
+        from .empirical import Empirical
+
+        components = self._components()
+        if all(isinstance(component, Empirical) for component in components):
+            support = xp.unique(
+                xp.concatenate(
+                    [
+                        t.cast(Empirical, component)._samples
+                        for component, weight in zip(components, self.weights, strict=True)
+                        if weight > 0
+                    ]
+                )
+            )
+            cumulative = to_backend(_raw(self.cdf(support)))
+            positions = xp.searchsorted(cumulative, probabilities, side="left")
+            result = support[xp.minimum(positions, support.size - 1)]
+            if n_sims is not None:
+                output = StochasticScalar(xp.broadcast_to(result, (n_sims,)).copy())
+                couple_stochastic_results((output,), sources, n_sims=n_sims)
+                return output
+            return scalar_or_array(result)
+
         # The mixture quantile lies between the smallest and largest component
         # quantiles at the same probability. No guess at a support bound needed.
         internal = xp.clip(probabilities, np.finfo(float).eps, 1 - np.finfo(float).eps)
