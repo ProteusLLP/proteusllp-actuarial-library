@@ -33,14 +33,26 @@ def _negative_binomial_information(parameters: dict[str, t.Any], x: np.ndarray, 
     size, probability = float(parameters["n"]), float(parameters["p"])
     total = float(np.sum(w))
     count_sum = float(np.dot(w, x))
-    score = float(np.dot(w, special.digamma(size + x) - special.digamma(size))) + total * np.log(probability)
-    size_information = float(np.dot(w, special.polygamma(1, size) - special.polygamma(1, size + x)))
-    # Finite-difference error is amplified by the near-Poisson size/probability
-    # correlation. Differentiate the likelihood before inverting its information.
+    # n^2*(trigamma(n)-trigamma(n+x)) - n*(digamma(n+x)-digamma(n))
+    # equals -sum((k/n)/(1+k/n)^2, k=0..x-1). Evaluate that recurrence
+    # directly for small counts, avoiding subtraction of close special values.
+    # Bound its work independently of unusually large observations.
+    small = x <= 4096
+    curvature = np.empty(x.shape, dtype=float)
+    if np.any(small):
+        offsets = np.arange(int(np.max(x[small]))) / size
+        cumulative = np.concatenate(([0.0], np.cumsum(offsets / (1 + offsets) ** 2)))
+        curvature[small] = -cumulative[x[small].astype(int)]
+    if np.any(~small):
+        large = x[~small]
+        curvature[~small] = size**2 * (special.polygamma(1, size) - special.polygamma(1, size + large)) - size * (
+            special.digamma(size + large) - special.digamma(size)
+        )
+    size_curvature = float(np.dot(w, curvature)) - size * total * np.log(probability)
     cross = -total * size * (1 - probability)
     return np.array(
         [
-            [size**2 * size_information - size * score, cross],
+            [size_curvature, cross],
             [cross, probability * (1 - probability) * (total * size + count_sum)],
         ]
     )

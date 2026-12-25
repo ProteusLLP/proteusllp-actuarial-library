@@ -76,3 +76,24 @@ def test_negative_binomial_information_keeps_predictive_coupling():
     assert generated.coupled_variable_group is size.coupled_variable_group
     assert generated.coupled_variable_group is probability.coupled_variable_group
     assert np.all(asnumpy(generated.values) >= 0)
+
+
+@pytest.mark.parametrize("repeat", [1, 7])
+def test_high_size_negative_binomial_information_avoids_special_function_cancellation(repeat):
+    """A finite near-Poisson MLE retains high-precision covariance at size 24,000."""
+    counts = np.array([0, 1, 3])
+    weights = np.array([8001, 12000, 4000]) * repeat
+    fit = NegBinomial.fit(counts, weights=weights, uncertainty_method="asymptotic")
+    natural, transformed = _reference_covariance(fit.parameters, counts, weights)
+    np.testing.assert_allclose(fit.uncertainty.covariance, natural, rtol=2e-6)
+    np.testing.assert_allclose(fit.uncertainty.transformed_covariance, transformed, rtol=2e-6)
+
+
+def test_negative_binomial_information_with_large_counts():
+    """Large observations do not require a count-sized recurrence allocation."""
+    counts = np.array([0, 10, 8193])
+    weights = np.array([12, 8, 3])
+    fit = NegBinomial.fit(counts, weights=weights, uncertainty_method="asymptotic")
+    natural, transformed = _reference_covariance(fit.parameters, counts, weights)
+    np.testing.assert_allclose(fit.uncertainty.covariance, natural, rtol=2e-6)
+    np.testing.assert_allclose(fit.uncertainty.transformed_covariance, transformed, rtol=2e-6)
