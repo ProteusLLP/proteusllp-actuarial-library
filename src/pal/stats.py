@@ -95,5 +95,8 @@ def loss_summary(losses: FreqSevSims) -> dict[str, npt.NDArray[np.floating]]:
     occurrence_statistics = np.percentile(occurrence_losses.values, percentiles)
     aggregate_losses = losses.aggregate()
     aggregate_statistics = np.percentile(aggregate_losses.values, percentiles)
-    result = {"Occurrence": occurrence_statistics, "Aggregate": aggregate_statistics}
+    result: dict[str, npt.NDArray[np.floating]] = {
+        "Occurrence": occurrence_statistics,
+        "Aggregate": aggregate_statistics,
+    }
     return result
