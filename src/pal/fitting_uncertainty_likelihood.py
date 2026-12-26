@@ -17,19 +17,23 @@ from .fitting.gb2 import _gb2_terms
 from .fitting.likelihood import _gamma_logsf, _log_likelihood, _transformed_gamma_loglik
 from .fitting_remaining._common import _continuous_families, _discrete_families
 
+# Start the endpoint expansion above 4096 so its first, third and fifth
+# derivative corrections suffice at double precision for any remaining range.
+_NEGATIVE_BINOMIAL_RECURRENCE_CUTOFF = 4096
+
 
 def _negative_binomial_tail_sum(size: float, counts: np.ndarray) -> np.ndarray:
-    """Sum count curvature beyond 4096 with bounded Euler–Maclaurin work.
+    """Sum count curvature beyond the shared cutoff with bounded endpoint work.
 
     Args:
         size: Positive fitted negative-binomial size.
-        counts: Integer observations greater than 4096.
+        counts: Integer observations greater than the recurrence cutoff.
 
     Returns:
-        Sums of (k/size)/(1+k/size)^2 for k from 4096 to count minus one.
+        Sums of (k/size)/(1+k/size)^2 from the recurrence cutoff to count minus one.
     """
-    start = size + 4096
-    ratio = (counts - 4096) / start
+    start = size + _NEGATIVE_BINOMIAL_RECURRENCE_CUTOFF
+    ratio = (counts - _NEGATIVE_BINOMIAL_RECURRENCE_CUTOFF) / start
     log_ratio = np.log1p(ratio)
     remainder = log_ratio - ratio / (1 + ratio)
     small = ratio < 0.125
@@ -38,12 +42,9 @@ def _negative_binomial_tail_sum(size: float, counts: np.ndarray) -> np.ndarray:
     coefficients = [(-1.0) ** j * (j - 1) / j for j in range(2, 22)]
     remainder[small] = ratio[small] ** 2 * np.polynomial.polynomial.polyval(ratio[small], coefficients)
     u = size / start
-    integral = size * (remainder + (4096 / start) * ratio / (1 + ratio))
+    integral = size * (remainder + (_NEGATIVE_BINOMIAL_RECURRENCE_CUTOFF / start) * ratio / (1 + ratio))
     differences = [-np.expm1(-j * log_ratio) for j in range(1, 8)]
     d1, d2, d3, d4, d5, d6, d7 = differences
-    # Starting after the bounded recurrence puts both endpoints above 4096.
-    # The first, third and fifth derivative corrections then suffice at
-    # double precision, independently of the remaining count range.
     return (
         integral
         + u / 2 * (d1 - u * d2)
@@ -69,10 +70,10 @@ def _negative_binomial_information(parameters: dict[str, t.Any], x: np.ndarray, 
     total = float(np.sum(w))
     count_sum = float(np.dot(w, x))
     # n^2*(trigamma(n)-trigamma(n+x)) - n*(digamma(n+x)-digamma(n))
-    # equals -sum((k/n)/(1+k/n)^2, k=0..x-1). Evaluate at most 4096
-    # terms directly, then use a cancellation-resistant integral and endpoint
+    # equals -sum((k/n)/(1+k/n)^2, k=0..x-1). Evaluate the bounded
+    # recurrence, then use a cancellation-resistant integral and endpoint
     # corrections instead of subtracting nearly equal special-function values.
-    cutoff = min(int(np.max(x)), 4096)
+    cutoff = min(int(np.max(x)), _NEGATIVE_BINOMIAL_RECURRENCE_CUTOFF)
     offsets = np.arange(cutoff) / size
     cumulative = np.concatenate(([0.0], np.cumsum(offsets / (1 + offsets) ** 2)))
     small = x <= cutoff
