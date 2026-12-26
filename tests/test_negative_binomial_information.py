@@ -97,3 +97,31 @@ def test_negative_binomial_information_with_large_counts():
     natural, transformed = _reference_covariance(fit.parameters, counts, weights)
     np.testing.assert_allclose(fit.uncertainty.covariance, natural, rtol=2e-6)
     np.testing.assert_allclose(fit.uncertainty.transformed_covariance, transformed, rtol=2e-6)
+
+
+def test_large_counts_and_size_negative_binomial_information():
+    """The near-Poisson covariance remains accurate beyond the recurrence cutoff."""
+    from pal.fitting_uncertainty_likelihood import _negative_binomial_information
+
+    counts = np.array([4000, 4097, 4194])
+    weights = np.array([1000, 2584, 1000])
+    # Fix the interior fitted point so optimiser tolerances across SciPy versions
+    # cannot move this information regression to a non-positive-definite point.
+    size = 2_059_642.0
+    parameters = {"n": size, "p": size / (size + 4097)}
+    _, expected = _reference_covariance(parameters, counts, weights)
+    actual = np.linalg.inv(_negative_binomial_information(parameters, counts, weights))
+    np.testing.assert_allclose(actual, expected, rtol=2e-6)
+
+
+@pytest.mark.parametrize("size", [0.25, 16.0, 4096.0, 2_000_000.0, 1e10])
+def test_negative_binomial_tail_matches_decimal_sum(size):
+    """Bounded endpoint evaluation matches direct sums across size/count ratios."""
+    from pal.fitting_uncertainty_likelihood import _negative_binomial_tail_sum
+
+    counts = np.array([4097, 10_000, 50_000])
+    with localcontext() as context:
+        context.prec = 70
+        n = Decimal(str(size))
+        expected = [float(sum(n * k / (n + k) ** 2 for k in range(4096, int(count)))) for count in counts]
+    np.testing.assert_allclose(_negative_binomial_tail_sum(size, counts), expected, rtol=2e-14)
