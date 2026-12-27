@@ -1,5 +1,7 @@
 """Independent tests for limited expected values across numeric families."""
 
+from math import comb
+
 import numpy as np
 import pytest
 from scipy import integrate, stats
@@ -338,3 +340,30 @@ def test_shared_inverse_gamma_lev(model, reference, monkeypatch: pytest.MonkeyPa
     limits = np.geomspace(1e-3, 1e3, 25)
     expected = np.array([integrate.quad(reference.sf, 0, d, epsabs=1e-12, epsrel=1e-12)[0] for d in limits])
     np.testing.assert_allclose(model.lev(limits), expected, rtol=2e-9, atol=1e-12)
+
+
+@pytest.mark.parametrize("population", range(1, 9))
+def test_hypergeometric_lev_matches_finite_population_enumeration(population):
+    """Capped finite-population counts include deterministic support boundaries."""
+    limits = np.array([[2.5, -1.0, 0.0, 0.5, 1.0], [2.0, 3.75, 10.0, np.nan, np.inf]])
+    for good in range(population + 1):
+        bad = population - good
+        for draws in range(population + 1):
+            model = HyperGeometric(ngood=good, nbad=bad, n_draws=draws)
+            expected = np.zeros(limits.shape)
+            for count in range(max(0, draws - bad), min(draws, good) + 1):
+                mass = comb(good, count) * comb(bad, draws - count) / comb(population, draws)
+                expected += np.minimum(limits, count) * mass
+            expected[~np.isfinite(limits)] = np.nan
+            actual = model.lev(limits)
+            np.testing.assert_allclose(actual, expected, rtol=2e-13, atol=2e-14)
+            assert isinstance(model.lev(0.5), float)
+            assert model.lev(0.5) == pytest.approx(expected[0, 3], abs=2e-14)
+            assert model.lev(np.empty((0, 2))).shape == (0, 2)
+
+
+@pytest.mark.parametrize(("good", "bad", "draws"), [(0, 0, 0), (1, 0, 2), (1.5, 0, 1), (1, 0.25, 1), (1, 0, 1.5)])
+def test_hypergeometric_lev_does_not_mask_invalid_all_good_parameters(good, bad, draws):
+    """Invalid all-good parameters retain undefined expectations."""
+    model = HyperGeometric(ngood=good, nbad=bad, n_draws=draws)
+    assert np.all(np.isnan(model.lev(np.array([0.5, 2.0]))))
