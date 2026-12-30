@@ -467,7 +467,10 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
         if isinstance(other, ProteusStochasticVariable):
             validate_stochastic_axes((self, other))
         other_values = other.values if isinstance(other, ProteusStochasticVariable) else to_backend(other)
-        q_values, r_values = np.divmod(self.values, other_values)
+        q_values, r_values = np.divmod(
+            t.cast(npt.NDArray[np.integer | np.floating], self.values),
+            t.cast(npt.NDArray[np.integer | np.floating], other_values),
+        )
 
         # Create result objects
         quotient = type(self)(q_values)  # type: ignore[assignment]
@@ -492,7 +495,10 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
         if isinstance(other, ProteusStochasticVariable):
             validate_stochastic_axes((self, other))
         other_values = other.values if isinstance(other, ProteusStochasticVariable) else to_backend(other)
-        q_values, r_values = np.divmod(other_values, self.values)
+        q_values, r_values = np.divmod(
+            t.cast(npt.NDArray[np.integer | np.floating], other_values),
+            t.cast(npt.NDArray[np.integer | np.floating], self.values),
+        )
 
         # Create result objects
         quotient = type(self)(q_values)  # type: ignore[assignment]
