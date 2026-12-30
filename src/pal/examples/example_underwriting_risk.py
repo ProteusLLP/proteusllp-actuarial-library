@@ -46,7 +46,7 @@ inflated_total_losses_by_lob = total_losses_by_lob * (1 + stochastic_inflation)
 inflated_large_losses = individual_large_losses_by_lob * (1 + stochastic_inflation)
 
 # reinsurance
-net_aggregate_large_losses_dict: dict[str, StochasticScalar] = {}
+net_losses_dict: dict[str, StochasticScalar] = {}
 for lob in lobs:
     prog = XoLTower(
         limit=[1000000, 1000000, 1000000, 1000000, 10000000],
@@ -56,10 +56,9 @@ for lob in lobs:
     )
     result = prog.apply(inflated_large_losses[lob])
     aggregate_recoveries = result.recoveries.aggregate()
-    net_aggregate_large_losses_dict[lob] = aggregate_large_losses_by_class[lob] - aggregate_recoveries
+    net_losses_dict[lob] = inflated_total_losses_by_lob[lob] - aggregate_recoveries
 
-net_aggregate_large_losses = ProteusVariable("class", net_aggregate_large_losses_dict)
-total_net_losses_by_lob = net_aggregate_large_losses + attritional_losses_by_lob
+total_net_losses_by_lob = ProteusVariable("class", net_losses_dict)
 
 total_net_losses = total_net_losses_by_lob.sum()
 
