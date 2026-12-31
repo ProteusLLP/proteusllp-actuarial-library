@@ -28,7 +28,7 @@ from ._array_functions import (
 )
 from ._compat import Self
 from ._maths import asnumpy, scalar_or_array, to_backend, xp
-from ._value_arrays import host_values, stochastic_array
+from ._value_arrays import average_over_ties, host_values, stochastic_array, whole_positions
 from .couplings import CouplingGroup, ProteusStochasticVariable, couple_stochastic_results, validate_stochastic_axes
 from .stats import NumberOrList
 from .types import Numeric, ScipyNumeric
@@ -463,7 +463,7 @@ class StochasticScalar(ProteusStochasticVariable):
                 result = type(self)(self.values[indices])  # type: ignore[arg-type]
             else:
                 # Convert numeric indices to integers for positional indexing
-                indices = index.values.astype(int)
+                indices = whole_positions(index.values)
                 if host_values(self.values):
                     indices = asnumpy(indices)
                 result = type(self)(self.values[indices])
@@ -498,11 +498,13 @@ class StochasticScalar(ProteusStochasticVariable):
 
     @property
     def ranks(self) -> StochasticScalar:
-        """Return the rank of each simulation, which follows any later reordering of the variable."""
-        result = xp.empty(self.n_sims, dtype=int)
-        order = np.argsort(self.values) if host_values(self.values) else xp.argsort(self.values)
-        result[order] = xp.arange(self.n_sims)
-        ranks = StochasticScalar(result)
+        """Return the rank of each simulation, from 0 for the smallest value.
+
+        Simulations with the same value share their average rank, as in the
+        definition of Spearman's rank correlation. Ranks are therefore not always
+        whole numbers. They follow any later reordering of the variable.
+        """
+        ranks = StochasticScalar(average_over_ties(self.values, np.arange(self.n_sims)))
         couple_stochastic_results((ranks,), (self,))
         return ranks
 

@@ -387,6 +387,7 @@ def main() -> int:
             "tests/test_clayton_near_independence.py",
             "tests/test_coupling_copies.py",
             "tests/test_copula_preflight.py",
+            "tests/test_tied_ranks.py",
             "tests/test_elementwise_functions.py",
             "tests/test_copula_ties.py::test_row_order_of_a_table_does_not_create_dependence",
             "tests/test_copula_ties.py::test_constant_variable_passes_no_dependence_to_its_group",

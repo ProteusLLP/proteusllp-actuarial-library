@@ -225,7 +225,8 @@ np.corrcoef(x.ranks, y.ranks)[0, 1]
 The best way to understand how copulas differ is to plot the variables in
 **rank space** (plotting the ranks rather than the raw values). This removes
 the effect of the marginal distributions and isolates the dependency
-structure.
+structure. Simulations with the same value share their average rank, so years
+without a loss appear at a single point.
 
 ```{only} html
 ![Copula dependency structures in rank space](../_static/generated/copula_scatter_plots.svg)

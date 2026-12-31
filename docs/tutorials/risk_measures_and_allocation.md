@@ -68,6 +68,10 @@ This is guaranteed for any positively homogeneous, differentiable
 risk measure by Euler's theorem on homogeneous functions (Tasche,
 1999).
 
+Simulations with the same total loss, such as years in which a layer has no
+recovery, receive the same weight. An allocation therefore does not depend on
+the order of the simulations.
+
 ### References
 
 - Artzner, P., Delbaen, F., Eber, J.-M. and Heath, D. (1999).

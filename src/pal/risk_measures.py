@@ -17,6 +17,10 @@ a distortion of the loss distribution's percentiles:
 
 Non-spectral measures (e.g. standard deviation principle) derive
 weights from gradient-based (Euler) allocation.
+
+Simulations with the same value of the risk profile, such as years without a
+loss, receive the same weight. Allocations therefore do not depend on the order
+of the simulations.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ import numpy as np
 
 from pal import distributions
 from pal._maths import xp
+from pal._value_arrays import average_over_ties
 from pal.couplings import couple_stochastic_results
 from pal.stochastic_scalar import StochasticScalar
 
@@ -117,6 +122,29 @@ def _risk_measure_result(
     return RiskMeasureResult(value, weights)
 
 
+def _rank_weighted_result(
+    risk_profile: StochasticScalar,
+    weights_by_rank: Any,
+    risk_profile_type: RiskProfileType,
+) -> RiskMeasureResult:
+    """Weight simulations by rank, sharing weights equally between tied values.
+
+    Args:
+        risk_profile: Stochastic risk profile to weight.
+        weights_by_rank: Weights averaging 1, from the most to the least
+            favourable outcome.
+        risk_profile_type: Whether the profile represents losses
+            or profits.
+
+    Returns:
+        RiskMeasureResult containing the weighted mean and simulation weights.
+    """
+    by_value = weights_by_rank if risk_profile_type == "loss" else weights_by_rank[::-1]
+    weights = StochasticScalar(average_over_ties(risk_profile.values, by_value))
+    value = float(xp.mean(risk_profile.values * weights.values))
+    return _risk_measure_result(value, weights, risk_profile)
+
+
 def _spectral_risk_measure(
     risk_profile: StochasticScalar,
     weight_fn: Callable[[StochasticScalar], StochasticScalar],
@@ -137,19 +165,11 @@ def _spectral_risk_measure(
     Returns:
         RiskMeasureResult containing the spectral value and simulation weights.
     """
-    ranks = risk_profile.ranks
     n_sims = risk_profile.n_sims
     u = StochasticScalar((xp.arange(n_sims) + 0.5) / n_sims)
     raw_weights = weight_fn(u)
     normalized = raw_weights / raw_weights.mean()
-    if risk_profile_type == "loss":
-        weights = normalized[ranks]
-    else:
-        # Complement ranks so smallest values get highest weights
-        weights = normalized[n_sims - 1 - ranks]
-    weights_ss = StochasticScalar(weights)
-    value = float(xp.mean(risk_profile.values * weights_ss.values))
-    return _risk_measure_result(value, weights_ss, risk_profile)
+    return _rank_weighted_result(risk_profile, normalized.values, risk_profile_type)
 
 
 def proportional_hazards_transform(
@@ -383,7 +403,8 @@ def var(
 
     VaR is the degenerate case of SVaR where the window
     collapses to a single point. Capital is allocated
-    entirely to the simulation at the VaR threshold.
+    entirely to the simulation at the VaR threshold, or
+    equally between the simulations tied at that value.
 
     Args:
         risk_profile: Stochastic risk profile.
@@ -583,20 +604,13 @@ def svar(
         raise ValueError("Invalid percentiles: require 0 <= lower <= upper <= 100")
 
     n = risk_profile.n_sims
-    ranks = risk_profile.ranks
     lower_q = lower / 100
     upper_q = upper / 100
     if lower == upper:
         # Degenerate case: VaR at a single percentile
-        target_rank = min(int(lower_q * n), n - 1)
-        if risk_profile_type == "loss":
-            mask = ranks.values == target_rank
-        else:
-            mask = ranks.values == (n - 1 - target_rank)
-        weights_arr = xp.where(mask, float(n), 0.0)
-        weights = StochasticScalar(weights_arr)
-        value = float(xp.mean(risk_profile.values * weights_arr))
-        return _risk_measure_result(value, weights, risk_profile)
+        weights_by_rank = xp.zeros(n)
+        weights_by_rank[min(int(lower_q * n), n - 1)] = n
+        return _rank_weighted_result(risk_profile, weights_by_rank, risk_profile_type)
 
     start = lower_q * n
     end = upper_q * n
@@ -608,12 +622,7 @@ def svar(
     # one unit-width bin on the rank axis, including partial boundary bins.
     bins = xp.arange(n, dtype=float)
     overlap = xp.maximum(xp.minimum(bins + 1, end) - xp.maximum(bins, start), 0.0)
-    normalized = overlap / xp.mean(overlap)
-    ordered_ranks = ranks.values if risk_profile_type == "loss" else n - 1 - ranks.values
-    weights_arr = normalized[ordered_ranks]
-    weights = StochasticScalar(weights_arr)
-    value = float(xp.mean(risk_profile.values * weights_arr))
-    return _risk_measure_result(value, weights, risk_profile)
+    return _rank_weighted_result(risk_profile, overlap / xp.mean(overlap), risk_profile_type)
 
 
 # =============================================

@@ -60,6 +60,7 @@ from .._array_functions import flatten, is_elementwise, require_known_order, spl
 # local imports
 from .._compat import Self
 from .._maths import asnumpy, scalar_or_array, xp
+from .._value_arrays import whole_positions
 from ..couplings import (
     ProteusStochasticVariable,
     _is_scalar_constant,
@@ -103,7 +104,7 @@ def _resample_freqsev(value: FreqSevSims, indices: StochasticScalar) -> FreqSevS
     source_counts = xp.bincount(value.sim_index, minlength=value.n_sims)
     source_starts = xp.cumsum(source_counts) - source_counts
 
-    target_indices = indices.values.astype(int)
+    target_indices = whole_positions(indices.values)
     # A copula can relabel events without placing them back in simulation order.
     source_order = xp.argsort(value.sim_index, kind="stable")
     target_counts = source_counts[target_indices]
@@ -1579,7 +1580,7 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
             if isinstance(sim_no, StochasticScalar):
                 # Extract all values and return a new StochasticScalar with those
                 # indices
-                indices = sim_no.values.astype(int)
+                indices = whole_positions(sim_no.values)
                 if isinstance(x, FreqSevSims):
                     return _resample_freqsev(x, sim_no)
                 selected = StochasticScalar(x.values[asnumpy(indices) if isinstance(x.values, np.ndarray) else indices])
