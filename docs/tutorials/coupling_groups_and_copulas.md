@@ -123,7 +123,10 @@ commission.coupled_variable_group is loss_a.coupled_variable_group
 
 A lookup is coupled to the values being looked up, not to the table. Functions
 which depend on the order of the simulations, such as `np.sort` and
-`np.cumsum`, return results which are not coupled.
+`np.cumsum`, return results which are not coupled. PAL raises a
+`NotImplementedError` for any other function which returns one value per
+simulation, because it cannot tell whether they are still aligned. To use such
+a function without coupling, apply it to `np.asarray(loss_a)`.
 
 ### Coupling Imported Simulation Data
 

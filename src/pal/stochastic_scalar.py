@@ -22,6 +22,7 @@ from ._array_functions import (
     evaluate,
     flatten,
     map_operand,
+    require_known_order,
     requires_host,
     split_output,
 )
@@ -300,7 +301,8 @@ class StochasticScalar(ProteusStochasticVariable):
         simulation in a table, such as `np.interp`, are elementwise in the
         looked-up values and not in the table. Sorting, rolling, cumulative
         functions and selections of a different shape create detached results,
-        even if the final array happens to have `n_sims` entries.
+        even if the final array happens to have `n_sims` entries. Any other
+        function which returns `n_sims` entries raises an error.
 
         Args:
             func: Array function to dispatch.
@@ -313,7 +315,8 @@ class StochasticScalar(ProteusStochasticVariable):
             operations or returning the supplied output destination.
 
         Raises:
-            NotImplementedError: If an unsupported raw mutation is requested.
+            NotImplementedError: If an unsupported raw mutation is requested, or PAL
+                cannot tell whether the result follows the simulations.
             TypeError: If the output destination type or casting is invalid.
             ValueError: If a mutation, scenario axis, simulation count or output shape is
                 incompatible with the operation.
@@ -405,6 +408,8 @@ class StochasticScalar(ProteusStochasticVariable):
             if target_n_sims != 1 and len(calculated) != target_n_sims:
                 raise ValueError("Stochastic result has incompatible n_sims")
             return self._wrap_result_with_coupling(calculated, sources)
+        if len(calculated) == target_n_sims > 1:
+            require_known_order(func)
         return StochasticScalar(calculated)
 
     def __array__(self, dtype: t.Any = None, copy: bool | None = None) -> npt.NDArray[t.Any]:

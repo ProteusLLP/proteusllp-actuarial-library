@@ -44,6 +44,17 @@ _LOOKUPS: dict[t.Any, tuple[str, int]] = {
     np.polyval: ("x", 1),
     np.searchsorted: ("v", 1),
 }
+# These summarise, select from or depend on the order of the simulations, so
+# their results are not coupled even if they have as many values.
+_DETACHED = _functions(
+    """
+    append argpartition argsort bincount compress concatenate convolve correlate cumprod cumsum cumulative_prod
+    cumulative_sum delete diff ediff1d empty_like extract flatnonzero flip flipud full_like gradient
+    histogram_bin_edges hstack insert intersect1d lexsort nancumprod nancumsum nanpercentile nanquantile ones_like
+    partition percentile quantile repeat resize roll setdiff1d setxor1d sort take take_along_axis tile trim_zeros
+    union1d unique unique_values unwrap zeros_like
+    """
+)
 # Functions accepting out= as a positional argument.
 _OUTPUT_POSITIONS: dict[t.Any, int] = {
     **dict.fromkeys(_functions("fix isneginf isposinf"), 1),
@@ -76,6 +87,23 @@ def is_elementwise(func: t.Any, args: tuple[t.Any, ...]) -> bool:
     """
     # The one-argument form of where returns positions, not simulated values.
     return func in _LOOKUPS or (func in _ELEMENTWISE and (func is not np.where or len(args) == 3))
+
+
+def require_known_order(func: t.Any) -> None:
+    """Reject a result with one value per simulation whose order is unknown.
+
+    Args:
+        func: NumPy function which returned the result.
+
+    Raises:
+        NotImplementedError: If PAL cannot tell whether the result follows the
+            simulations of the operands.
+    """
+    if func not in _DETACHED and func not in _LOOKUPS:
+        raise NotImplementedError(
+            f"np.{func.__name__} is not supported here, because PAL cannot tell whether its result follows the "
+            "simulations. Apply it to np.asarray(x) of each variable x for a result which is not coupled."
+        )
 
 
 def flatten(operands: t.Iterable[t.Any]) -> t.Iterator[t.Any]:

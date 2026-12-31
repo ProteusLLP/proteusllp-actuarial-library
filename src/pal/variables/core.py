@@ -55,7 +55,7 @@ import pandas as pd
 import scipy.stats
 
 from .. import maths as pnp
-from .._array_functions import flatten, is_elementwise, split_output
+from .._array_functions import flatten, is_elementwise, require_known_order, split_output
 
 # local imports
 from .._compat import Self
@@ -434,7 +434,8 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
             a scalar or array according to the requested operation.
 
         Raises:
-            NotImplementedError: If the array function is not supported.
+            NotImplementedError: If the array function is not supported, or PAL cannot
+                tell which simulation or entry each value belongs to.
             TypeError: If an output destination is supplied to an elementwise function.
         """
         # Special handling for mean() to preserve ProteusVariable structure
@@ -517,6 +518,11 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
             # Other 1D results: distribute evenly across keys
             n_keys = len(self.values.keys())
+            if len(temp) == self.n_sims != n_keys:
+                raise NotImplementedError(
+                    f"np.{func.__name__} across the entries of a ProteusVariable is not supported. "
+                    "Combine the entries with elementwise operations such as np.maximum instead."
+                )
             chunk_size = len(temp) // n_keys
             return ProteusVariable(
                 self.dim_name,
@@ -527,6 +533,8 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
             )
 
         if temp.ndim == 2:
+            if len(temp) == self.n_sims != 1:
+                require_known_order(func)
             # If result is 2D, use columns
             columns = {key: StochasticScalar(temp[:, i]) for i, key in enumerate(self.values.keys())}
             result = ProteusVariable(self.dim_name, columns)
