@@ -178,3 +178,9 @@ Tests should cover mismatched scenario counts and failed numerical operations
 without group mutation, multi-output atomicity, three-level ancestry, copula
 reordering, zero-event compound simulations and weak-reference cleanup.
 The helper is internal and does not change public user-facing signatures.
+
+`tests/test_permutation_contract.py` applies this contract to every public
+function, class and method, and to the functions of NumPy. It reorders the
+simulations of the inputs and fails if a result which moves with them is not
+coupled. A new function or class that needs other arguments than the generic
+ones fails the test until they are added to its tables.

@@ -388,6 +388,8 @@ def main() -> int:
             "tests/test_coupling_copies.py",
             "tests/test_copula_preflight.py",
             "tests/test_coupling_group_updates.py",
+            "tests/test_event_evaluation.py",
+            "tests/test_permutation_contract.py",
             "tests/test_tied_ranks.py",
             "tests/test_elementwise_functions.py",
             "tests/test_copula_ties.py::test_row_order_of_a_table_does_not_create_dependence",
