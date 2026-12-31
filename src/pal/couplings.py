@@ -17,7 +17,7 @@ import numpy.typing as npt
 from numpy.lib.mixins import NDArrayOperatorsMixin
 
 from pal._compat import Self
-from pal._maths import asnumpy, to_backend
+from pal._maths import asnumpy
 from pal.config import Config
 
 
@@ -538,23 +538,8 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
             The elementwise floor quotient and remainder of self divided by other,
             with both results coupled to the stochastic operands.
         """
-        # Validate both scenario axes before the operation or any group merge.
-        if isinstance(other, ProteusStochasticVariable):
-            validate_stochastic_axes((self, other))
-        other_values = other.values if isinstance(other, ProteusStochasticVariable) else to_backend(other)
-        q_values, r_values = np.divmod(
-            t.cast(npt.NDArray[np.integer | np.floating], self.values),
-            t.cast(npt.NDArray[np.integer | np.floating], other_values),
-        )
-
-        # Create result objects
-        quotient = type(self)(q_values)  # type: ignore[assignment]
-        remainder = type(self)(r_values)  # type: ignore[assignment]
-
-        sources = (self, other) if isinstance(other, ProteusStochasticVariable) else (self,)
-        couple_stochastic_results((quotient, remainder), sources)
-
-        return quotient, remainder  # type: ignore[return-value]
+        # The operators pair the simulations of events with those of scalars.
+        return self // other, self % other
 
     def __rdivmod__(self, other: t.Any) -> tuple[Self, Self]:
         """Right combined quotient and remainder returning tuple of same types.
@@ -566,23 +551,7 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
             The elementwise floor quotient and remainder of other divided by self,
             with both results coupled to the stochastic operands.
         """
-        # Validate both scenario axes before the operation or any group merge.
-        if isinstance(other, ProteusStochasticVariable):
-            validate_stochastic_axes((self, other))
-        other_values = other.values if isinstance(other, ProteusStochasticVariable) else to_backend(other)
-        q_values, r_values = np.divmod(
-            t.cast(npt.NDArray[np.integer | np.floating], other_values),
-            t.cast(npt.NDArray[np.integer | np.floating], self.values),
-        )
-
-        # Create result objects
-        quotient = type(self)(q_values)  # type: ignore[assignment]
-        remainder = type(self)(r_values)  # type: ignore[assignment]
-
-        sources = (self, other) if isinstance(other, ProteusStochasticVariable) else (self,)
-        couple_stochastic_results((quotient, remainder), sources)
-
-        return quotient, remainder  # type: ignore[return-value]
+        return other // self, other % self
 
     def __pos__(self) -> Self:
         """Unary positive operation returning instance of same type.

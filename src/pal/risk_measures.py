@@ -34,6 +34,7 @@ from pal import distributions
 from pal._maths import xp
 from pal._value_arrays import average_over_ties
 from pal.couplings import couple_stochastic_results
+from pal.frequency_severity import FreqSevSims
 from pal.stochastic_scalar import StochasticScalar
 
 RiskProfileType = Literal["loss", "profit"]
@@ -103,6 +104,22 @@ class RiskMeasureResult:
         return f"RiskMeasureResult(value={self._value:.6f})"
 
 
+def _reject_events(risk_profile: StochasticScalar) -> None:
+    """Require a risk profile with one value per simulation.
+
+    Args:
+        risk_profile: Risk profile to check.
+
+    Raises:
+        TypeError: If the profile consists of events.
+    """
+    if isinstance(risk_profile, FreqSevSims):
+        raise TypeError(
+            "A risk measure requires one value per simulation, not FreqSevSims; "
+            "summarise its events by simulation first, for example with aggregate()"
+        )
+
+
 def _risk_measure_result(
     value: float,
     weights: StochasticScalar,
@@ -139,6 +156,7 @@ def _rank_weighted_result(
     Returns:
         RiskMeasureResult containing the weighted mean and simulation weights.
     """
+    _reject_events(risk_profile)
     by_value = weights_by_rank if risk_profile_type == "loss" else weights_by_rank[::-1]
     weights = StochasticScalar(average_over_ties(risk_profile.values, by_value))
     value = float(xp.mean(risk_profile.values * weights.values))
@@ -677,6 +695,8 @@ def standard_deviation_principle(
     Returns:
         Standard-deviation premium principle value and its allocation weights.
     """
+    _reject_events(risk_profile)
+    k = float(k)
     mean = float(np.mean(risk_profile.values))
     std = float(np.std(risk_profile.values))
     value = mean + k * std
@@ -759,6 +779,7 @@ def percentile_layer(
     Returns:
         Capital allocated by percentile layer and the per-simulation weights.
     """
+    _reject_events(risk_profile)
     n = risk_profile.n_sims
     values = risk_profile.values
 

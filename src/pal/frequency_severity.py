@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import typing as t
 from collections.abc import Callable
-from copy import copy
 
 import numpy as np
 import numpy.typing as npt
@@ -47,6 +46,7 @@ from ._value_arrays import host_values, stochastic_array
 from .config import config
 from .couplings import ProteusStochasticVariable as _ProteusStochasticVariable
 from .couplings import couple_stochastic_results, validate_stochastic_axes
+from .distributions.base import _distribution_of_events
 from .qmc import RandomizedQMCGenerator
 from .stochastic_scalar import (
     StochasticScalar,
@@ -201,22 +201,7 @@ class FrequencySeverityModel:
 
         severity_distribution = self.sev_dist
         if any(isinstance(value, StochasticScalar) for value in self.sev_dist._params.values()):
-            # Each claim receives the parameter value of its simulation.
-            # Temporary claim-indexed scalars must not be coupled with the
-            # original simulation-indexed parameters.
-            severity_distribution = copy(self.sev_dist)
-            severity_distribution._params = {
-                name: (
-                    StochasticScalar(
-                        value.values[asnumpy(event_indices) if host_values(value.values) else event_indices]
-                    )
-                    if isinstance(value, StochasticScalar) and value.n_sims != 1
-                    else value.values[0]
-                    if isinstance(value, StochasticScalar)
-                    else value
-                )
-                for name, value in self.sev_dist._params.items()
-            }
+            severity_distribution = _distribution_of_events(self.sev_dist, event_indices)
 
         quantiles = severity_distribution.invcdf(StochasticScalar(uniforms))
         return quantiles.values if isinstance(quantiles, StochasticScalar) else stochastic_array(quantiles)
@@ -288,21 +273,9 @@ class FrequencySeverityModel:
         severity_distribution = self.sev_dist
         if stochastic_params:
             # Generate one severity per claim, using the parameter values of that
-            # claim's simulation. Do not modify the reusable distribution instance.
-            severity_distribution = copy(self.sev_dist)
+            # claim's simulation.
             sample_indices = event_indices if total_events else xp.asarray([0], dtype=int)
-            severity_distribution._params = {
-                name: (
-                    StochasticScalar(
-                        param.values[asnumpy(sample_indices) if host_values(param.values) else sample_indices]
-                    )
-                    if isinstance(param, StochasticScalar) and param.n_sims != 1
-                    else param.values[0]
-                    if isinstance(param, StochasticScalar)
-                    else param
-                )
-                for name, param in severity_params.items()
-            }
+            severity_distribution = _distribution_of_events(self.sev_dist, sample_indices)
 
         # Draw once even when there are no events to preserve nonnumeric severity types.
         sev = severity_distribution.generate(max(1, total_events), rng)
