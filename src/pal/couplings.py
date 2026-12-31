@@ -82,8 +82,10 @@ def couple_stochastic_results(
     claim-level parameter temporaries must not be passed as inputs: a
     FreqSevSims result has the original simulation axis, not the claim axis.
 
-    The first input's existing group is retained when possible. Groups hold
-    weak references, so linking outputs does not prolong temporary lifetimes.
+    The largest existing group is retained, so combining a new variable with an
+    established model does not revisit every variable already in that model.
+    Groups hold weak references, so linking outputs does not prolong temporary
+    lifetimes.
 
     Args:
         results: Completed stochastic results on the original simulation axis.
@@ -110,7 +112,7 @@ def couple_stochastic_results(
     participants = tuple(
         variable for variable in (*sources, *output_leaves) if target_n == 1 or not _is_scalar_constant(variable)
     )
-    anchor = participants[0].coupled_variable_group
+    anchor = max((variable.coupled_variable_group for variable in participants), key=len)
     for variable in participants:
         anchor.merge(variable.coupled_variable_group)
 
