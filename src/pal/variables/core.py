@@ -55,10 +55,11 @@ import pandas as pd
 import scipy.stats
 
 from .. import maths as pnp
+from .._array_functions import flatten, is_elementwise, split_output
 
 # local imports
 from .._compat import Self
-from .._maths import asnumpy, xp
+from .._maths import asnumpy, scalar_or_array, xp
 from ..couplings import (
     ProteusStochasticVariable,
     _is_scalar_constant,
@@ -416,6 +417,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
         by extracting the underlying values, applying the function, and reconstructing
         the ProteusVariable with the result.
 
+        Elementwise functions, such as np.clip and np.interp, are applied to each
+        entry separately and keep its coupling, as arithmetic does.
+
         Special handling for mean(): Returns a ProteusVariable where each key's value
         is replaced by its mean, preserving the original structure.
 
@@ -431,6 +435,7 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Raises:
             NotImplementedError: If the array function is not supported.
+            TypeError: If an output destination is supplied to an elementwise function.
         """
         # Special handling for mean() to preserve ProteusVariable structure
         if func.__name__ == "mean" and len(args) == 1 and args[0] is self:
@@ -441,6 +446,12 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
                 mean_values[key] = pnp.mean(value)
 
             return ProteusVariable(dim_name=self.dim_name, values=mean_values)
+
+        if is_elementwise(func, args):
+            args, kwargs, output = split_output(func, args, kwargs)
+            if output is not None:
+                raise TypeError(f"np.{func.__name__} does not support out= for a ProteusVariable")
+            return self._apply_to_entries(func, args, kwargs)
 
         parsed_args: list[t.Any] = []
         for arg in args:
@@ -532,6 +543,57 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
         raise NotImplementedError(
             f"Unexpected array dimensionality: {temp.ndim}D array returned by "
             f"{func.__name__}. Only 0D (scalar), 1D, and 2D arrays are supported."
+        )
+
+    @staticmethod
+    def _apply_to_entries(func: t.Any, args: tuple[t.Any, ...], kwargs: dict[str, t.Any]) -> t.Any:
+        """Apply an elementwise NumPy function to each entry of its variables.
+
+        Args:
+            func: NumPy function to apply.
+            args: Positional arguments, in which variables may be nested in lists.
+            kwargs: Keyword arguments, in which variables may be nested in lists.
+
+        Returns:
+            Variable containing the result for each entry, or the result itself if
+            no argument is a ProteusVariable.
+
+        Raises:
+            ValueError: If the variables do not have the same entries.
+        """
+        variables = [value for value in flatten((*args, *kwargs.values())) if isinstance(value, ProteusVariable)]
+        if not variables:
+            return scalar_or_array(func(*args, **kwargs))
+        first = variables[0]
+        if any(variable.values.keys() != first.values.keys() for variable in variables):
+            raise ValueError(f"np.{func.__name__} requires variables with the same entries")
+
+        def entry(value: t.Any, key: str) -> t.Any:
+            """Select the entry of each variable in an argument.
+
+            Args:
+                value: Argument of the function.
+                key: Label of the entry.
+
+            Returns:
+                The argument with variables replaced by their entries.
+            """
+            if isinstance(value, ProteusVariable):
+                return value.values[key]
+            if isinstance(value, (list, tuple)):
+                return [entry(item, key) for item in value]
+            return value
+
+        return ProteusVariable(
+            first.dim_name,
+            {
+                key: ProteusVariable._apply_to_entries(
+                    func,
+                    tuple(entry(value, key) for value in args),
+                    {name: entry(value, key) for name, value in kwargs.items()},
+                )
+                for key in first.values
+            },
         )
 
     def __bool__(self) -> bool:

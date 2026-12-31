@@ -101,6 +101,30 @@ After the copula reorders `loss_a`, the 1.15× ratio is preserved because
 PAL's coupling group system automatically reorders `loss_a_expenses` with
 the same permutation as `loss_a`.
 
+### NumPy Functions
+
+Elementwise NumPy functions keep coupling on `StochasticScalar`, `FreqSevSims`
+and `ProteusVariable`, as arithmetic does. They include `np.where`,
+`np.select`, `np.clip` and `np.round`, and lookups such as `np.interp`,
+`np.digitize` and `np.isin`:
+
+<!--pytest-codeblocks:cont-->
+
+```python
+import numpy as np
+
+# Commission reduces from 30% to 20% as the loss grows, up to a maximum amount
+rate = np.interp(loss_a, [0, 1_000_000, 5_000_000], [0.30, 0.25, 0.20])
+commission = np.clip(loss_a * rate, None, 500_000)
+
+commission.coupled_variable_group is loss_a.coupled_variable_group
+# => True
+```
+
+A lookup is coupled to the values being looked up, not to the table. Functions
+which depend on the order of the simulations, such as `np.sort` and
+`np.cumsum`, return results which are not coupled.
+
 ### Coupling Imported Simulation Data
 
 When PAL imports a table of stochastic variables, a shared `Simulation`

@@ -34,6 +34,8 @@ _FUNCTIONS = set(
     sum take take_along_axis transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
     diag diagonal eye moveaxis swapaxes matmul dot column_stack vstack
+    angle atleast_1d digitize fix i0 imag interp iscomplex isin isneginf isposinf isreal
+    polyval ravel real real_if_close sinc
     """.split()
 )
 _METHODS = {
@@ -385,6 +387,7 @@ def main() -> int:
             "tests/test_clayton_near_independence.py",
             "tests/test_coupling_copies.py",
             "tests/test_copula_preflight.py",
+            "tests/test_elementwise_functions.py",
             "tests/test_copula_ties.py::test_row_order_of_a_table_does_not_create_dependence",
             "tests/test_copula_ties.py::test_constant_variable_passes_no_dependence_to_its_group",
             "tests/test_copula_ties.py::test_random_ties_do_not_change_the_ranking_of_distinct_values",

@@ -1,0 +1,251 @@
+"""Classification of NumPy functions by how their results follow the simulations.
+
+NumPy passes functions such as `np.clip` and `np.interp` to
+`__array_function__` without saying which of them act on each simulation
+separately. `StochasticScalar`, `FreqSevSims` and `ProteusVariable` share the
+classification below so that a function keeps coupling on all of them.
+"""
+
+from __future__ import annotations
+
+import typing as t
+
+import numpy as np
+
+from ._maths import xp
+from ._value_arrays import host_values
+from .couplings import ProteusStochasticVariable
+
+
+def _functions(names: str) -> frozenset[t.Any]:
+    """Look up NumPy functions, omitting those missing from the installed version.
+
+    Args:
+        names: Function names separated by whitespace.
+
+    Returns:
+        The available functions.
+    """
+    return frozenset(getattr(np, name) for name in names.split() if hasattr(np, name))
+
+
+# These return the values of a one-dimensional operand, possibly without copying them.
+_IDENTITIES = _functions("astype atleast_1d broadcast_to copy imag ravel real real_if_close reshape squeeze transpose")
+# Every operand is matched with the result position by position.
+_ELEMENTWISE = _IDENTITIES | _functions(
+    "angle around clip fix i0 isclose iscomplex isneginf isposinf isreal nan_to_num round select sinc where"
+)
+# Only the operand with this name and position is matched with the result. The
+# others are tables, whose entries are not simulations of the result.
+_LOOKUPS: dict[t.Any, tuple[str, int]] = {
+    np.digitize: ("x", 0),
+    np.interp: ("x", 0),
+    np.isin: ("element", 0),
+    np.polyval: ("x", 1),
+    np.searchsorted: ("v", 1),
+}
+# Functions accepting out= as a positional argument.
+_OUTPUT_POSITIONS: dict[t.Any, int] = {
+    **dict.fromkeys(_functions("fix isneginf isposinf"), 1),
+    **dict.fromkeys(_functions("around round"), 2),
+    **dict.fromkeys(_functions("clip mean sum"), 3),
+}
+
+
+def is_lookup(func: t.Any) -> bool:
+    """Whether a function looks up each value of one operand in a table.
+
+    Args:
+        func: NumPy function being dispatched.
+
+    Returns:
+        True if only one operand is matched with the result.
+    """
+    return func in _LOOKUPS
+
+
+def is_elementwise(func: t.Any, args: tuple[t.Any, ...]) -> bool:
+    """Whether a function acts on each simulation or event separately.
+
+    Args:
+        func: NumPy function being dispatched.
+        args: Positional arguments of the call.
+
+    Returns:
+        True if results have the same order as the operands.
+    """
+    # The one-argument form of where returns positions, not simulated values.
+    return func in _LOOKUPS or (func in _ELEMENTWISE and (func is not np.where or len(args) == 3))
+
+
+def flatten(operands: t.Iterable[t.Any]) -> t.Iterator[t.Any]:
+    """Iterate over operands, including those nested in lists and tuples.
+
+    Args:
+        operands: Arguments of a NumPy function.
+
+    Yields:
+        Operands which are not lists or tuples.
+    """
+    for operand in operands:
+        if isinstance(operand, (list, tuple)):
+            yield from flatten(t.cast(t.Iterable[t.Any], operand))
+        else:
+            yield operand
+
+
+def container_operand(func: t.Any, args: tuple[t.Any, ...], kwargs: dict[str, t.Any]) -> t.Any:
+    """Find a ProteusVariable which applies an elementwise function to its entries.
+
+    NumPy does not offer every argument for dispatch. The default of `np.select`
+    is one it omits, so the operands themselves are inspected.
+
+    Args:
+        func: NumPy function being dispatched.
+        args: Positional arguments of the call.
+        kwargs: Keyword arguments of the call.
+
+    Returns:
+        The first such variable, or None if the function can be evaluated directly.
+    """
+    if not is_elementwise(func, args):
+        return None
+    operands = flatten((*args, *kwargs.values()))
+    return next((operand for operand in operands if type(operand).__name__ == "ProteusVariable"), None)
+
+
+def aligned_inputs(
+    func: t.Any, args: tuple[t.Any, ...], kwargs: dict[str, t.Any]
+) -> tuple[ProteusStochasticVariable, ...]:
+    """Find the variables which determine the simulation order of a result.
+
+    Args:
+        func: NumPy function being dispatched.
+        args: Positional arguments of the call, without an output destination.
+        kwargs: Keyword arguments of the call, without an output destination.
+
+    Returns:
+        Variables to couple to the result. Empty if the result does not follow
+        the simulations of any operand.
+    """
+    if not is_elementwise(func, args):
+        return ()
+    operands: tuple[t.Any, ...] = (*args, *kwargs.values())
+    if func in _LOOKUPS:
+        name, position = _LOOKUPS[func]
+        operands = (args[position] if len(args) > position else kwargs.get(name),)
+    return tuple(operand for operand in flatten(operands) if isinstance(operand, ProteusStochasticVariable))
+
+
+def split_output(
+    func: t.Any, args: tuple[t.Any, ...], kwargs: dict[str, t.Any]
+) -> tuple[tuple[t.Any, ...], dict[str, t.Any], t.Any]:
+    """Separate the output destination from the other arguments of a call.
+
+    Args:
+        func: NumPy function being dispatched.
+        args: Positional arguments of the call.
+        kwargs: Keyword arguments of the call.
+
+    Returns:
+        Positional arguments, keyword arguments and the destination, or None
+        in place of the destination if there is none.
+
+    Raises:
+        TypeError: If a destination is supplied both by position and by keyword.
+    """
+    position = _OUTPUT_POSITIONS.get(func)
+    if position is None or len(args) <= position:
+        return args, {key: value for key, value in kwargs.items() if key != "out"}, kwargs.get("out")
+    if "out" in kwargs:
+        raise TypeError("out= was supplied both positionally and by keyword")
+    return (*args[:position], None, *args[position + 1 :]), dict(kwargs), args[position]
+
+
+def requires_host(operand: t.Any) -> bool:
+    """Whether an operand holds dates or labels, which need NumPy arrays.
+
+    Args:
+        operand: Argument of a NumPy function.
+
+    Returns:
+        True if the function has to be evaluated by NumPy.
+    """
+    if isinstance(operand, ProteusStochasticVariable):
+        return host_values(operand.values)
+    if _holds_variables(operand):
+        return any(requires_host(item) for item in operand)
+    return host_values(operand)
+
+
+def map_operand(function: t.Callable[[t.Any], t.Any], operand: t.Any) -> t.Any:
+    """Convert an operand, or each entry of a sequence which holds variables.
+
+    Args:
+        function: Conversion of a single operand.
+        operand: Argument of a NumPy function.
+
+    Returns:
+        The converted operand, or a list of converted operands.
+    """
+    if _holds_variables(operand):
+        return [map_operand(function, item) for item in operand]
+    return function(operand)
+
+
+def _holds_variables(operand: t.Any) -> bool:
+    """Whether an operand is a list or tuple containing stochastic variables.
+
+    Args:
+        operand: Argument of a NumPy function.
+
+    Returns:
+        True for a sequence which holds a variable at any depth.
+    """
+    return isinstance(operand, (list, tuple)) and any(
+        isinstance(item, ProteusStochasticVariable) for item in flatten(t.cast(t.Iterable[t.Any], operand))
+    )
+
+
+def evaluate(func: t.Any, args: tuple[t.Any, ...], kwargs: dict[str, t.Any]) -> t.Any:
+    """Call a NumPy function on arrays, returning values the caller may modify.
+
+    Args:
+        func: NumPy function being dispatched.
+        args: Positional arguments with variables replaced by their arrays.
+        kwargs: Keyword arguments with variables replaced by their arrays.
+
+    Returns:
+        Result of the function. A one-dimensional result of an elementwise
+        function shares no memory with the operands.
+    """
+    if func is np.select and xp is not np:
+        return _select(*args, **kwargs)
+    result = func(*args, **kwargs)
+    if func in _IDENTITIES and isinstance(result, (np.ndarray, xp.ndarray)) and result.ndim < 2:
+        # A single simulation or event is still an array of values.
+        return result.reshape(-1).copy()
+    return result
+
+
+def _select(condlist: t.Any, choicelist: t.Any, default: t.Any = 0) -> t.Any:
+    """Evaluate np.select with scalar choices and array defaults, which CuPy rejects.
+
+    Args:
+        condlist: Boolean arrays.
+        choicelist: Arrays or scalars chosen where the corresponding condition
+            is the first to hold.
+        default: Array or scalar used where no condition holds.
+
+    Returns:
+        Array of selected values.
+
+    Raises:
+        ValueError: If there are no conditions, or not one choice for each.
+    """
+    if len(condlist) != len(choicelist) or not len(condlist):
+        raise ValueError("np.select requires one choice for each of at least one condition")
+    result = default
+    for index in reversed(range(len(condlist))):
+        result = np.where(condlist[index], choicelist[index], result)
+    return result

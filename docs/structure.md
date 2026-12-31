@@ -124,6 +124,7 @@ Layer 0: Foundation
 
 Layer 1: Base Classes
 ├── couplings.py (depends on: types)
+├── _array_functions.py (depends on: couplings)
 └── stochastic_scalar.py (depends on: couplings, types)
 
 Layer 2: Core Components
@@ -152,6 +153,12 @@ Any calculation that accepts stochastic inputs must capture the original
 arrays. It must validate compatible scenario lengths before consuming random
 state or changing groups, compute with ordinary backend arrays, then construct
 all scenario-indexed outputs before linking them.
+
+NumPy passes functions other than ufuncs to `__array_function__` without saying
+which are elementwise. `_array_functions.py` lists those that are, for all
+stochastic types and `ProteusVariable`. Add a function there, and to
+`tests/test_elementwise_functions.py`, only if each result depends on a single
+simulation or event.
 
 Use `couple_stochastic_results(results, inputs, n_sims=...)` from
 `pal.couplings` for this final step. The helper validates **every** input and
