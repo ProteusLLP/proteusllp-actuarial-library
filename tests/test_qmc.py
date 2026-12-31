@@ -10,7 +10,7 @@ from pal.config import SamplingMethod, set_sampling_method, start_new_sampling_b
 from pal.copulas import FrankCopula, GaussianCopula
 from pal.distributions import Binomial, Exponential, Gamma, GeneralizedInverseGaussian, Normal, Poisson, Uniform
 from pal.frequency_severity import FrequencySeverityModel
-from pal.qmc import RandomizedQMCGenerator
+from pal.qmc import _LOGSERIES_TABLE_SIZE, LOGSERIES_INVERSION_MAX_THETA, RandomizedQMCGenerator
 
 
 @pytest.fixture(autouse=True)
@@ -359,16 +359,26 @@ def test_fixed_parameter_counts_do_not_search_quantiles_per_simulation(monkeypat
     assert max(sizes) == 4096
 
 
-@pytest.mark.parametrize("theta", [3.0, 8.0])
+@pytest.mark.parametrize("theta", [3.0, 8.0, 8.5, 12.0, 20.0, 30.0, 50.0])
 def test_frank_copula_under_rqmc(theta):
-    """SciPy's logarithmic-series quantile search fails at Sobol coordinates near one."""
-    if xp is not np:
-        pytest.skip("concerns the CPU implementation")
+    """Every positive theta samples, although SciPy's quantile search fails near one."""
     set_sampling_method(SamplingMethod.RQMC)
     set_random_seed(5)
     copula = FrankCopula(theta, dimension=2)
-    first, second = copula.generate(2**15)
+    first, second = (asnumpy(margin.values) for margin in copula.generate(2**15))
     for margin in (first, second):
-        assert float(np.mean(margin.values)) == pytest.approx(0.5, abs=0.005)
-    observed = stats.kendalltau(first.values, second.values).statistic
-    assert observed == pytest.approx(copula.kendall_tau(), abs=0.01)
+        assert np.mean(margin) == pytest.approx(0.5, abs=0.001)
+        assert stats.kstest(margin, "uniform").statistic < 0.005
+    assert stats.kendalltau(first, second).statistic == pytest.approx(copula.kendall_tau(), abs=0.003)
+    for level in (0.1, 0.5, 0.9):
+        joint = np.mean((first <= level) & (second <= level))
+        assert joint == pytest.approx(float(copula.cdf([level, level])), abs=0.003)
+
+
+def test_logarithmic_series_table_reaches_every_draw_up_to_its_stated_limit():
+    """The largest Sobol coordinate must be covered at the theta where Frank changes sampler."""
+    p = -np.expm1(-LOGSERIES_INVERSION_MAX_THETA)
+    # The mass beyond k is at most p**(k + 1) / ((k + 1) (1 - p) theta).
+    k = _LOGSERIES_TABLE_SIZE
+    omitted = p ** (k + 1) / ((k + 1) * (1 - p) * LOGSERIES_INVERSION_MAX_THETA)
+    assert omitted < 2.0**-33

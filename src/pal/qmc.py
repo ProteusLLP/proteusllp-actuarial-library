@@ -21,8 +21,13 @@ from scipy.stats import qmc
 
 from ._maths import asnumpy, special, to_backend, xp
 
-# Accumulating this many logarithmic-series probabilities takes a few milliseconds.
+# Sobol coordinates are multiples of 2**-32, or their midpoints on a GPU, so none
+# exceeds this probability.
+_HIGHEST_PROBABILITY = 1 - 2.0**-33
+# Tabulating this many logarithmic-series probabilities takes a few milliseconds.
 _LOGSERIES_TABLE_SIZE = 65536
+# The table reaches every Sobol draw while -log(1 - p) is at most this value.
+LOGSERIES_INVERSION_MAX_THETA = 8.0
 
 
 @dataclasses.dataclass
@@ -63,17 +68,8 @@ def _count_table(distribution: t.Any, n_draws: int, *parameters: t.Any) -> tuple
         Counts and their cumulative probabilities, or None if the parameters are
         invalid or a table would cost more than separate quantile searches.
     """
-    # Sobol coordinates are multiples of 2**-32, so none exceeds this probability.
-    highest_probability = 1 - 2.0**-33
-    if distribution is scipy_stats.logser:
-        # SciPy sums the mass function afresh for each point of this CDF, and its
-        # quantile search can fail near one. Accumulate the mass function instead.
-        counts = np.arange(1, _LOGSERIES_TABLE_SIZE + 1)
-        cdf = np.cumsum(distribution.pmf(counts, *parameters))
-        return (counts, cdf) if cdf[-1] >= highest_probability else None
-
     smallest = distribution.support(*parameters)[0]
-    largest = distribution.ppf(highest_probability, *parameters)
+    largest = distribution.ppf(_HIGHEST_PROBABILITY, *parameters)
     # Invalid parameters give NaN, which also fails this comparison.
     if not largest - smallest < n_draws:
         return None
@@ -753,7 +749,14 @@ class RandomizedQMCGenerator:
         Returns:
             Integer logarithmic-series quantile draws.
         """
-        return self._discrete_quantiles(scipy_stats.logser, size, p)
+        if np.ndim(p) == 0:
+            # SciPy sums the mass function afresh for each point of this CDF, and its
+            # quantile search can fail near one. Accumulate the mass function instead.
+            cdf = np.cumsum(scipy_stats.logser.pmf(np.arange(1, _LOGSERIES_TABLE_SIZE + 1), float(p)))
+            if cdf[-1] >= _HIGHEST_PROBABILITY:
+                uniforms = self._uniform_values(self._shape(size, p))
+                return xp.searchsorted(xp.asarray(cdf), uniforms, side="left").astype(xp.int64) + 1
+        return self._quantiles(scipy_stats.logser.ppf, size, p, discrete=True)
 
     def integers(self, low: t.Any, high: t.Any = None, size: t.Any = None, endpoint: bool = False) -> t.Any:
         """Draw uniformly distributed integers using quantile mapping.

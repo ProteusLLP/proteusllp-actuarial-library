@@ -12,10 +12,7 @@ from numpy import errstate
 from .. import ProteusVariable, StochasticScalar
 from .._maths import xp as np
 from ..config import config
-from ..qmc import (
-    RandomizedQMCGenerator,  # noqa: F401  (forward reference in RandomGenerator)
-    _draw_scenarios,
-)
+from ..qmc import LOGSERIES_INVERSION_MAX_THETA, RandomizedQMCGenerator, _draw_scenarios
 from ..types import RandomGenerator
 from ._measures import PairSpec
 from ._numerics import _log1mexp, _log_expm1, _logsumexp, _open_unit
@@ -603,7 +600,10 @@ class FrankCopula(ArchimedeanCopula, _SingleParameterCopula):
         Returns:
             Logarithmic-series mixing variables for positive theta.
         """
-        if self.theta <= _LOGSERIES_NUMPY_MAX_THETA:
+        # Inverting one Sobol coordinate gives smaller RQMC errors than Kemp's sampler,
+        # which uses two, but needs a table that grows like exp(theta).
+        is_rqmc = isinstance(rng, RandomizedQMCGenerator)
+        if self.theta <= (LOGSERIES_INVERSION_MAX_THETA if is_rqmc else _LOGSERIES_NUMPY_MAX_THETA):
             return rng.logseries(1 - np.exp(-self.theta), size=n_sims).astype(np.float64)
         return _logseries_from_log_complement(self.theta, n_sims, rng)
 
