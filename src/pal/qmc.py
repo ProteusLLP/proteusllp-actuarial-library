@@ -21,6 +21,9 @@ from scipy.stats import qmc
 
 from ._maths import asnumpy, special, to_backend, xp
 
+# Accumulating this many logarithmic-series probabilities takes a few milliseconds.
+_LOGSERIES_TABLE_SIZE = 65536
+
 
 @dataclasses.dataclass
 class _Block:
@@ -46,6 +49,37 @@ class _Block:
     def nbytes(self) -> int:
         """Memory retained by direction tables, shifts and path indices."""
         return self.gray.nbytes + self.tables.nbytes + self.shifts.nbytes
+
+
+def _count_table(distribution: t.Any, n_draws: int, *parameters: t.Any) -> tuple[np.ndarray, np.ndarray] | None:
+    """Tabulate the CDF of a count distribution over every count a Sobol draw can reach.
+
+    Args:
+        distribution: SciPy discrete distribution to tabulate.
+        n_draws: Number of draws the table will serve.
+        *parameters: Scalar parameters of the distribution.
+
+    Returns:
+        Counts and their cumulative probabilities, or None if the parameters are
+        invalid or a table would cost more than separate quantile searches.
+    """
+    # Sobol coordinates are multiples of 2**-32, so none exceeds this probability.
+    highest_probability = 1 - 2.0**-33
+    if distribution is scipy_stats.logser:
+        # SciPy sums the mass function afresh for each point of this CDF, and its
+        # quantile search can fail near one. Accumulate the mass function instead.
+        counts = np.arange(1, _LOGSERIES_TABLE_SIZE + 1)
+        cdf = np.cumsum(distribution.pmf(counts, *parameters))
+        return (counts, cdf) if cdf[-1] >= highest_probability else None
+
+    smallest = distribution.support(*parameters)[0]
+    largest = distribution.ppf(highest_probability, *parameters)
+    # Invalid parameters give NaN, which also fails this comparison.
+    if not largest - smallest < n_draws:
+        return None
+    # One further count allows for rounding between SciPy's quantiles and CDF.
+    counts = np.arange(int(smallest), int(largest) + 2)
+    return counts, distribution.cdf(counts, *parameters)
 
 
 class RandomizedQMCGenerator:
@@ -439,6 +473,37 @@ class RandomizedQMCGenerator:
             result = result.astype(np.int64)
         return xp.asarray(result)
 
+    def _discrete_quantiles(self, distribution: t.Any, size: t.Any, *parameters: t.Any) -> t.Any:
+        """Transform randomized Sobol uniforms to the quantiles of a count distribution.
+
+        With fixed parameters every simulation shares one CDF. Tabulating it and
+        searching the table gives the same counts as SciPy's quantile function,
+        which searches separately for each simulation. Stochastic parameters,
+        and distributions with a wider range of counts than there are draws,
+        use SciPy's quantile function.
+
+        Args:
+            distribution: SciPy discrete distribution supplying the CDF and quantiles.
+            size: Requested output shape or number of draws.
+            *parameters: Distribution parameters broadcast to the requested sample shape.
+
+        Returns:
+            Integer quantile draws on the active backend.
+        """
+        shape = self._shape(size, *parameters)
+        if xp is np and all(isinstance(value, (int, float, np.integer, np.floating)) for value in parameters):
+            table = _count_table(distribution, math.prod(shape), *parameters)
+            if table is not None:
+                counts, cdf = table
+                uniforms = self._uniform_values(shape)
+                result = counts[np.searchsorted(cdf, uniforms, side="left")]
+                is_zero = uniforms == 0
+                if np.any(is_zero):
+                    # Zeros stand for the smallest positive probability, where a CDF may underflow.
+                    result = np.where(is_zero, distribution.ppf(np.nextafter(0.0, 1.0), *parameters), result)
+                return np.asarray(result, dtype=np.int64)
+        return self._quantiles(distribution.ppf, size, *parameters, discrete=True)
+
     def random(self, size: t.Any = None, *, scenario_axis: int | None = None) -> t.Any:
         """Draw U(0,1) values, using one coordinate per component.
 
@@ -591,7 +656,7 @@ class RandomizedQMCGenerator:
                 cdf = special.gammaincc(xp.arange(count, dtype=xp.float64) + 1, intensity)
                 uniforms = self._uniform_values(self._shape(size, lam))
                 return xp.searchsorted(cdf, uniforms, side="left").astype(xp.int64)
-        return self._quantiles(scipy_stats.poisson.ppf, size, lam, discrete=True)
+        return self._discrete_quantiles(scipy_stats.poisson, size, lam)
 
     def negative_binomial(self, n: t.Any, p: t.Any, size: t.Any = None) -> t.Any:
         """Draw negative-binomial quantiles.
@@ -604,7 +669,7 @@ class RandomizedQMCGenerator:
         Returns:
             Integer negative binomial quantile draws.
         """
-        return self._quantiles(scipy_stats.nbinom.ppf, size, n, p, discrete=True)
+        return self._discrete_quantiles(scipy_stats.nbinom, size, n, p)
 
     def binomial(self, n: t.Any, p: t.Any, size: t.Any = None) -> t.Any:
         """Draw binomial quantiles.
@@ -617,7 +682,7 @@ class RandomizedQMCGenerator:
         Returns:
             Integer binomial quantile draws.
         """
-        return self._quantiles(scipy_stats.binom.ppf, size, n, p, discrete=True)
+        return self._discrete_quantiles(scipy_stats.binom, size, n, p)
 
     def hypergeometric(self, ngood: t.Any, nbad: t.Any, nsample: t.Any, size: t.Any = None) -> t.Any:
         """Draw hypergeometric quantiles.
@@ -631,14 +696,8 @@ class RandomizedQMCGenerator:
         Returns:
             Integer hypergeometric quantile draws.
         """
-        return self._quantiles(
-            lambda u, good, bad, sample: scipy_stats.hypergeom.ppf(u, good + bad, good, sample),
-            size,
-            ngood,
-            nbad,
-            nsample,
-            discrete=True,
-        )
+        population = self._host(ngood) + self._host(nbad)
+        return self._discrete_quantiles(scipy_stats.hypergeom, size, population, ngood, nsample)
 
     def standard_t(self, df: t.Any, size: t.Any = None) -> t.Any:
         """Draw Student's t quantiles.
@@ -694,7 +753,7 @@ class RandomizedQMCGenerator:
         Returns:
             Integer logarithmic-series quantile draws.
         """
-        return self._quantiles(scipy_stats.logser.ppf, size, p, discrete=True)
+        return self._discrete_quantiles(scipy_stats.logser, size, p)
 
     def integers(self, low: t.Any, high: t.Any = None, size: t.Any = None, endpoint: bool = False) -> t.Any:
         """Draw uniformly distributed integers using quantile mapping.

@@ -7,7 +7,7 @@ from scipy import stats
 from pal import StochasticScalar, config, set_random_seed
 from pal._maths import asnumpy, create_random_generator, xp
 from pal.config import SamplingMethod, set_sampling_method, start_new_sampling_block
-from pal.copulas import GaussianCopula
+from pal.copulas import FrankCopula, GaussianCopula
 from pal.distributions import Binomial, Exponential, Gamma, GeneralizedInverseGaussian, Normal, Poisson, Uniform
 from pal.frequency_severity import FrequencySeverityModel
 from pal.qmc import RandomizedQMCGenerator
@@ -298,3 +298,77 @@ def test_sobol_memory_is_linear_in_paths_not_dimensions():
     block = rng._streams[n]
     assert block.nbytes < 6 * n + 32 * 4096
     assert not hasattr(block, "points")
+
+
+COUNT_DISTRIBUTIONS = [
+    pytest.param("poisson", (mean,), stats.poisson(mean), id=f"poisson-{mean}") for mean in (0.0, 1e-3, 3.0, 900.0)
+] + [
+    pytest.param("negative_binomial", (5, 0.4), stats.nbinom(5, 0.4), id="negative-binomial"),
+    pytest.param("negative_binomial", (0.2, 0.01), stats.nbinom(0.2, 0.01), id="negative-binomial-heavy"),
+    pytest.param("binomial", (10, 0.3), stats.binom(10, 0.3), id="binomial"),
+    pytest.param("binomial", (10, 1.0), stats.binom(10, 1.0), id="binomial-certain"),
+    pytest.param("hypergeometric", (20, 30, 10), stats.hypergeom(50, 20, 10), id="hypergeometric"),
+    # At least one success is certain, so the support does not start at zero.
+    pytest.param("hypergeometric", (8, 2, 5), stats.hypergeom(10, 8, 5), id="hypergeometric-positive-minimum"),
+    pytest.param("logseries", (0.6,), stats.logser(0.6), id="logarithmic-series"),
+]
+
+
+@pytest.mark.parametrize("n", [4, 4096])
+@pytest.mark.parametrize(("method", "parameters", "reference"), COUNT_DISTRIBUTIONS)
+def test_count_quantiles_match_scipy(method, parameters, reference, n):
+    """Fixed-parameter counts equal SciPy's quantiles whether or not a table is worthwhile."""
+    draws = asnumpy(getattr(RandomizedQMCGenerator(seed=19), method)(*parameters, size=n))
+    uniforms = asnumpy(RandomizedQMCGenerator(seed=19).random(n))
+    assert np.issubdtype(draws.dtype, np.integer)
+    np.testing.assert_array_equal(draws, reference.ppf(np.clip(uniforms, np.nextafter(0.0, 1.0), None)))
+
+
+@pytest.mark.parametrize(("method", "parameters", "reference"), COUNT_DISTRIBUTIONS)
+def test_count_quantiles_at_extreme_sobol_coordinates(monkeypatch, method, parameters, reference):
+    """The end points of the Sobol grid give the same counts as SciPy's quantiles."""
+    if xp is not np:
+        pytest.skip("cuRAND coordinates are midpoints and never reach these end points")
+    uniforms = np.repeat([0.0, 2.0**-32, 0.5, 1 - 2.0**-32], 1024)
+    generator = RandomizedQMCGenerator(seed=1)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: uniforms)
+    draws = getattr(generator, method)(*parameters, size=len(uniforms))
+    np.testing.assert_array_equal(draws, reference.ppf(np.clip(uniforms, np.nextafter(0.0, 1.0), None)))
+
+
+def test_poisson_zero_coordinate_matches_high_precision_quantile(monkeypatch):
+    """A tabulated CDF underflows at 47 claims; summing 60-digit terms gives a quantile of 38."""
+    if xp is not np:
+        pytest.skip("cuRAND coordinates are midpoints and never equal zero")
+    generator = RandomizedQMCGenerator(seed=1)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: np.zeros(shape))
+    assert np.all(generator.poisson(900.0, size=4096) == 38)
+
+
+def test_fixed_parameter_counts_do_not_search_quantiles_per_simulation(monkeypatch):
+    """The CPU cost of fixed-parameter counts must not include one SciPy search per draw."""
+    if xp is not np:
+        pytest.skip("concerns the CPU implementation")
+    sizes = []
+    original = stats.poisson.ppf
+    monkeypatch.setattr(stats.poisson, "ppf", lambda q, *args: sizes.append(np.size(q)) or original(q, *args))
+    RandomizedQMCGenerator(seed=3).poisson(3.0, size=4096)
+    assert max(sizes) == 1
+    # Scenario-dependent parameters have no common table.
+    RandomizedQMCGenerator(seed=3).poisson(np.linspace(1.0, 5.0, 4096), size=4096)
+    assert max(sizes) == 4096
+
+
+@pytest.mark.parametrize("theta", [3.0, 8.0])
+def test_frank_copula_under_rqmc(theta):
+    """SciPy's logarithmic-series quantile search fails at Sobol coordinates near one."""
+    if xp is not np:
+        pytest.skip("concerns the CPU implementation")
+    set_sampling_method(SamplingMethod.RQMC)
+    set_random_seed(5)
+    copula = FrankCopula(theta, dimension=2)
+    first, second = copula.generate(2**15)
+    for margin in (first, second):
+        assert float(np.mean(margin.values)) == pytest.approx(0.5, abs=0.005)
+    observed = stats.kendalltau(first.values, second.values).statistic
+    assert observed == pytest.approx(copula.kendall_tau(), abs=0.01)
