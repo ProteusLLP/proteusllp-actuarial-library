@@ -36,7 +36,7 @@ if t.TYPE_CHECKING:
     from ..multivariate_distributions import MultivariateNormal as MultivariateNormal
     from ..multivariate_distributions import MultivariateStudentsT as MultivariateStudentsT
     from ..multivariate_distributions import Wishart as Wishart
-from ..qmc import RandomizedQMCGenerator  # noqa: F401  (forward reference in RandomGenerator)
+from ..qmc import RandomizedQMCGenerator
 from ._common import ReturnType, _special_call
 from ._fit_base import _AnalyticalSeverityFit, _ContinuousFit, _SeverityFit
 
@@ -575,6 +575,24 @@ class InverseGamma(_SeverityFit):
         alpha, theta, loc = self._params.values()
         return t.cast(ReturnType, np.divide(theta, _special_call(special.gammainccinv, alpha, u)) + loc)
 
+    @override
+    def _generate(self, n_sims: int, rng: RandomGenerator) -> StochasticScalar:
+        """Sample the underlying unit-scale Gamma and take its reciprocal.
+
+        Args:
+            n_sims: Number of simulations.
+            rng: MC or randomized QMC generator.
+
+        Returns:
+            Inverse Gamma random draws as a stochastic scalar.
+        """
+        if isinstance(rng, RandomizedQMCGenerator):
+            # The reciprocal would reverse the order of the Sobol coordinate.
+            return super()._generate(n_sims, rng)
+        alpha, theta, loc = self._param_values
+        samples = _sample_rng(rng, "gamma", n_sims, alpha, 1.0)
+        return StochasticScalar(_rng_value(loc, rng) + _rng_value(theta, rng) / samples)
+
 
 class LogGamma(_SeverityFit):
     r"""Log-gamma severity distribution, with log(X) gamma distributed.
@@ -663,6 +681,21 @@ class LogGamma(_SeverityFit):
                 return xp.where(valid, result, xp.nan)
 
         return _special_call(evaluate, u, *self._params.values())
+
+    @override
+    def _generate(self, n_sims: int, rng: RandomGenerator) -> StochasticScalar:
+        """Sample the underlying Gamma log-loss and exponentiate it.
+
+        Args:
+            n_sims: Number of simulations.
+            rng: MC or randomized QMC generator.
+
+        Returns:
+            Log-Gamma random draws as a stochastic scalar.
+        """
+        alpha, beta = self._param_values
+        with np.errstate(over="ignore"):
+            return StochasticScalar(np.exp(_sample_rng(rng, "gamma", n_sims, alpha, beta)))
 
 
 def _inverse_gaussian_cdf(x: t.Any, mu: t.Any, lambda_: t.Any) -> t.Any:
