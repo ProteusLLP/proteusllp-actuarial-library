@@ -1060,6 +1060,10 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
     def get_value_at_sim(self, sim_no: int | StochasticScalar) -> ProteusVariable[T | StochasticScalar]:
         """Get values at specific simulation number(s).
 
+        Selecting with a StochasticScalar draws a new set of simulations. The
+        selected values are coupled to sim_no, and so to each other, but not to
+        the variable they were selected from.
+
         Args:
             sim_no: Simulation index(es) to extract. Can be a single numeric value,
                 a list of integers, or a VectorLike object such as StochasticScalar.
@@ -1508,7 +1512,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
                 indices = sim_no.values.astype(int)
                 if isinstance(x, FreqSevSims):
                     return _resample_freqsev(x, sim_no)
-                return StochasticScalar(x.values[asnumpy(indices) if isinstance(x.values, np.ndarray) else indices])
+                selected = StochasticScalar(x.values[asnumpy(indices) if isinstance(x.values, np.ndarray) else indices])
+                couple_stochastic_results((selected,), (sim_no,))
+                return selected
 
             # Handle the main case: extract value at specific simulation index
             if isinstance(sim_no, int):  # type: ignore[redundant-expr]

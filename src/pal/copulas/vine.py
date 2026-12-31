@@ -14,7 +14,7 @@ from ..qmc import (
 )
 from ..types import RandomGenerator
 from ._numerics import _open_unit, _VineArray
-from .base import Copula, apply_copula
+from .base import Copula, _validate_marginals, apply_copula
 from .pair import PairCopula, VineEdge
 
 _VineKey = tuple[int, frozenset[int]]
@@ -382,4 +382,6 @@ class VineCopula(Copula):
         """
         if len(variables) != self.dimension:
             raise ValueError("Number of variables and copula samples do not match.")
-        apply_copula(variables, self.generate(n_sims=list(variables)[0].n_sims))
+        # Reject invalid variables before drawing samples.
+        n_sims = _validate_marginals(list(variables))
+        apply_copula(variables, self.generate(n_sims=n_sims))

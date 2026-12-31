@@ -124,6 +124,34 @@ including multiple independent groups in one hierarchy, use
 [Data Interchange and Serialization tutorial](data_io.md) includes working
 examples and SQL/cloud storage integration.
 
+### Copying Variables
+
+Python's `copy.deepcopy` creates an independent set of simulations, which is
+useful for comparing dependency assumptions without changing the original
+model. Variables copied together in one call stay aligned with each other, but
+not with the originals. Pickling and unpickling behaves in the same way.
+
+<!--pytest-codeblocks:cont-->
+
+```python
+from copy import deepcopy
+
+independent = ProteusVariable(
+    "line",
+    {
+        "Motor": LogNormal(mu=14, sigma=0.5).generate(),
+        "Property": LogNormal(mu=15, sigma=0.8).generate(),
+    },
+)
+correlated = deepcopy(independent)
+GaussianCopula([[1.0, 0.7], [0.7, 1.0]]).apply(correlated)
+
+print("Original:", independent.correlation_matrix()[0, 1])
+print("Copy:", correlated.correlation_matrix()[0, 1])
+```
+
+A shallow copy made with `copy.copy` stays in the original's coupling group.
+
 ## 2. Copulas
 
 A copula defines a dependency structure (correlation pattern) between

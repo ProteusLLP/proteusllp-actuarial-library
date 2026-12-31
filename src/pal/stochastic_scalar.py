@@ -486,11 +486,13 @@ class StochasticScalar(ProteusStochasticVariable):
 
     @property
     def ranks(self) -> StochasticScalar:
-        """Return the ranks of the variable."""
+        """Return the rank of each simulation, which follows any later reordering of the variable."""
         result = xp.empty(self.n_sims, dtype=int)
         order = np.argsort(self.values) if host_values(self.values) else xp.argsort(self.values)
         result[order] = xp.arange(self.n_sims)
-        return StochasticScalar(result)
+        ranks = StochasticScalar(result)
+        couple_stochastic_results((ranks,), (self,))
+        return ranks
 
     # ===================
     # PUBLIC METHODS

@@ -13,6 +13,7 @@ from .._maths import scalar_or_array
 from .._maths import xp as np
 from ..config import config
 from ..couplings import couple_stochastic_results
+from ..frequency_severity import FreqSevSims
 from ..qmc import RandomizedQMCGenerator  # noqa: F401  (forward reference in RandomGenerator)
 from ..types import RandomGenerator
 from ._measures import Measure, PairSpec, pair_measure, pair_parameter
@@ -406,26 +407,28 @@ class Copula(ABC):
                       a list of VectorLike instances.
 
         Raises:
-            ValueError: If variables have inconsistent simulation counts, or their number
-                differs from the copula dimension.
+            ValueError: If variables have inconsistent simulation counts, are already
+                coupled to one another, or their number differs from the copula dimension.
 
         Notes:
-            The underlying coupling validation may raise TypeError for non-StochasticScalar list entries.
+            TypeError is raised for entries which are not StochasticScalar variables. Frequency-severity
+            results must be summarised by simulation first, for example with their aggregate method.
+            A rejected call leaves the variables unchanged and draws no random numbers.
         """
         variables_list = list(variables)
         # A copula built without a dimension takes it from the variables. One
         # with a dimension must not be silently changed: for MM1, Galambos and
         # Archimedean copulas that would sample a different model.
         dimension = getattr(self, "dimension", None)
-        if dimension is None:
-            self.dimension = len(variables_list)
-        elif dimension != len(variables_list):
+        if dimension is not None and dimension != len(variables_list):
             raise ValueError(
                 f"{type(self).__name__} has dimension {dimension} but was applied to {len(variables_list)} variables"
             )
+        # Reject invalid variables before fixing the dimension or drawing samples.
+        n_sims = _validate_marginals(variables_list)
+        if dimension is None:
+            self.dimension = len(variables_list)
         # Generate the copula samples
-        # Check that n_sims is available
-        n_sims = variables_list[0].n_sims
         copula_samples = [
             StochasticScalar(sample)
             for sample in self._generate_unnormalised(n_sims=n_sims, rng=_backend_rng(config.rng))
@@ -434,6 +437,59 @@ class Copula(ABC):
             raise ValueError("Number of variables and copula samples do not match.")
         # Apply the copula to the variables
         apply_copula(variables_list, copula_samples)
+
+
+def _require_scalars(values: list[StochasticScalar], description: str) -> None:
+    """Require one value per simulation from every entry supplied to a copula.
+
+    Args:
+        values: Marginal variables or copula samples to check.
+        description: Name of the entries used in the error message.
+
+    Raises:
+        TypeError: If an entry is not a StochasticScalar.
+    """
+    for i, value in enumerate(values):
+        if not isinstance(value, StochasticScalar):  # pyright: ignore[reportUnnecessaryIsInstance]
+            hint = (
+                "; summarise its events by simulation first, for example with aggregate()"
+                if isinstance(value, FreqSevSims)
+                else ""
+            )
+            raise TypeError(f"{description} at position {i} is {type(value).__name__}, not StochasticScalar{hint}")
+
+
+def _validate_marginals(variables: list[StochasticScalar]) -> int:
+    """Check that a copula can reorder the variables, without changing them.
+
+    Args:
+        variables: Marginal variables in copula dimension order.
+
+    Returns:
+        The number of simulations shared by the variables.
+
+    Raises:
+        ValueError: If there are no variables, their simulation counts differ or
+            any two are already coupled.
+    """
+    if not variables:
+        raise ValueError("A copula must be applied to at least one variable")
+    _require_scalars(variables, "Variable")
+    n_sims = variables[0].n_sims
+    if any(var.n_sims != n_sims for var in variables):
+        raise ValueError("Variables must have the same number of simulations.")
+
+    # Check independence in linear time.
+    group_positions: dict[int, int] = {}
+    for i, var in enumerate(variables):
+        group_id = id(var.coupled_variable_group)
+        if group_id in group_positions:
+            previous = group_positions[group_id]
+            raise ValueError(
+                f"Cannot apply copula as the variables at positions {previous} and {i} are not independent"
+            )
+        group_positions[group_id] = i
+    return n_sims
 
 
 def apply_copula(
@@ -453,6 +509,9 @@ def apply_copula(
         ValueError: If the number of dimensions or simulations differs, the
             marginal variables are coupled, or a copula sample is coupled to
             a marginal variable.
+
+    Notes:
+        TypeError is raised if a variable or copula sample is not a StochasticScalar.
     """
     if len(variables) != len(copula_samples):
         raise ValueError("Number of variables and copula samples do not match.")
@@ -461,24 +520,15 @@ def apply_copula(
     if not variables_list:
         return
 
-    n_sims = variables_list[0].n_sims
-    if any(var.n_sims != n_sims for var in variables_list) or any(sample.n_sims != n_sims for sample in copula_list):
+    n_sims = _validate_marginals(variables_list)
+    _require_scalars(copula_list, "Copula sample")
+    if any(sample.n_sims != n_sims for sample in copula_list):
         raise ValueError("Variables and copula samples must have the same number of simulations.")
-
-    # Check independence in linear time, before mutating coupled variables.
-    group_positions: dict[int, int] = {}
-    for i, var in enumerate(variables_list):
-        group_id = id(var.coupled_variable_group)
-        if group_id in group_positions:
-            previous = group_positions[group_id]
-            raise ValueError(
-                f"Cannot apply copula as the variables at positions {previous} and {i} are not independent"
-            )
-        group_positions[group_id] = i
 
     # The copula supplies the dependence ordering and must not depend on any
     # marginal that this operation might reorder. Copula samples may remain
     # coupled to *one another*, as they normally are for a generated copula.
+    group_positions = {id(var.coupled_variable_group): i for i, var in enumerate(variables_list)}
     for i, sample in enumerate(copula_list):
         marginal_position = group_positions.get(id(sample.coupled_variable_group))
         if marginal_position is not None:

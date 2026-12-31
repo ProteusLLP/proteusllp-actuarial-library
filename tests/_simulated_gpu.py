@@ -383,6 +383,9 @@ def main() -> int:
             "tests/test_extreme_value_small_products.py",
             "tests/test_extreme_value_probability.py",
             "tests/test_clayton_near_independence.py",
+            "tests/test_coupling_copies.py",
+            "tests/test_copula_preflight.py",
+            "tests/test_scenario_selection_coupling.py",
         ]
     )
 

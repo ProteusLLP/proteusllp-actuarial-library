@@ -115,6 +115,17 @@ def couple_stochastic_results(
         anchor.merge(variable.coupled_variable_group)
 
 
+def _empty_coupling_group() -> CouplingGroup:
+    """Create a group with no members, for copied or unpickled variables to join.
+
+    Returns:
+        Coupling group containing no variables.
+    """
+    group = CouplingGroup.__new__(CouplingGroup)
+    group._refs = weakref.WeakValueDictionary()  # pyright: ignore[reportPrivateUsage]
+    return group
+
+
 class CouplingGroup:
     """A class to represent a group of variables that are coupled together."""
 
@@ -172,6 +183,18 @@ class CouplingGroup:
         # yield live objects only
         yield from self._refs.values()
 
+    def __reduce__(self) -> tuple[t.Callable[[], CouplingGroup], tuple[()]]:
+        """Copy or pickle the group without its members.
+
+        Members are weakly referenced, so copying them here would leave the
+        new group tracking the original variables. Each copied variable joins
+        the new group itself, see ProteusStochasticVariable.__setstate__.
+
+        Returns:
+            Factory for an empty group, and its arguments.
+        """
+        return _empty_coupling_group, ()
+
     def merge(self, other: CouplingGroup) -> None:
         """Merge another coupling group into this one.
 
@@ -208,6 +231,30 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
         """Initialize stochastic variable with new coupling group."""
         self._uid = next(Config._uid_counter)  # type: ignore[misc]
         self.coupled_variable_group = CouplingGroup(self)
+
+    def __getstate__(self) -> dict[str, t.Any]:
+        """Return the state to copy or pickle, without the variable's identity.
+
+        Returns:
+            Instance attributes other than the unique identifier.
+        """
+        state = vars(self).copy()
+        state.pop("_uid", None)
+        return state
+
+    def __setstate__(self, state: dict[str, t.Any]) -> None:
+        """Restore a copied or unpickled variable as a member of its coupling group.
+
+        A shallow copy receives the original's group and stays aligned with it.
+        Deep copies and unpickled variables receive a new group, shared only by
+        variables of the same group copied or pickled in the same operation.
+
+        Args:
+            state: Attributes returned by __getstate__.
+        """
+        vars(self).update(state)
+        self._uid = next(Config._uid_counter)  # type: ignore[misc]
+        self.coupled_variable_group.add(self)
 
     def __array__(self, dtype: t.Any = None, copy: bool | None = None) -> npt.NDArray[t.Any]:
         """Return the underlying numpy array for compatibility with numpy functions.
