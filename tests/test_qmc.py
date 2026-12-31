@@ -5,6 +5,7 @@ import pytest
 from scipy import stats
 
 from pal import StochasticScalar, config, set_random_seed
+from pal import qmc as pal_qmc
 from pal._maths import asnumpy, create_random_generator, xp
 from pal.config import SamplingMethod, set_sampling_method, start_new_sampling_block
 from pal.copulas import FrankCopula, GaussianCopula
@@ -333,7 +334,11 @@ def test_count_quantiles_at_extreme_sobol_coordinates(monkeypatch, method, param
     generator = RandomizedQMCGenerator(seed=1)
     monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: uniforms)
     draws = getattr(generator, method)(*parameters, size=len(uniforms))
-    np.testing.assert_array_equal(draws, reference.ppf(np.clip(uniforms, np.nextafter(0.0, 1.0), None)))
+    expected = reference.ppf(np.clip(uniforms, np.nextafter(0.0, 1.0), None))
+    if method == "poisson" and parameters == (900.0,):
+        # Older SciPy versions give 21 here; direct high-precision summation gives 38.
+        expected[uniforms == 0] = 38
+    np.testing.assert_array_equal(draws, expected)
 
 
 def test_poisson_zero_coordinate_matches_high_precision_quantile(monkeypatch):
@@ -382,3 +387,57 @@ def test_logarithmic_series_table_reaches_every_draw_up_to_its_stated_limit():
     k = _LOGSERIES_TABLE_SIZE
     omitted = p ** (k + 1) / ((k + 1) * (1 - p) * LOGSERIES_INVERSION_MAX_THETA)
     assert omitted < 2.0**-33
+
+
+def test_zero_poisson_coordinate_does_not_depend_on_subnormal_scipy_ppf(monkeypatch):
+    """Older SciPy inverses are inaccurate at the smallest positive probability."""
+    if xp is not np:
+        pytest.skip("CPU Sobol coordinates may equal zero")
+    original = stats.poisson.ppf
+    monkeypatch.setattr(
+        stats.poisson, "ppf", lambda q, *args: 21 if q == np.nextafter(0.0, 1.0) else original(q, *args)
+    )
+    generator = RandomizedQMCGenerator(seed=1)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: np.zeros(shape))
+    assert np.all(generator.poisson(900.0, size=4096) == 38)
+
+
+def test_logseries_small_calls_reuse_a_small_bounded_table(monkeypatch):
+    """Repeated scalar sampling reuses the table on the active backend."""
+    generator = RandomizedQMCGenerator(seed=1)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: xp.full(shape, 0.5))
+    sizes = []
+    original = stats.logser.pmf
+    monkeypatch.setattr(stats.logser, "pmf", lambda k, p: sizes.append(len(k)) or original(k, p))
+    assert int(asnumpy(generator.logseries(0.6, size=1))[0]) == 1
+    calls = len(sizes)
+    first_table = generator._logseries_tables[0.6]
+    generator.logseries(0.6, size=1)
+    assert len(sizes) == calls
+    assert generator._logseries_tables[0.6] is first_table
+    assert max(sizes) < 128
+    for p in np.linspace(0.1, 0.9, 12):
+        generator.logseries(float(p), size=1)
+    assert len(generator._logseries_tables) <= 8
+    assert all(isinstance(table, xp.ndarray) for table in generator._logseries_tables.values())
+
+
+def test_hypergeometric_downloads_each_gpu_parameter_only_once(monkeypatch):
+    """SciPy reuses the good counts already downloaded to form population sizes."""
+    if xp is np:
+        pytest.skip("requires device parameters")
+    good, bad, draws = (xp.asarray([10, 20, 30]) for _ in range(3))
+    generator = RandomizedQMCGenerator(seed=1)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: xp.full(shape, 0.5))
+    transfers = []
+    original = pal_qmc.asnumpy
+
+    def recording_host(value):
+        if isinstance(value, xp.ndarray):
+            transfers.append(id(value))
+        return original(value)
+
+    monkeypatch.setattr(pal_qmc, "asnumpy", recording_host)
+    result = generator.hypergeometric(good, bad, draws, size=3)
+    np.testing.assert_array_equal(asnumpy(result), stats.hypergeom.ppf(0.5, [20, 40, 60], [10, 20, 30], [10, 20, 30]))
+    assert all(transfers.count(id(parameter)) == 1 for parameter in (good, bad, draws))

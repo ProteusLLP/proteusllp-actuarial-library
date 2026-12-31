@@ -693,6 +693,8 @@ class LogGamma(_SeverityFit):
         Returns:
             Log-Gamma random draws as a stochastic scalar.
         """
+        if isinstance(rng, RandomizedQMCGenerator):
+            return super()._generate(n_sims, rng)
         alpha, beta = self._param_values
         with np.errstate(over="ignore"):
             return StochasticScalar(np.exp(_sample_rng(rng, "gamma", n_sims, alpha, beta)))

@@ -5,7 +5,7 @@ import pytest
 from scipy import stats
 
 from pal import StochasticScalar
-from pal._maths import asnumpy, create_random_generator
+from pal._maths import asnumpy, create_random_generator, xp
 from pal.distributions import InverseGamma, LogGamma, Poisson
 from pal.frequency_severity import FrequencySeverityModel
 from pal.qmc import RandomizedQMCGenerator
@@ -70,3 +70,15 @@ def test_compound_mean_matches_theory(severity) -> None:
     severity_mean = 1.0 if isinstance(severity, InverseGamma) else 0.8**-2.0
     totals = asnumpy(losses.aggregate().values)
     assert np.mean(totals) == pytest.approx(2.0 * severity_mean, abs=5 * np.std(totals) / np.sqrt(n))
+
+
+@pytest.mark.parametrize("beta", [0.0, -0.2, 0.2])
+def test_log_gamma_rqmc_preserves_zero_coordinate_and_scale_validation(monkeypatch, beta) -> None:
+    """The inverse transform maps zero to one, or NaN for invalid scales."""
+    generator = RandomizedQMCGenerator(seed=64)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: xp.zeros(shape))
+    draws = asnumpy(LogGamma(1000.0, beta).generate(4, generator).values)
+    if beta <= 0:
+        assert np.all(np.isnan(draws))
+    else:
+        np.testing.assert_array_equal(draws, np.ones(4))

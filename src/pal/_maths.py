@@ -119,9 +119,13 @@ def stable_argsort(values: t.Any) -> t.Any:
     is_new_value = (ordered[1:] != ordered[:-1]) & ~(np.isnan(ordered[1:]) & np.isnan(ordered[:-1]))
     if np.all(is_new_value):
         return order
-    # Sort (tied group, position) pairs, packed into single integers.
-    group_offsets = np.concatenate(([0], np.cumsum(is_new_value, dtype=np.int64))) * values.size
-    return np.sort(group_offsets + order) - group_offsets
+    # Pack and sort only tied positions, rather than another full-size array.
+    edges = np.flatnonzero(~is_new_value)
+    positions = np.unique(np.concatenate((edges, edges + 1)))
+    group_offsets = np.concatenate(([0], np.cumsum(is_new_value[positions[1:] - 1], dtype=np.int64)))
+    group_offsets *= values.size
+    order[positions] = np.sort(group_offsets + order[positions]) - group_offsets
+    return order
 
 
 def create_random_generator(seed: int) -> t.Any:

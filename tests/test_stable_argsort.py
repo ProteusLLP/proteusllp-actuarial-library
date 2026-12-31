@@ -51,3 +51,21 @@ def test_does_not_modify_its_input() -> None:
     before = values.copy()
     stable_argsort(xp.asarray(values))
     np.testing.assert_array_equal(values, before)
+
+
+def test_isolated_tie_sorts_only_the_tied_positions(monkeypatch) -> None:
+    """A single tied pair must not trigger a second full-size sort allocation."""
+    if xp is not np:
+        pytest.skip("concerns NumPy's mostly-distinct optimisation")
+    values = np.arange(10_000, dtype=float)
+    values[-1] = values[0]
+    sizes = []
+    original = np.sort
+
+    def recording_sort(array, *args, **kwargs):
+        sizes.append(array.size)
+        return original(array, *args, **kwargs)
+
+    monkeypatch.setattr(np, "sort", recording_sort)
+    np.testing.assert_array_equal(stable_argsort(values), np.argsort(values, kind="stable"))
+    assert max(sizes) < 128

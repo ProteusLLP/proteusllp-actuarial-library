@@ -19,7 +19,7 @@ import scipy.special as scipy_special
 import scipy.stats as scipy_stats
 from scipy.stats import qmc
 
-from ._maths import asnumpy, special, to_backend, xp
+from ._maths import asnumpy, scalar_or_array, special, to_backend, xp
 
 # Sobol coordinates are multiples of 2**-32, or their midpoints on a GPU, so none
 # exceeds this probability.
@@ -114,6 +114,7 @@ class RandomizedQMCGenerator:
         self.dimensions = dimensions
         self._random = np.random.default_rng(seed)
         self._streams: OrderedDict[int, _Block] = OrderedDict()
+        self._logseries_tables: OrderedDict[float, t.Any] = OrderedDict()
         # A small bounded cache avoids keeping path-index arrays of many sizes.
         self.max_cache_bytes = 128 * 1024 * 1024
 
@@ -496,7 +497,9 @@ class RandomizedQMCGenerator:
                 is_zero = uniforms == 0
                 if np.any(is_zero):
                     # Zeros stand for the smallest positive probability, where a CDF may underflow.
-                    result = np.where(is_zero, distribution.ppf(np.nextafter(0.0, 1.0), *parameters), result)
+                    log_cdf = np.logaddexp.accumulate(distribution.logpmf(counts, *parameters))
+                    smallest_positive = counts[np.searchsorted(log_cdf, np.log(np.nextafter(0.0, 1.0)))]
+                    result = np.where(is_zero, smallest_positive, result)
                 return np.asarray(result, dtype=np.int64)
         return self._quantiles(distribution.ppf, size, *parameters, discrete=True)
 
@@ -692,8 +695,9 @@ class RandomizedQMCGenerator:
         Returns:
             Integer hypergeometric quantile draws.
         """
-        population = self._host(ngood) + self._host(nbad)
-        return self._discrete_quantiles(scipy_stats.hypergeom, size, population, ngood, nsample)
+        good = scalar_or_array(self._host(ngood))
+        bad = scalar_or_array(self._host(nbad))
+        return self._discrete_quantiles(scipy_stats.hypergeom, size, good + bad, good, nsample)
 
     def standard_t(self, df: t.Any, size: t.Any = None) -> t.Any:
         """Draw Student's t quantiles.
@@ -752,10 +756,22 @@ class RandomizedQMCGenerator:
         if np.ndim(p) == 0:
             # SciPy sums the mass function afresh for each point of this CDF, and its
             # quantile search can fail near one. Accumulate the mass function instead.
-            cdf = np.cumsum(scipy_stats.logser.pmf(np.arange(1, _LOGSERIES_TABLE_SIZE + 1), float(p)))
-            if cdf[-1] >= _HIGHEST_PROBABILITY:
+            probability = float(self._host(p))
+            if probability not in self._logseries_tables:
+                table = None
+                for length in (2**power for power in range(5, 17)):
+                    cdf = np.cumsum(scipy_stats.logser.pmf(np.arange(1, length + 1), probability))
+                    if cdf[-1] >= _HIGHEST_PROBABILITY:
+                        table = xp.asarray(cdf)
+                        break
+                self._logseries_tables[probability] = table
+                if len(self._logseries_tables) > 8:
+                    self._logseries_tables.popitem(last=False)
+            self._logseries_tables.move_to_end(probability)
+            table = self._logseries_tables[probability]
+            if table is not None:
                 uniforms = self._uniform_values(self._shape(size, p))
-                return xp.searchsorted(xp.asarray(cdf), uniforms, side="left").astype(xp.int64) + 1
+                return xp.searchsorted(table, uniforms, side="left").astype(xp.int64) + 1
         return self._quantiles(scipy_stats.logser.ppf, size, p, discrete=True)
 
     def integers(self, low: t.Any, high: t.Any = None, size: t.Any = None, endpoint: bool = False) -> t.Any:
