@@ -308,7 +308,9 @@ evaluate every pair at once.
 When you call `copula.apply([var_x, var_y])`, PAL generates copula samples,
 computes their ranks, reorders existing simulations to match those ranks,
 preserves each marginal set of values exactly, and merges the corresponding
-coupling groups.
+coupling groups. Simulations with the same value, such as years without a
+catastrophe loss, are ranked in random order, so that sorting an imported table
+does not introduce dependence. Use `set_random_seed` for reproducible results.
 
 <!--pytest-codeblocks:cont-->
 

@@ -385,6 +385,12 @@ def main() -> int:
             "tests/test_clayton_near_independence.py",
             "tests/test_coupling_copies.py",
             "tests/test_copula_preflight.py",
+            "tests/test_copula_ties.py::test_row_order_of_a_table_does_not_create_dependence",
+            "tests/test_copula_ties.py::test_constant_variable_passes_no_dependence_to_its_group",
+            "tests/test_copula_ties.py::test_random_ties_do_not_change_the_ranking_of_distinct_values",
+            "tests/test_copula_ties.py::test_events_follow_their_tied_aggregate",
+            "tests/test_copula_ties.py::test_tie_order_is_reproducible_with_the_random_seed",
+            "tests/test_copula_ties.py::test_variables_without_ties_draw_no_random_numbers",
             "tests/test_scenario_selection_coupling.py",
         ]
     )

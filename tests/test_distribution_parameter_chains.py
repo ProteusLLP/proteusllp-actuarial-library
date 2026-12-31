@@ -109,7 +109,7 @@ def test_independent_distribution_parameter_branches_merge_in_downstream_gamma()
 def test_chained_frequency_and_severity_distributions_preserve_both_ancestry_branches() -> None:
     """Independent upstream chains merge through compound losses, including empty sims."""
     n_sims = 8
-    seed = 1134
+    seed = 1140
     rng = np.random.default_rng(seed)
 
     frequency_driver = Gamma(alpha=1.5, theta=0.8).generate(n_sims, rng)
@@ -136,6 +136,8 @@ def test_chained_frequency_and_severity_distributions_preserve_both_ancestry_bra
     assert_allclose(rate, expected_rate)
     assert_allclose(severity_driver, expected_severity_driver)
     assert_allclose(scale, expected_scale)
+    # Several empty simulations would tie, and a copula orders ties at random.
+    assert np.count_nonzero(expected_counts == 0) == 1
     assert_array_equal(losses.count(), expected_counts)
     assert_array_equal(losses.sim_index, original_indices)
     assert_allclose(losses.values, expected_losses)

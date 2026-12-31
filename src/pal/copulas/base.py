@@ -14,7 +14,10 @@ from .._maths import xp as np
 from ..config import config
 from ..couplings import couple_stochastic_results
 from ..frequency_severity import FreqSevSims
-from ..qmc import RandomizedQMCGenerator  # noqa: F401  (forward reference in RandomGenerator)
+from ..qmc import (
+    RandomizedQMCGenerator,  # noqa: F401  (forward reference in RandomGenerator)
+    _draw_scenarios,
+)
 from ..types import RandomGenerator
 from ._measures import Measure, PairSpec, pair_measure, pair_parameter
 from ._rng import _backend_rng
@@ -400,7 +403,8 @@ class Copula(ABC):
 
         This method modifies the input variables in-place to exhibit the
         correlation structure defined by this copula while preserving their
-        marginal distributions.
+        marginal distributions. Simulations with tied values, such as years
+        without a loss, are ranked in random order.
 
         Args:
             variables: Either a ProteusVariable containing VectorLike values or
@@ -492,11 +496,37 @@ def _validate_marginals(variables: list[StochasticScalar]) -> int:
     return n_sims
 
 
+def _margin_order(values: npt.NDArray[t.Any]) -> npt.NDArray[t.Any]:
+    """Order the simulations of a marginal variable, placing tied values at random.
+
+    A copula says nothing about the order of tied simulations. Keeping their
+    existing order would correlate the other margins with anything coupled to
+    this variable that happens to be sorted, as imported tables often are.
+
+    Args:
+        values: Simulated values of the variable.
+
+    Returns:
+        Simulation positions in ascending order of value.
+    """
+    order = np.argsort(values, kind="stable")
+    ordered = values[order]
+    # Variables without ties draw no random numbers.
+    if bool(np.all(ordered[1:] > ordered[:-1])):
+        return order
+    keys = _draw_scenarios(_backend_rng(config.rng), "uniform", size=len(values), scenario_axis=0)
+    shuffled = np.argsort(keys)
+    return shuffled[np.argsort(values[shuffled], kind="stable")]
+
+
 def apply_copula(
     variables: ProteusVariable[StochasticScalar] | list[StochasticScalar],
     copula_samples: ProteusVariable[StochasticScalar] | list[StochasticScalar],
 ) -> None:
     """Apply a reordering from a copula to a list of variables.
+
+    Simulations with tied values in a variable are ranked in random order.
+    Tied copula samples keep their existing order.
 
     Parameters:
         variables: List of StochasticScalar variables. Their coupling groups
@@ -542,9 +572,12 @@ def apply_copula(
     # Align the first variable's sorted observations to the first copula margin.
     # Keep ranks and permutations on the active array backend. Constructing a
     # NumPy stack here copies every GPU margin to the host (or raises on CuPy).
-    first_order = np.argsort(variables_list[0].values, kind="stable")
+    first_order = _margin_order(variables_list[0].values)
     first_ranks = np.empty(n_sims, dtype=first_order.dtype)
     first_ranks[first_order] = np.arange(n_sims)
+    # Samples of a very strong copula tie where they saturate, together in every
+    # margin. A common order for those ties retains the tail dependence, which
+    # random orders would destroy.
     copula_first_order = np.argsort(copula_list[0].values, kind="stable")
     sample_positions = copula_first_order[first_ranks]
     ranks = np.empty(n_sims, dtype=first_order.dtype)
@@ -555,7 +588,7 @@ def apply_copula(
     for var, sample in zip(variables_list[1:], copula_list[1:], strict=False):
         sample_order = np.argsort(sample.values, kind="stable")
         ranks[sample_order] = rank_values
-        variable_order = np.argsort(var.values, kind="stable")
+        variable_order = _margin_order(var.values)
         re_ordering = variable_order[ranks[sample_positions]]
         for coupled in var.coupled_variable_group:
             coupled._reorder_sims(re_ordering)  # type: ignore[misc]

@@ -140,8 +140,8 @@ def test_second_copula_reorders_every_variable_from_first_copula_chain() -> None
     )
 
 
-def test_copula_rank_matching_uses_stable_ties_across_derived_variables() -> None:
-    """Repeated marginal observations must retain their stable relative order."""
+def test_copula_rank_matching_with_ties_across_derived_variables() -> None:
+    """Repeated marginal observations take the ranks of the samples in any order."""
     anchor = StochasticScalar([1, 2, 3, 4, 5, 6])
     tied = StochasticScalar([20, 20, 10, 10, 30, 30])
     derived = (tied + 1) * 5
