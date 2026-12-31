@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
+
 import numpy as np
 import pytest
 
@@ -47,6 +50,43 @@ def test_dimension_prefixes_follow_source_copula(operation: str, axis: str | int
     assert_array_equal(b, [40, 10, 30, 20])
     assert_array_equal(c, [3, -2, 2, 0])
     assert_array_equal(ancestor, [104, 101, 103, 102])
+
+
+@pytest.mark.parametrize(
+    "function",
+    [
+        np.sort,
+        np.argsort,
+        lambda table: np.partition(table, 1),
+        lambda table: np.partition(table, 1, 1),
+        lambda table: np.flip(table, axis=1),
+        lambda table: np.flip(table, (1,)),
+        lambda table: np.roll(table, 1, axis=-1),
+        lambda table: np.nancumsum(table, axis=1),
+        lambda table: np.nancumprod(table, 1),
+        lambda table: np.gradient(table, axis=1),
+    ],
+)
+def test_functions_of_each_row_follow_every_entry(function: Callable[[Any], Any]) -> None:
+    """A result which combines the entries of one simulation moves with that simulation."""
+    columns = np.array([[3.0, 1.0, 4.0, 1.5], [2.0, 7.0, 0.5, 9.0]])
+    source = ProteusVariable("component", {"a": StochasticScalar(columns[0]), "b": StochasticScalar(columns[1])})
+    result = function(source)
+    for value, expected in zip(result, function(columns.T).T, strict=True):
+        assert_array_equal(value, expected)
+        assert value.coupled_variable_group is source["a"].coupled_variable_group
+        assert value.coupled_variable_group is source["b"].coupled_variable_group
+
+
+@pytest.mark.parametrize(
+    "function", [lambda table: np.sort(table, axis=0), np.flip, lambda table: np.roll(table, 1, axis=0)]
+)
+def test_functions_across_simulations_are_detached(function: Callable[[Any], Any]) -> None:
+    """Moving values between simulations leaves nothing for a copula to follow."""
+    source = ProteusVariable("component", {"a": StochasticScalar([3, 1, 4, 2]), "b": StochasticScalar([2, 7, 0, 9])})
+    for value in function(source):
+        assert len(value.coupled_variable_group) == 1
+    assert source["a"].coupled_variable_group is not source["b"].coupled_variable_group
 
 
 def test_public_cumsum_wrapper_retains_dimension_ancestry() -> None:

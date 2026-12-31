@@ -44,6 +44,15 @@ _LOOKUPS: dict[t.Any, tuple[str, int]] = {
     np.polyval: ("x", 1),
     np.searchsorted: ("v", 1),
 }
+# These are lookups only if the operand with this name and position is
+# stochastic. They are otherwise statistics, or arrays of one constant.
+_CONDITIONAL_LOOKUPS: dict[t.Any, tuple[str, int]] = {
+    np.full_like: ("fill_value", 1),
+    np.nanpercentile: ("q", 1),
+    np.nanquantile: ("q", 1),
+    np.percentile: ("q", 1),
+    np.quantile: ("q", 1),
+}
 # These summarise, select from or depend on the order of the simulations, so
 # their results are not coupled even if they have as many values.
 _DETACHED = _functions(
@@ -55,6 +64,16 @@ _DETACHED = _functions(
     union1d unique unique_values unwrap zeros_like
     """
 )
+# Functions which keep the shape of a table and act along one of its axes, with
+# the position of the axis among the arguments and its default. Functions which
+# take the axis by keyword only have no position.
+_ALONG_AXIS: dict[t.Any, tuple[int | None, int | None]] = {
+    **dict.fromkeys(_functions("argsort sort"), (1, -1)),
+    **dict.fromkeys(_functions("argpartition partition unwrap"), (2, -1)),
+    **dict.fromkeys(_functions("cumprod cumsum flip nancumprod nancumsum"), (1, None)),
+    **dict.fromkeys(_functions("roll"), (2, None)),
+    **dict.fromkeys(_functions("cumulative_prod cumulative_sum gradient"), (None, None)),
+}
 # Functions accepting out= as a positional argument.
 _OUTPUT_POSITIONS: dict[t.Any, int] = {
     **dict.fromkeys(_functions("fix isneginf isposinf"), 1),
@@ -63,30 +82,81 @@ _OUTPUT_POSITIONS: dict[t.Any, int] = {
 }
 
 
-def is_lookup(func: t.Any) -> bool:
+def is_lookup(func: t.Any, args: tuple[t.Any, ...], kwargs: dict[str, t.Any]) -> bool:
     """Whether a function looks up each value of one operand in a table.
 
     Args:
         func: NumPy function being dispatched.
+        args: Positional arguments of the call.
+        kwargs: Keyword arguments of the call.
 
     Returns:
         True if only one operand is matched with the result.
     """
-    return func in _LOOKUPS
+    if func not in _CONDITIONAL_LOOKUPS:
+        return func in _LOOKUPS
+    operand = _operand(_CONDITIONAL_LOOKUPS[func], args, kwargs)
+    return isinstance(operand, ProteusStochasticVariable) or is_container(operand)
 
 
-def is_elementwise(func: t.Any, args: tuple[t.Any, ...]) -> bool:
+def is_elementwise(func: t.Any, args: tuple[t.Any, ...], kwargs: dict[str, t.Any]) -> bool:
     """Whether a function acts on each simulation or event separately.
 
     Args:
         func: NumPy function being dispatched.
         args: Positional arguments of the call.
+        kwargs: Keyword arguments of the call.
 
     Returns:
         True if results have the same order as the operands.
     """
     # The one-argument form of where returns positions, not simulated values.
-    return func in _LOOKUPS or (func in _ELEMENTWISE and (func is not np.where or len(args) == 3))
+    return is_lookup(func, args, kwargs) or (func in _ELEMENTWISE and (func is not np.where or len(args) == 3))
+
+
+def acts_across_columns(func: t.Any, args: tuple[t.Any, ...], kwargs: dict[str, t.Any]) -> bool:
+    """Whether a function of a table with a row per simulation acts on each row separately.
+
+    Args:
+        func: NumPy function being dispatched.
+        args: Positional arguments of the call.
+        kwargs: Keyword arguments of the call.
+
+    Returns:
+        True if each row of the result depends only on the same row of the table.
+    """
+    if func not in _ALONG_AXIS:
+        return False
+    position, default = _ALONG_AXIS[func]
+    axis = kwargs.get("axis", default) if position is None or len(args) <= position else args[position]
+    return all(item in (1, -1) for item in (axis if isinstance(axis, tuple) else (axis,)))
+
+
+def _operand(parameter: tuple[str, int], args: tuple[t.Any, ...], kwargs: dict[str, t.Any]) -> t.Any:
+    """Find the argument supplied for a parameter by position or by keyword.
+
+    Args:
+        parameter: Name and position of the parameter.
+        args: Positional arguments of the call.
+        kwargs: Keyword arguments of the call.
+
+    Returns:
+        The argument, or None if it was not supplied.
+    """
+    name, position = parameter
+    return args[position] if len(args) > position else kwargs.get(name)
+
+
+def is_container(operand: t.Any) -> bool:
+    """Whether an operand is a ProteusVariable, without importing the class.
+
+    Args:
+        operand: Argument of a NumPy function.
+
+    Returns:
+        True for a ProteusVariable.
+    """
+    return type(operand).__name__ == "ProteusVariable"
 
 
 def require_known_order(func: t.Any) -> None:
@@ -122,6 +192,28 @@ def flatten(operands: t.Iterable[t.Any]) -> t.Iterator[t.Any]:
             yield operand
 
 
+def require_operand(func: t.Any, variable: t.Any, operands: t.Iterable[t.Any]) -> None:
+    """Reject a call which NumPy would dispatch to the same variable forever.
+
+    NumPy also dispatches to variables it finds by iterating over an argument,
+    such as the entries of a ProteusVariable. Only variables which are operands
+    themselves, or in a list or tuple, are replaced by their arrays.
+
+    Args:
+        func: NumPy function being dispatched.
+        variable: Variable to which NumPy dispatched the call.
+        operands: Operands which are replaced by arrays if they are variables.
+
+    Raises:
+        TypeError: If the variable is not one of the operands.
+    """
+    if not any(operand is variable for operand in operands):
+        raise TypeError(
+            f"np.{func.__name__} does not support a {type(variable).__name__} in this position. "
+            "Use list(variable) to supply the entries of a ProteusVariable as a sequence."
+        )
+
+
 def container_operand(func: t.Any, args: tuple[t.Any, ...], kwargs: dict[str, t.Any]) -> t.Any:
     """Find a ProteusVariable which applies an elementwise function to its entries.
 
@@ -136,10 +228,9 @@ def container_operand(func: t.Any, args: tuple[t.Any, ...], kwargs: dict[str, t.
     Returns:
         The first such variable, or None if the function can be evaluated directly.
     """
-    if not is_elementwise(func, args):
+    if not is_elementwise(func, args, kwargs):
         return None
-    operands = flatten((*args, *kwargs.values()))
-    return next((operand for operand in operands if type(operand).__name__ == "ProteusVariable"), None)
+    return next((operand for operand in flatten((*args, *kwargs.values())) if is_container(operand)), None)
 
 
 def aligned_inputs(
@@ -156,12 +247,11 @@ def aligned_inputs(
         Variables to couple to the result. Empty if the result does not follow
         the simulations of any operand.
     """
-    if not is_elementwise(func, args):
+    if not is_elementwise(func, args, kwargs):
         return ()
     operands: tuple[t.Any, ...] = (*args, *kwargs.values())
-    if func in _LOOKUPS:
-        name, position = _LOOKUPS[func]
-        operands = (args[position] if len(args) > position else kwargs.get(name),)
+    if is_lookup(func, args, kwargs):
+        operands = (_operand((_LOOKUPS | _CONDITIONAL_LOOKUPS)[func], args, kwargs),)
     return tuple(operand for operand in flatten(operands) if isinstance(operand, ProteusStochasticVariable))
 
 

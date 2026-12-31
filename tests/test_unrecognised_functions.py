@@ -6,7 +6,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from pal import ProteusVariable, StochasticScalar
+from pal import FreqSevSims, ProteusVariable, StochasticScalar
+from pal._maths import xp
 from tests._assertions import assert_array_equal
 
 _VALUES = np.array([3.0, 1.0, 4.0, 1.5, 9.0, 2.0])
@@ -79,3 +80,77 @@ def test_unrecognised_function_of_a_variable_is_rejected() -> None:
     with pytest.raises(NotImplementedError, match="cannot tell"):
         np.fft.fft(variable, axis=0)
     assert_array_equal(np.sort(variable, axis=0)["b"], np.sort(_VALUES * 2))
+
+
+@pytest.mark.parametrize("function", [np.sort, np.cumsum, np.sum, np.std, lambda variable: np.flip(variable, axis=1)])
+def test_event_rows_of_a_variable_are_not_mistaken_for_simulations(function: Callable[[Any], Any]) -> None:
+    """There are as many events as simulations, but they do not correspond."""
+    events = FreqSevSims([0, 0, 2, 3, 3, 5], _VALUES, 6)
+    with pytest.raises(NotImplementedError, match="Aggregate the events"):
+        function(ProteusVariable("line", {"a": events, "b": events * 2}))
+    assert np.max(ProteusVariable("line", {"a": events, "b": events * 2})) == 18.0
+
+
+def test_result_must_have_a_column_for_each_entry() -> None:
+    """Additional columns are not dropped."""
+    variable = ProteusVariable("line", {"a": StochasticScalar(_VALUES), "b": StochasticScalar(_VALUES * 2)})
+    with pytest.raises(ValueError, match="4 columns for the 2 entries"):
+        np.tile(variable, 2)
+
+
+@pytest.mark.skipif(xp is not np, reason="CuPy has no matrix rank for several tolerances")
+def test_unknown_result_with_a_value_for_every_loss_is_rejected() -> None:
+    """A flattened result is not divided between the entries."""
+    variable = ProteusVariable("line", {"a": StochasticScalar(_VALUES), "b": StochasticScalar(_VALUES * 2)})
+    with pytest.raises(NotImplementedError, match="cannot tell"):
+        np.linalg.matrix_rank(variable, variable)
+
+
+def test_ufunc_destinations_and_masks_of_a_variable_are_rejected() -> None:
+    """One destination cannot hold every entry, and an unsupported mask must not recurse forever."""
+    variable = ProteusVariable("line", {"a": StochasticScalar(_VALUES), "b": StochasticScalar(_VALUES * 2)})
+    values = xp.ones(len(_VALUES))
+    for destination in (values, variable):
+        with pytest.raises(TypeError, match="does not support out="):
+            np.add(variable, 1.0, out=destination)
+    with pytest.raises(TypeError, match="does not support out="):
+        np.absolute(values, out=variable)
+    with pytest.raises(TypeError, match="as where="):
+        np.add(variable, 1.0, where=variable > 2)
+    with pytest.raises((TypeError, ValueError)):  # NumPy before 1.25 does not offer PAL the mask.
+        np.add(values, 1.0, where=variable > 2)
+    assert_array_equal(values, np.ones(len(_VALUES)))
+    assert_array_equal(np.add(variable, 1.0, out=None)["b"], _VALUES * 2 + 1)
+
+
+@pytest.mark.parametrize(
+    "function",
+    [
+        np.stack,
+        np.concatenate,
+        np.column_stack,
+        lambda variable: np.array_equal(variable, a2=variable),
+        lambda variable: np.average(variable, weights=variable),
+        lambda variable: np.concatenate([variable, variable]),
+        lambda variable: np.cov(m=variable),
+    ],
+)
+def test_variable_as_a_sequence_of_arrays_is_rejected(function: Callable[[Any], Any]) -> None:
+    """NumPy finds the entries of the variable, whose dispatch must not start again."""
+    variable = ProteusVariable("line", {"a": StochasticScalar(_VALUES), "b": StochasticScalar(_VALUES * 2)})
+    with pytest.raises(TypeError, match=r"Use list\(variable\)"):
+        function(variable)
+
+
+def test_entries_of_a_variable_can_be_stacked() -> None:
+    """The alternative suggested by the error works."""
+    variable = ProteusVariable("line", {"a": StochasticScalar(_VALUES), "b": StochasticScalar(_VALUES * 2)})
+    assert_array_equal(np.stack(list(variable)), [_VALUES, _VALUES * 2])
+
+
+def test_scalar_in_an_object_array_is_rejected() -> None:
+    """NumPy also iterates over arrays of objects."""
+    array = np.empty(2, dtype=object)
+    array[:] = [StochasticScalar(_VALUES), StochasticScalar(_VALUES)]
+    with pytest.raises(TypeError, match="does not support a StochasticScalar in this position"):
+        np.concatenate(array)

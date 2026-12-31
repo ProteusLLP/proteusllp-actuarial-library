@@ -121,7 +121,9 @@ commission.coupled_variable_group is loss_a.coupled_variable_group
 # => True
 ```
 
-A lookup is coupled to the values being looked up, not to the table. Functions
+A lookup is coupled to the values being looked up, not to the table. Likewise,
+`np.percentile` and `np.quantile` are coupled to the levels if these are
+simulated. Functions
 which depend on the order of the simulations, such as `np.sort` and
 `np.cumsum`, return results which are not coupled. PAL raises a
 `NotImplementedError` for any other function which returns one value per

@@ -55,7 +55,14 @@ import pandas as pd
 import scipy.stats
 
 from .. import maths as pnp
-from .._array_functions import flatten, is_elementwise, require_known_order, split_output
+from .._array_functions import (
+    acts_across_columns,
+    flatten,
+    is_elementwise,
+    require_known_order,
+    require_operand,
+    split_output,
+)
 
 # local imports
 from .._compat import Self
@@ -326,9 +333,15 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         Raises:
             NotImplementedError: If method is not "__call__".
+            TypeError: If ``out`` is supplied, as every entry would be written to the same
+                destination, or ``where`` is a ProteusVariable.
         """
         if method != "__call__":
             raise NotImplementedError(f"Method {method} not implemented for ProteusVariable.")
+        if any(destination is not None for destination in kwargs.get("out", ())):
+            raise TypeError(f"np.{ufunc.__name__} does not support out= for a ProteusVariable")
+        if isinstance(kwargs.get("where"), ProteusVariable):
+            raise TypeError(f"np.{ufunc.__name__} does not support a ProteusVariable as where=; use np.where")
 
         def recursive_apply(*items: t.Any, **kwargs: t.Any) -> t.Any:
             """Apply the NumPy operation recursively to matching variable entries.
@@ -438,6 +451,7 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
             NotImplementedError: If the array function is not supported, or PAL cannot
                 tell which simulation or entry each value belongs to.
             TypeError: If an output destination is supplied to an elementwise function.
+            ValueError: If the result does not have one column for each entry.
         """
         # Special handling for mean() to preserve ProteusVariable structure
         if func.__name__ == "mean" and len(args) == 1 and args[0] is self:
@@ -449,12 +463,13 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
             return ProteusVariable(dim_name=self.dim_name, values=mean_values)
 
-        if is_elementwise(func, args):
+        if is_elementwise(func, args, kwargs):
             args, kwargs, output = split_output(func, args, kwargs)
             if output is not None:
                 raise TypeError(f"np.{func.__name__} does not support out= for a ProteusVariable")
             return self._apply_to_entries(func, args, kwargs)
 
+        require_operand(func, self, args)
         parsed_args: list[t.Any] = []
         for arg in args:
             if arg is self:
@@ -494,6 +509,15 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         temp = func(*parsed_args, **kwargs)
 
+        if any(isinstance(value, FreqSevSims) for value in self.values.values()) and (
+            temp.ndim == 2 or (temp.ndim == 1 and kwargs.get("axis") in (1, -1))
+        ):
+            # The rows are events, and must not be mistaken for simulations.
+            raise NotImplementedError(
+                f"np.{func.__name__} is not supported for a ProteusVariable containing events. "
+                "Aggregate the events of each entry first."
+            )
+
         # Handle 0D (scalar), 1D and 2D results
         if temp.ndim == 0:
             # If result is scalar (0D), return the scalar directly
@@ -524,6 +548,8 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
                     f"np.{func.__name__} across the entries of a ProteusVariable is not supported. "
                     "Combine the entries with elementwise operations such as np.maximum instead."
                 )
+            if self.n_sims not in (None, 1) and len(temp) == n_keys * self.n_sims:
+                require_known_order(func)
             chunk_size = len(temp) // n_keys
             return ProteusVariable(
                 self.dim_name,
@@ -536,12 +562,17 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
         if temp.ndim == 2:
             if len(temp) == self.n_sims != 1:
                 require_known_order(func)
+            if temp.shape[1] != len(self.values):
+                raise ValueError(
+                    f"np.{func.__name__} returns {temp.shape[1]} columns for the {len(self.values)} entries of a "
+                    "ProteusVariable"
+                )
             # If result is 2D, use columns
             columns = {key: StochasticScalar(temp[:, i]) for i, key in enumerate(self.values.keys())}
             result = ProteusVariable(self.dim_name, columns)
-            if func.__name__ in ("cumsum", "cumprod") and kwargs.get("axis") in (1, -1):
-                # Dimension prefixes preserve scenario rows; prefixes over the
-                # simulation axis (or a flattened array) do not.
+            if acts_across_columns(func, args, kwargs):
+                # Functions of each row, such as dimension prefixes, preserve
+                # scenario rows; functions over the simulation axis do not.
                 stochastic_inputs = (
                     value for value in self.values.values() if isinstance(value, ProteusStochasticVariable)
                 )

@@ -171,6 +171,40 @@ def test_lookup_table_is_not_coupled_to_the_result() -> None:
     assert len(table_y.coupled_variable_group) == 1
 
 
+@pytest.mark.parametrize(
+    "function",
+    [
+        lambda table, x: np.searchsorted(table, x),
+        lambda table, x: np.polyval(table, x),
+        lambda table, x: np.percentile(table, x * 10),
+        lambda table, x: np.quantile(a=table, q=x / 10),
+    ],
+)
+@pytest.mark.parametrize("same_size", [True, False])
+def test_table_as_first_argument_is_not_coupled(function: Callable[[Any, Any], Any], same_size: bool) -> None:
+    """NumPy offers the call to the table first, which does not make the result follow it."""
+    table_values = np.sort(_VALUES) if same_size else _TABLE_X
+    table, x = StochasticScalar(table_values), StochasticScalar(_VALUES)
+
+    result = function(table, x)
+
+    assert_allclose(result, function(table_values, _VALUES))
+    assert result.coupled_variable_group is x.coupled_variable_group
+    assert len(table.coupled_variable_group) == 1
+
+
+def test_percentiles_at_the_levels_of_each_entry() -> None:
+    """Percentiles are lookups if the levels are simulated, and statistics otherwise."""
+    sample = np.sort(_VALUES)
+    levels = ProteusVariable("line", {"a": StochasticScalar(_VALUES), "b": StochasticScalar(_VALUES * 2)})
+    result = np.percentile(sample, levels)
+    assert_allclose(result["b"], np.percentile(sample, _VALUES * 2))
+    assert result["b"].coupled_variable_group is levels["b"].coupled_variable_group
+    events = FreqSevSims(_EVENT_SIMS, _VALUES, 6)
+    assert_allclose(np.percentile(StochasticScalar(sample), events).values, np.percentile(sample, _VALUES))
+    assert np.percentile(levels["a"], 50) == np.percentile(_VALUES, 50)
+
+
 def test_events_can_be_looked_up_in_a_simulated_table() -> None:
     """Table entries are not matched with the simulations of the events."""
     events = FreqSevSims(_EVENT_SIMS, _VALUES, 6)

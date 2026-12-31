@@ -826,7 +826,7 @@ class FreqSevSims(_ProteusStochasticVariable):
             ValueError: If output shape or event alignment is incompatible, or events
                 would be modified in place.
         """
-        if func not in (np.where, np.sum, np.array_equal, np.mean) and not is_elementwise(func, args):
+        if func not in (np.where, np.sum, np.array_equal, np.mean) and not is_elementwise(func, args, kwargs):
             raise NotImplementedError(f"Function {func.__name__} not supported")
         # Containers apply elementwise functions to each of their entries.
         container = container_operand(func, args, kwargs)
@@ -837,7 +837,8 @@ class FreqSevSims(_ProteusStochasticVariable):
 
         args, kwargs, output = split_output(func, args, kwargs)
         aligned = aligned_inputs(func, args, kwargs)
-        if is_lookup(func):
+        lookup = is_lookup(func, args, kwargs)
+        if lookup:
             events = next((value for value in aligned if isinstance(value, FreqSevSims)), None)
             if events is None:
                 raise TypeError(f"np.{func.__name__} cannot use event values as a lookup table for other values")
@@ -882,7 +883,7 @@ class FreqSevSims(_ProteusStochasticVariable):
             Returns:
                 Operand array or value prepared on the appropriate backend.
             """
-            if is_lookup(func) and isinstance(value, StochasticScalar):
+            if lookup and isinstance(value, StochasticScalar):
                 # The entries of a table are not simulations of the events.
                 return asnumpy(value.values) if host else value.values
             # Limits follow the simulations, as in np.minimum and np.maximum.

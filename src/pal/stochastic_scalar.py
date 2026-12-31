@@ -23,6 +23,7 @@ from ._array_functions import (
     flatten,
     map_operand,
     require_known_order,
+    require_operand,
     requires_host,
     split_output,
 )
@@ -336,6 +337,7 @@ class StochasticScalar(ProteusStochasticVariable):
             )
         if other_variable is not None:
             return other_variable.__array_function__(func, types, args, kwargs)
+        require_operand(func, self, flatten((*args, *kwargs.values())))
 
         if func in (np.copyto, np.put, np.putmask, np.place):
             raise NotImplementedError("Use a controlled stochastic operation instead of raw NumPy mutation")
@@ -769,7 +771,8 @@ class StochasticScalar(ProteusStochasticVariable):
 
         Args:
             result_array: Array of result values before stochastic wrapping.
-            inputs: Input operands supplied to the NumPy universal function.
+            inputs: Operands whose simulations the results follow. The table of a
+                lookup is not one of them.
 
         Returns:
             Wrapped scenario-valued result leaves, coupled to their stochastic inputs.
@@ -795,11 +798,12 @@ class StochasticScalar(ProteusStochasticVariable):
                 return value
             # A length-one constant can participate in longer scenario
             # expressions, but full stochastic arrays cannot change length.
-            target = self.n_sims if self.n_sims != 1 else len(value)
-            if len(value) != target:
+            if target != 1 and len(value) != target:
                 raise ValueError(f"Stochastic result has incompatible n_sims (expected {target}, got {len(value)})")
             return StochasticScalar(value)
 
+        stochastic_inputs = tuple(value for value in inputs if isinstance(value, ProteusStochasticVariable))
+        target = validate_stochastic_axes(stochastic_inputs)
         if isinstance(result_array, tuple):
             prepared = tuple(prepare(value) for value in result_array)
         else:
@@ -807,6 +811,5 @@ class StochasticScalar(ProteusStochasticVariable):
         leaves = prepared if isinstance(prepared, tuple) else (prepared,)
         result_leaves = tuple(value for value in leaves if isinstance(value, StochasticScalar))
         if result_leaves:
-            stochastic_inputs = (self, *(value for value in inputs if isinstance(value, ProteusStochasticVariable)))
             couple_stochastic_results(result_leaves, stochastic_inputs, n_sims=result_leaves[0].n_sims)
         return prepared
