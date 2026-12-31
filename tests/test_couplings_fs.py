@@ -8,6 +8,7 @@ import numpy as np
 import scipy
 
 from pal import config
+from pal.contracts import XoL
 from pal.copulas import GumbelCopula, apply_copula
 from pal.distributions import GPD, Poisson
 from pal.frequency_severity import FreqSevSims, FrequencySeverityModel
@@ -70,6 +71,34 @@ def test_fs_reordering2():
     expected_y_agg = StochasticScalar([52, 0, 54, 0, 12, 42])
     assert (x_agg == expected_x_agg).values.all()
     assert (y_agg == expected_y_agg).values.all()
+
+
+def test_reordering_keeps_event_indices_shared_and_aligned():
+    """Layer recoveries share their claims' event index before and after reordering."""
+    n_sims = 6
+    claims = FreqSevSims([0, 1, 1, 3, 5], [12.0, 22.0, 32.0, 42.0, 52.0], n_sims)
+    # The same events held in a separate array must still be reordered once, not skipped.
+    separate = FreqSevSims([0, 1, 1, 3, 5], [1.0, 2.0, 3.0, 4.0, 5.0], n_sims)
+    layers = [XoL(f"Layer {i}", limit=10, excess=10.0 * i, premium=1).apply(claims).recoveries for i in range(1, 4)]
+    combined = claims + separate
+    total = claims.aggregate()
+    assert all(layer.sim_index is claims.sim_index for layer in layers)
+    assert separate.sim_index is not claims.sim_index
+
+    first = StochasticScalar([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    copula_samples = [StochasticScalar([0, 2, 1, 5, 4, 3]), StochasticScalar([1, 0, 3, 2, 5, 4])]
+    apply_copula([first, total], copula_samples)
+
+    assert all(layer.sim_index is claims.sim_index for layer in layers)
+    for item in (claims, separate, combined, *layers):
+        assert array_equal(item.sim_index, claims.sim_index)
+    # Every claim keeps its value and moves with its simulation.
+    assert not array_equal(claims.sim_index, [0, 1, 1, 3, 5])
+    assert array_equal(claims.values, [12.0, 22.0, 32.0, 42.0, 52.0])
+    assert array_equal(claims.aggregate().values, total.values)
+    recovered = sum(layer.aggregate().values for layer in layers)
+    expected = np.clip(host_values(claims.values) - 10.0, 0, 30)
+    assert allclose(recovered, np.bincount(host_values(claims.sim_index), weights=expected, minlength=n_sims))
 
 
 def test_fs_reordering3():
