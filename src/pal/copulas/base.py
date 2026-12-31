@@ -12,7 +12,7 @@ from .. import ProteusVariable, StochasticScalar
 from .._maths import scalar_or_array
 from .._maths import xp as np
 from ..config import config
-from ..couplings import couple_stochastic_results
+from ..couplings import couple_stochastic_results, merge_coupling_groups
 from ..frequency_severity import FreqSevSims
 from ..qmc import (
     RandomizedQMCGenerator,  # noqa: F401  (forward reference in RandomGenerator)
@@ -590,13 +590,10 @@ def apply_copula(
         ranks[sample_order] = rank_values
         variable_order = _margin_order(var.values)
         re_ordering = variable_order[ranks[sample_positions]]
-        for coupled in var.coupled_variable_group:
-            coupled._reorder_sims(re_ordering)  # type: ignore[misc]
+        var.coupled_variable_group.reorder(re_ordering)
 
     # Merge coupling groups only after all permutations have been applied.
-    first_group = variables_list[0].coupled_variable_group
-    for var in variables_list[1:]:
-        first_group.merge(var.coupled_variable_group)
+    merge_coupling_groups(variables_list)
 
 
 _FamilyT = t.TypeVar("_FamilyT", bound="_SingleParameterCopula")

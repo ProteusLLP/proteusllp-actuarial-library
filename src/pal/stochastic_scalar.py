@@ -728,11 +728,13 @@ class StochasticScalar(ProteusStochasticVariable):
     # PRIVATE METHODS
     # ===================
 
-    def _reorder_sims(self, new_order: t.Sequence[int]) -> None:
+    def _reorder_sims(self, new_order: t.Sequence[int], reordered: dict[int, t.Any] | None = None) -> None:
         """Reorder the simulations in the variable.
 
         Args:
             new_order: Permutation of simulation positions to apply.
+            reordered: Replacements for simulation indices shared within the coupling
+                group, which a scalar does not have.
         """
         order = asnumpy(new_order) if host_values(self.values) else new_order
         if self.n_sims == 1 and len(new_order) != 1:

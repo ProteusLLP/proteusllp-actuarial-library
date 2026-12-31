@@ -82,8 +82,8 @@ def couple_stochastic_results(
     claim-level parameter temporaries must not be passed as inputs: a
     FreqSevSims result has the original simulation axis, not the claim axis.
 
-    The first input's existing group is retained when possible. Groups hold
-    weak references, so linking outputs does not prolong temporary lifetimes.
+    The largest existing group is retained. Groups hold weak references, so
+    linking outputs does not prolong temporary lifetimes.
 
     Args:
         results: Completed stochastic results on the original simulation axis.
@@ -110,9 +110,23 @@ def couple_stochastic_results(
     participants = tuple(
         variable for variable in (*sources, *output_leaves) if target_n == 1 or not _is_scalar_constant(variable)
     )
-    anchor = participants[0].coupled_variable_group
-    for variable in participants:
-        anchor.merge(variable.coupled_variable_group)
+    merge_coupling_groups(participants)
+
+
+def merge_coupling_groups(variables: t.Iterable[ProteusStochasticVariable]) -> None:
+    """Merge the coupling groups of variables into the largest of them.
+
+    Every member of the other groups has to be moved. A model which adds many
+    variables to a running total therefore moves each of them once, instead of
+    moving all variables coupled to the total at every step.
+
+    Args:
+        variables: Variables whose groups are to be merged, at least one.
+    """
+    groups = {id(variable.coupled_variable_group): variable.coupled_variable_group for variable in variables}
+    largest = max(groups.values(), key=len)
+    for group in groups.values():
+        largest.merge(group)
 
 
 def _empty_coupling_group() -> CouplingGroup:
@@ -208,6 +222,20 @@ class CouplingGroup:
             var.coupled_variable_group = self
             self.add(var)
         return
+
+    def reorder(self, new_order: t.Any) -> None:
+        """Reorder the simulations of every variable in the group.
+
+        Args:
+            new_order: Permutation of simulation positions to apply.
+        """
+        # Event results derived from one another share their simulation index,
+        # which is reordered once and stays shared. Keys are the identities of
+        # the arrays to replace. They cannot be reused by a new array before
+        # their last use, because the members hold every array until then.
+        reordered: dict[int, t.Any] = {}
+        for variable in tuple(self):
+            variable._reorder_sims(new_order, reordered)  # type: ignore[misc]  # pyright: ignore[reportPrivateUsage]
 
 
 class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
@@ -724,11 +752,13 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
     # ===================
 
     # Private methods for internal use
-    def _reorder_sims(self, new_order: t.Sequence[int]) -> None:
+    def _reorder_sims(self, new_order: t.Sequence[int], reordered: dict[int, t.Any] | None = None) -> None:
         """Reorder the simulations using the supplied permutation.
 
         Args:
             new_order: Permutation of simulation positions to apply.
+            reordered: Replacements for arrays shared within the coupling group, by
+                the identity of the original array.
 
         Raises:
             NotImplementedError: If the concrete variable does not implement reordering.

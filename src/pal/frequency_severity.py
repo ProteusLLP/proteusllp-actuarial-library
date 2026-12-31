@@ -399,17 +399,25 @@ class FreqSevSims(_ProteusStochasticVariable):
         """
         return "Simulation Index\n" + str(self.sim_index) + "\n Values\n" + str(self.values)
 
-    def _reorder_sims(self, new_order: t.Sequence[int]) -> None:
+    def _reorder_sims(self, new_order: t.Sequence[int], reordered: dict[int, t.Any] | None = None) -> None:
         """Reorder simulations according to the given order.
 
         This method updates the simulation indices to match the new order.
 
         Args:
             new_order: A sequence of integers representing the new order of simulations.
+            reordered: Replacements for simulation indices shared within the coupling
+                group, by the identity of the original index.
         """
+        original = id(self.sim_index)
+        if reordered is not None and original in reordered:
+            self.sim_index = reordered[original]
+            return
         reverse_ordering = xp.empty(len(new_order), dtype=int)
         reverse_ordering[new_order] = xp.arange(len(new_order), dtype=int)
         self.sim_index = reverse_ordering[self.sim_index]
+        if reordered is not None:
+            reordered[original] = self.sim_index
 
     def __getitem__(self, sim_index: int) -> StochasticScalar:
         """Returns the values of the simulation with the given simulation index.
