@@ -117,8 +117,9 @@ def whole_positions(values: npt.NDArray[t.Any]) -> npt.NDArray[t.Any]:
         The positions as integers.
 
     Raises:
-        IndexError: If a position is not a whole number.
+        IndexError: If a position is not a finite whole number.
     """
-    if values.dtype.kind == "f" and not bool(xp.all(values == xp.floor(values))):
-        raise IndexError("Simulation positions must be whole numbers, which the ranks of tied values may not be")
+    kind = values.dtype.kind
+    if kind not in "iuf" or (kind == "f" and not bool(xp.all(xp.isfinite(values) & (values == xp.floor(values))))):
+        raise IndexError("Simulation positions must be whole numbers, unlike masks and the ranks of some tied values")
     return t.cast(npt.NDArray[t.Any], values.astype(int))

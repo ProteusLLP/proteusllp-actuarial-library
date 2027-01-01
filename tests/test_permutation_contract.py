@@ -536,8 +536,23 @@ def _numpy_functions() -> Iterator[tuple[str, Any]]:
                 yield prefix + name, function
 
 
+def _first_parameter(function: Callable[..., Any]) -> str | None:
+    """Find the name by which the first argument can be supplied, if there is one."""
+    if isinstance(function, np.ufunc):
+        return None
+    try:
+        parameter = next(iter(inspect.signature(function).parameters.values()), None)
+    except ValueError:  # NumPy does not describe every function.
+        return None
+    return parameter.name if parameter is not None and parameter.kind is parameter.POSITIONAL_OR_KEYWORD else None
+
+
 def _call_with(function: Callable[..., Any], options: dict[str, int], *arguments: Any) -> Any:
     return function(*arguments, **options)
+
+
+def _call_by_keyword(function: Callable[..., Any], name: str, argument: Any) -> Any:
+    return function(**{name: argument})
 
 
 @pytest.mark.skipif(xp is not np, reason="CuPy implements only some of the functions")
@@ -556,10 +571,14 @@ def test_numpy_results_follow_their_inputs() -> None:
             ),
             *((lambda kinds=kinds: [[0.3, 0.7], *_create(kinds)()], {}) for kinds in _COMBINATIONS),
         ]
-        for arguments, options in calls:
+        calculations = [(functools.partial(_call_with, function, options), arguments) for arguments, options in calls]
+        if keyword := _first_parameter(function):
+            by_keyword = functools.partial(_call_by_keyword, function, keyword)
+            calculations.extend((by_keyword, _create((kind,))) for kind in _KINDS)
+        for calculation, arguments in calculations:
             with warnings.catch_warnings(), np.errstate(all="ignore"):
                 warnings.simplefilter("ignore")
-                found = _alignment_errors(functools.partial(_call_with, function, options), arguments)
+                found = _alignment_errors(calculation, arguments)
             if found is not None:
                 accepted.add(name)
             if found and name not in _COINCIDENCES:

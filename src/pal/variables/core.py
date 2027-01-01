@@ -450,11 +450,13 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
         Raises:
             NotImplementedError: If the array function is not supported, or PAL cannot
                 tell which simulation or entry each value belongs to.
-            TypeError: If an output destination is supplied to an elementwise function.
+            TypeError: If an output destination is supplied to an elementwise function, or
+                a second ProteusVariable is supplied by keyword to any other function.
             ValueError: If the result does not have one column for each entry.
         """
         # Special handling for mean() to preserve ProteusVariable structure
-        if func.__name__ == "mean" and len(args) == 1 and args[0] is self:
+        operands = (*args, *kwargs.values())
+        if func.__name__ == "mean" and len(operands) == 1 and operands[0] is self:
             mean_values: dict[str, T] = {}
             for key, value in self.values.items():
                 # Use pnp.mean() for all values to ensure consistent behavior
@@ -469,18 +471,18 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
                 raise TypeError(f"np.{func.__name__} does not support out= for a ProteusVariable")
             return self._apply_to_entries(func, args, kwargs)
 
-        require_operand(func, self, args)
-        parsed_args: list[t.Any] = []
-        for arg in args:
-            if arg is self:
-                # For the ProteusVariable itself, stack its dictionary values as columns
-                value_arrays = [
-                    value.values if isinstance(value, ProteusStochasticVariable) else xp.atleast_1d(xp.asarray(value))
-                    for value in self.values.values()
-                ]
-                parsed_args.append(xp.column_stack(value_arrays))
-            else:
-                parsed_args.append(arg)
+        require_operand(func, self, operands)
+        if any(isinstance(value, ProteusVariable) and value is not self for value in kwargs.values()):
+            raise TypeError(f"np.{func.__name__} does not support a second ProteusVariable as a keyword argument")
+        # For the ProteusVariable itself, stack its dictionary values as columns
+        columns = xp.column_stack(
+            [
+                value.values if isinstance(value, ProteusStochasticVariable) else xp.atleast_1d(xp.asarray(value))
+                for value in self.values.values()
+            ]
+        )
+        parsed_args = [columns if arg is self else arg for arg in args]
+        kwargs = {name: columns if value is self else value for name, value in kwargs.items()}
 
         if "axis" in kwargs:
             # Nothing to do here as the axis is already specified.
@@ -508,6 +510,9 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
                 pass
 
         temp = func(*parsed_args, **kwargs)
+        if isinstance(temp, bool):
+            # Comparisons of complete arrays, such as np.array_equal.
+            return temp
 
         if any(isinstance(value, FreqSevSims) for value in self.values.values()) and (
             temp.ndim == 2 or (temp.ndim == 1 and kwargs.get("axis") in (1, -1))
@@ -1604,19 +1609,22 @@ class ProteusVariable(_PlottingMixin[T], _TabularMixin, t.Generic[T]):
 
         if isinstance(x, StochasticScalar) or isinstance(x, FreqSevSims):
             # Handle StochasticScalar and FreqSevSims types
-            if x.n_sims <= 1:
-                # If n_sims is 1 or None, return the value directly
-                return x
-
             if isinstance(sim_no, StochasticScalar):
                 # Extract all values and return a new StochasticScalar with those
                 # indices
-                indices = whole_positions(sim_no.values)
                 if isinstance(x, FreqSevSims):
                     return _resample_freqsev(x, sim_no)
+                indices = whole_positions(sim_no.values)
+                if x.n_sims == 1:
+                    # A single value is a constant, and the same in every simulation.
+                    indices = xp.zeros_like(indices)
                 selected = StochasticScalar(x.values[asnumpy(indices) if isinstance(x.values, np.ndarray) else indices])
                 couple_stochastic_results((selected,), (sim_no,))
                 return selected
+
+            if x.n_sims <= 1:
+                # If n_sims is 1 or None, return the value directly
+                return x
 
             # Handle the main case: extract value at specific simulation index
             if isinstance(sim_no, int):  # type: ignore[redundant-expr]

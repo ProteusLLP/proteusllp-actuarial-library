@@ -129,10 +129,7 @@ def test_ufunc_destinations_and_masks_of_a_variable_are_rejected() -> None:
         np.stack,
         np.concatenate,
         np.column_stack,
-        lambda variable: np.array_equal(variable, a2=variable),
-        lambda variable: np.average(variable, weights=variable),
         lambda variable: np.concatenate([variable, variable]),
-        lambda variable: np.cov(m=variable),
     ],
 )
 def test_variable_as_a_sequence_of_arrays_is_rejected(function: Callable[[Any], Any]) -> None:
@@ -140,6 +137,27 @@ def test_variable_as_a_sequence_of_arrays_is_rejected(function: Callable[[Any], 
     variable = ProteusVariable("line", {"a": StochasticScalar(_VALUES), "b": StochasticScalar(_VALUES * 2)})
     with pytest.raises(TypeError, match=r"Use list\(variable\)"):
         function(variable)
+
+
+@pytest.mark.parametrize("function", [np.sort, np.cumsum, np.sum, np.mean, np.std, np.max])
+def test_variable_can_be_supplied_by_keyword(function: Callable[..., Any]) -> None:
+    """A keyword argument has the same meaning as a positional one."""
+    variable = ProteusVariable("line", {"a": StochasticScalar(_VALUES), "b": StochasticScalar(_VALUES * 2)})
+    expected, result = function(variable), function(a=variable)
+    assert type(result) is type(expected)
+    if isinstance(expected, ProteusVariable):
+        for key in ("a", "b"):
+            assert_array_equal(result[key], expected[key])
+    else:
+        assert_array_equal(result, expected)
+
+
+def test_variable_supplied_by_keyword_and_by_position() -> None:
+    """The same variable is replaced everywhere, and another one is not ignored."""
+    variable = ProteusVariable("line", {"a": StochasticScalar(_VALUES), "b": StochasticScalar(_VALUES * 2)})
+    assert np.array_equal(variable, a2=variable)
+    with pytest.raises(TypeError, match="second ProteusVariable"):
+        np.array_equal(variable, a2=variable * 2)
 
 
 def test_entries_of_a_variable_can_be_stacked() -> None:
