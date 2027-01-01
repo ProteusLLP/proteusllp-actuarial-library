@@ -8,6 +8,7 @@ import numpy as np
 
 from .._compat import override
 from .._maths import special
+from .._quantile_kernels import betaincinv
 from ..fitting import mean_excess
 from ..fitting_remaining import mean_excess_remaining
 from ..qmc import (
@@ -326,7 +327,7 @@ class StudentsT(_ContinuousFit):
 
         p_tilde = np.minimum(u, 1 - u)
         y = 2 * p_tilde
-        x_beta = _special_call(special.betaincinv, nu / 2, 0.5, y)
+        x_beta = _special_call(betaincinv, nu / 2, 0.5, y)
         x_sq = nu * (1 / x_beta - 1)
         x = np.sqrt(x_sq)
         sign = np.sign(u - 0.5)

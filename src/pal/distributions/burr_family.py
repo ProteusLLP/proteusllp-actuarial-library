@@ -8,6 +8,7 @@ import numpy as np
 
 from .._compat import override
 from .._maths import scalar_or_array, special, xp
+from .._quantile_kernels import betaincinv
 from .._severity_probability import _burr_terms
 from ..fitting import mean_excess
 from ..qmc import (
@@ -298,7 +299,7 @@ class GeneralizedBetaPrime(_SeverityFit):
         probability = np.minimum(u, 1 - u)
         first_shape = np.where(upper_tail, q, p)
         second_shape = np.where(upper_tail, p, q)
-        z = _special_call(special.betaincinv, first_shape, second_shape, probability)
+        z = _special_call(betaincinv, first_shape, second_shape, probability)
         ratio = np.where(upper_tail, np.divide(1 - z, z), np.divide(z, 1 - z))
         result = b * np.power(ratio, 1 / a)
         return t.cast(ReturnType, scalar_or_array(result))

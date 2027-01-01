@@ -78,6 +78,26 @@ NumPy/Arrow native allocations, so do not treat the figures as total peak RSS.
 The benchmark validates round-trip numeric values and is not a performance
 regression gate.
 
+## Inverse beta and gamma functions on a GPU
+
+<!--pytest-codeblocks:skip-->
+
+```bash
+PAL_USE_GPU=1 python -m benchmarks.benchmark_quantiles --size 1000000 --repeat 5
+```
+
+PAL uses its own GPU kernels for the quantiles of the beta, gamma and related
+distributions. This compares them with the CuPy functions that they replace, for
+fixed shapes and for shapes that vary between simulations. Timings exclude
+compilation and synchronise the device. The JSON report also records the largest
+relative difference from SciPy for both, over the first 10,000 simulations. PAL's
+largest come from shapes near 0.001, where rounding errors are magnified by about
+1 / shape in any method. CuPy's inverse beta function also loses accuracy when one
+shape is large, here up to about 1e-6. SciPy is less accurate than PAL's kernels
+for beta shapes above about one million and in far tails, so the accuracy tests
+use independent high-precision values instead. Without a GPU only the SciPy path
+that PAL uses on a CPU is timed.
+
 ## Mean excess diagnostics
 
 <!--pytest-codeblocks:skip-->

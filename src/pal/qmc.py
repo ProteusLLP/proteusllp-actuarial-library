@@ -20,6 +20,7 @@ import scipy.stats as scipy_stats
 from scipy.stats import qmc
 
 from ._maths import asnumpy, scalar_or_array, special, to_backend, xp
+from ._quantile_kernels import betaincinv, gammaincinv
 
 # Sobol coordinates are multiples of 2**-32, or their midpoints on a GPU, so none
 # exceeds this probability.
@@ -668,7 +669,7 @@ class RandomizedQMCGenerator:
             size,
             shape,
             scale,
-            gpu_func=lambda u, a, s: special.gammaincinv(a, u) * s,
+            gpu_func=lambda u, a, s: gammaincinv(a, u) * s,
             scenario_axis=scenario_axis,
         )
 
@@ -689,7 +690,7 @@ class RandomizedQMCGenerator:
             size,
             a,
             b,
-            gpu_func=lambda u, alpha, beta: special.betaincinv(alpha, beta, u),
+            gpu_func=lambda u, alpha, beta: betaincinv(alpha, beta, u),
             scenario_axis=scenario_axis,
         )
 
@@ -790,7 +791,7 @@ class RandomizedQMCGenerator:
             lambda u, degrees: 2 * scipy_special.gammaincinv(degrees / 2, u),
             size,
             df,
-            gpu_func=lambda u, degrees: 2 * special.gammaincinv(degrees / 2, u),
+            gpu_func=lambda u, degrees: 2 * gammaincinv(degrees / 2, u),
             scenario_axis=scenario_axis,
         )
 
@@ -908,9 +909,9 @@ def _draw_active_scenarios(
     if method == "exponential":
         return -kwargs.get("scale", 1.0) * xp.log1p(-uniforms)
     if method == "chisquare":
-        return 2 * special.gammaincinv(kwargs["df"] / 2, uniforms)
+        return 2 * gammaincinv(kwargs["df"] / 2, uniforms)
     if method == "gamma":
-        return kwargs.get("scale", 1.0) * special.gammaincinv(kwargs["shape"], uniforms)
+        return kwargs.get("scale", 1.0) * gammaincinv(kwargs["shape"], uniforms)
     if method == "integers":
         low = kwargs["low"]
         high = kwargs["high"]

@@ -10,6 +10,7 @@ from scipy.stats import geninvgauss
 from .._compat import override
 from .._gig import _gig_log_probabilities
 from .._maths import scalar_or_array, special, xp
+from .._quantile_kernels import gammainccinv, gammaincinv
 from .._severity_probability import _inverse_weibull_terms
 from ..couplings import couple_stochastic_results, validate_stochastic_axes
 from ..fitting import mean_excess
@@ -107,7 +108,7 @@ class Gamma(_SeverityFit):
         """
         self._validate_probability_inputs(u)
         alpha, theta, loc = self._params.values()
-        result = _special_call(special.gammaincinv, alpha, u) * theta + loc
+        result = _special_call(gammaincinv, alpha, u) * theta + loc
         return result
 
     @override
@@ -224,7 +225,7 @@ class TransformedGamma(_SeverityFit):
             Returns:
                 Transformed Gamma quantiles on the active backend.
             """
-            return loc + theta * special.gammaincinv(alpha, prob) ** (1 / tau)
+            return loc + theta * gammaincinv(alpha, prob) ** (1 / tau)
 
         return t.cast(ReturnType, _special_call(evaluate, u, *self._params.values()))
 
@@ -347,7 +348,7 @@ class InverseTransformedGamma(_SeverityFit):
             Returns:
                 Inverse transformed Gamma quantiles on the active backend.
             """
-            return loc + theta * special.gammainccinv(alpha, prob) ** (-1 / tau)
+            return loc + theta * gammainccinv(alpha, prob) ** (-1 / tau)
 
         return t.cast(ReturnType, _special_call(evaluate, u, *self._params.values()))
 
@@ -589,7 +590,7 @@ class InverseGamma(_SeverityFit):
             Inverse Gamma quantiles at u.
         """
         alpha, theta, loc = self._params.values()
-        return t.cast(ReturnType, np.divide(theta, _special_call(special.gammainccinv, alpha, u)) + loc)
+        return t.cast(ReturnType, np.divide(theta, _special_call(gammainccinv, alpha, u)) + loc)
 
     @override
     def _generate(self, n_sims: int, rng: RandomGenerator) -> StochasticScalar:
@@ -699,7 +700,7 @@ class LogGamma(_SeverityFit):
             """
             values, alpha, beta = (xp.asarray(v) for v in (values, alpha, beta))
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-                result = xp.exp(beta * special.gammaincinv(alpha, values))
+                result = xp.exp(beta * gammaincinv(alpha, values))
                 valid = (alpha > 0) & (beta > 0) & (values >= 0) & (values <= 1)
                 return xp.where(valid, result, xp.nan)
 

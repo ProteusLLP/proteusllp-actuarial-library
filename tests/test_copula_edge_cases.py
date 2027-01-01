@@ -276,8 +276,8 @@ def test_student_t_quantile_from_beta_is_accurate_near_the_median_and_in_the_tai
     """The beta formulation, used on GPU, once lost up to 1e-7 of probability near the median.
 
     It is backend independent, so it is checked here against SciPy's CDF on whichever backend is
-    active. The tolerances leave room for a GPU inverse incomplete beta function that is less exact
-    than SciPy's, yet are far below the earlier error of 1e-7 near the median and, in the tails,
+    active. The tolerances allow for the accuracy of SciPy's inverse incomplete beta function in the
+    far tails, yet are far below the earlier error of 1e-7 near the median and, in the tails,
     relative errors of order one.
     """
     grid = _student_t_grid()
@@ -285,7 +285,7 @@ def test_student_t_quantile_from_beta_is_accurate_near_the_median_and_in_the_tai
     assert np.all(np.isfinite(quantile))
     centre = np.abs(grid - 0.5) < 0.01
     assert np.max(np.abs(stats.t.cdf(quantile, dof) - grid)[centre]) < 2e-14
-    assert np.max(_tail_relative_error(quantile, grid, dof)[~centre]) < 1e-6
+    assert np.max(_tail_relative_error(quantile, grid, dof)[~centre]) < 1e-9
 
 
 @pytest.mark.parametrize("dof", [3.0, 30.0, 1000.0])

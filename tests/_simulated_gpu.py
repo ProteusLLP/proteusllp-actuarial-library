@@ -18,6 +18,8 @@ import pytest
 from numpy.lib.mixins import NDArrayOperatorsMixin
 from scipy import special
 
+from tests._host_kernel import HostKernel
+
 # Metadata operations do not move device data.
 _METADATA = {"shape", "ndim", "size", "issubdtype", "can_cast", "result_type", "finfo", "iinfo"}
 _FUNCTIONS = set(
@@ -74,12 +76,9 @@ _SPECIAL = {
     "erfcinv",
     "gammainc",
     "gammaincc",
-    "gammaincinv",
-    "gammainccinv",
     "gammaln",
     "gamma",
     "betainc",
-    "betaincinv",
     "betaln",
     "digamma",
     "log_ndtr",
@@ -250,6 +249,18 @@ class RandomState:
         return functools.partial(_call, getattr(self._rng, name))
 
 
+class ElementwiseKernel:
+    """Kernels written in C++, run from their real source with the host compiler."""
+
+    def __init__(self, in_params: str, out_params: str, operation: str, name: str, *, preamble: str) -> None:
+        """Keep the kernel source for compilation at the first call, as CuPy does."""
+        self._kernel = HostKernel(in_params, out_params, operation, name, preamble)
+
+    def __call__(self, *args: t.Any) -> t.Any:
+        """Evaluate the kernel on device arrays and scalars."""
+        return _call(self._kernel, *args)
+
+
 def _asarray(value: t.Any, dtype: t.Any = None, order: str | None = None) -> DeviceArray:
     """Transfer host data to the simulated device or reuse an existing array."""
     if isinstance(value, DeviceArray) and dtype is None and order is None:
@@ -273,6 +284,7 @@ def install() -> types.ModuleType:
     cupy.ndarray = DeviceArray
     cupy.asarray = _asarray
     cupy.asnumpy = _asnumpy
+    cupy.ElementwiseKernel = ElementwiseKernel
     cupy.array = lambda value, **kwargs: DeviceArray(np.array(_unwrap(value, allow_host=True), **kwargs))
     for name in (
         "number",
@@ -341,6 +353,12 @@ def main() -> int:
             "-q",
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
+            "tests/test_quantile_kernels.py",
+            "tests/test_transformed_gamma.py",
+            "tests/test_inverse_transformed_gamma.py",
+            "tests/test_copula_edge_cases.py::test_student_t_quantile_from_beta_is_accurate_near_the_median_and_in_the_tails",
+            "tests/test_copula_edge_cases.py::test_student_t_quantile_is_accurate_in_the_far_tails",
+            "tests/test_copula_edge_cases.py::test_student_t_large_dof_quantiles_against_high_precision_reference",
             "tests/test_inverse_gaussian_cdf_stability.py",
             "tests/test_catastrophe_example_replication.py",
             "tests/test_container_singleton_order.py",
