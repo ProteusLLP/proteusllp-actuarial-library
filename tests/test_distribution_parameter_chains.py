@@ -1,7 +1,8 @@
 """End-to-end tests for distribution outputs used as stochastic parameters.
 
 These cover entire dependency chains rather than checking only one generator.
-Numerical references use independent NumPy and SciPy operations.
+Numerical references replay PAL's active-backend stream and use independent
+NumPy and SciPy operations.
 """
 
 from __future__ import annotations
@@ -9,24 +10,27 @@ from __future__ import annotations
 import numpy as np
 import scipy.special
 
-from pal import FrequencySeverityModel, StochasticScalar
+from pal import FrequencySeverityModel, StochasticScalar, config
+from pal._maths import create_random_generator
 from pal.copulas import apply_copula
 from pal.distributions import Gamma, LogNormal, Normal, Poisson
 from tests._assertions import assert_allclose, assert_array_equal, host_values
+from tests._backend_rng import HostReplay
 
 
 def _copula_permutation(marginal: np.ndarray, copula_scores: list[int]) -> np.ndarray:
-    """Stable rank matching when the first copula margin is already sorted."""
-    sorted_positions = np.argsort(marginal, kind="stable")
-    sample_ranks = np.argsort(np.argsort(copula_scores, kind="stable"), kind="stable")
-    return sorted_positions[sample_ranks]
+    """Match ranks independently, replaying the seeded order within ties."""
+    keys = HostReplay(901).uniform(size=len(marginal))
+    positions = sorted(range(len(marginal)), key=lambda i: (marginal[i], keys[i]))
+    sorted_scores = sorted(copula_scores)
+    return np.asarray([positions[sorted_scores.index(score)] for score in copula_scores])
 
 
 def test_three_stage_distribution_parameter_chain_reorders_every_ancestor() -> None:
     """Gamma -> Poisson -> Normal preserves all parameters and seed-level draws."""
     n_sims = 7
     seed = 419
-    generator = np.random.default_rng(seed)
+    generator = create_random_generator(seed)
 
     root = Gamma(alpha=2.5, theta=3.0).generate(n_sims, generator)
     rate = 0.25 + root / 2.0
@@ -34,7 +38,7 @@ def test_three_stage_distribution_parameter_chain_reorders_every_ancestor() -> N
     location = 1.0 + counts
     output = Normal(mu=location, sigma=0.5).generate(n_sims, generator)
 
-    reference = np.random.default_rng(seed)
+    reference = HostReplay(seed)
     expected_root = reference.gamma(2.5, 3.0, size=n_sims)
     expected_rate = 0.25 + expected_root / 2.0
     expected_counts = reference.poisson(expected_rate, size=n_sims)
@@ -53,6 +57,7 @@ def test_three_stage_distribution_parameter_chain_reorders_every_ancestor() -> N
     scores = [5, 2, 6, 0, 4, 1, 3]
     selection = _copula_permutation(expected_output, scores)
     anchor = StochasticScalar(np.arange(n_sims))
+    config.rng = create_random_generator(901)
     apply_copula(
         [anchor, output],
         [StochasticScalar(np.arange(n_sims)), StochasticScalar(scores)],
@@ -75,7 +80,7 @@ def test_independent_distribution_parameter_branches_merge_in_downstream_gamma()
     """Two independent generators become coupled through one compound distribution."""
     n_sims = 8
     seed = 72
-    generator = np.random.default_rng(seed)
+    generator = create_random_generator(seed)
 
     shape = Gamma(alpha=2.0, theta=1.2).generate(n_sims, generator)
     scale = LogNormal(mu=-1.5, sigma=0.2).generate(n_sims, generator)
@@ -83,7 +88,7 @@ def test_independent_distribution_parameter_branches_merge_in_downstream_gamma()
 
     output = Gamma(alpha=shape, theta=scale).generate(n_sims, generator)
 
-    reference = np.random.default_rng(seed)
+    reference = HostReplay(seed)
     expected_shape = reference.gamma(2.0, 1.2, size=n_sims)
     expected_scale = np.exp(-1.5 + 0.2 * scipy.special.ndtri(reference.uniform(size=n_sims)))
     expected_output = reference.gamma(expected_shape, expected_scale, size=n_sims)
@@ -96,6 +101,7 @@ def test_independent_distribution_parameter_branches_merge_in_downstream_gamma()
     scores = [5, 2, 7, 4, 0, 6, 1, 3]
     selection = _copula_permutation(expected_output, scores)
     driver = StochasticScalar(np.arange(n_sims))
+    config.rng = create_random_generator(901)
     apply_copula(
         [driver, output],
         [StochasticScalar(np.arange(n_sims)), StochasticScalar(scores)],
@@ -110,10 +116,11 @@ def test_chained_frequency_and_severity_distributions_preserve_both_ancestry_bra
     """Independent upstream chains merge through compound losses, including empty sims."""
     n_sims = 8
     seed = 1140
-    rng = np.random.default_rng(seed)
+    rng = create_random_generator(seed)
 
     frequency_driver = Gamma(alpha=1.5, theta=0.8).generate(n_sims, rng)
     rate = Gamma(alpha=2.0, theta=frequency_driver + 0.1).generate(n_sims, rng)
+    rate = rate * np.r_[0.0, np.ones(n_sims - 1)]
     severity_driver = LogNormal(mu=-0.7, sigma=0.3).generate(n_sims, rng)
     scale = Gamma(alpha=2.0, theta=severity_driver).generate(n_sims, rng)
     assert rate.coupled_variable_group is not scale.coupled_variable_group
@@ -122,9 +129,10 @@ def test_chained_frequency_and_severity_distributions_preserve_both_ancestry_bra
     losses = model.generate(n_sims, rng)
     aggregate = losses.aggregate()
 
-    reference = np.random.default_rng(seed)
+    reference = HostReplay(seed)
     expected_frequency_driver = reference.gamma(1.5, 0.8, size=n_sims)
     expected_rate = reference.gamma(2.0, expected_frequency_driver + 0.1, size=n_sims)
+    expected_rate[0] = 0.0
     expected_severity_driver = np.exp(-0.7 + 0.3 * scipy.special.ndtri(reference.uniform(size=n_sims)))
     expected_scale = reference.gamma(2.0, expected_severity_driver, size=n_sims)
     expected_counts = reference.poisson(expected_rate, size=n_sims)
@@ -136,8 +144,8 @@ def test_chained_frequency_and_severity_distributions_preserve_both_ancestry_bra
     assert_allclose(rate, expected_rate)
     assert_allclose(severity_driver, expected_severity_driver)
     assert_allclose(scale, expected_scale)
-    # Several empty simulations would tie, and a copula orders ties at random.
-    assert np.count_nonzero(expected_counts == 0) == 1
+    # The zero-rate fixture guarantees an empty year on every backend.
+    assert np.count_nonzero(expected_counts == 0) >= 1
     assert_array_equal(losses.count(), expected_counts)
     assert_array_equal(losses.sim_index, original_indices)
     assert_allclose(losses.values, expected_losses)
@@ -150,6 +158,7 @@ def test_chained_frequency_and_severity_distributions_preserve_both_ancestry_bra
     scores = [4, 7, 1, 6, 0, 3, 5, 2]
     selection = _copula_permutation(expected_aggregate, scores)
     driver = StochasticScalar(np.arange(n_sims))
+    config.rng = create_random_generator(901)
     apply_copula(
         [driver, aggregate],
         [StochasticScalar(np.arange(n_sims)), StochasticScalar(scores)],

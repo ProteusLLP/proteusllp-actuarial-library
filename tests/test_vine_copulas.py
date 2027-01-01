@@ -8,7 +8,7 @@ from scipy.special import ndtri
 from scipy.stats import norm, t
 
 from pal import StochasticScalar, config, set_random_seed
-from pal._maths import asnumpy, xp
+from pal._maths import asnumpy, create_random_generator, xp
 from pal.config import set_sampling_method
 from pal.copulas import PairCopula, VineCopula, VineEdge
 from pal.copulas._numerics import _student_t_tail_from_beta
@@ -106,7 +106,7 @@ def test_mixed_vine_preserves_margins_and_apply_coupling(structure):
         ],
         structure=structure,
     )
-    rng = np.random.default_rng(51)
+    rng = create_random_generator(51)
     samples = list(vine.generate(8192, rng=rng))
     for sample in samples:
         values = asnumpy(sample.values)
@@ -129,8 +129,8 @@ def test_mixed_vine_preserves_margins_and_apply_coupling(structure):
 def test_independent_vine_uses_one_coordinate_per_margin(structure):
     """At independence the inverse transform is exactly the identity."""
     vine = VineCopula([[PairCopula(), PairCopula()], [PairCopula()]], structure=structure)
-    expected = np.random.default_rng(77).uniform(size=(3, 32))
-    samples = list(vine.generate(32, rng=np.random.default_rng(77)))
+    expected = asnumpy(create_random_generator(77).uniform(size=(3, 32)))
+    samples = list(vine.generate(32, rng=create_random_generator(77)))
     np.testing.assert_array_equal(np.stack([asnumpy(s.values) for s in samples]), expected)
 
 
@@ -307,7 +307,7 @@ def test_extended_families_in_higher_trees(structure):
         ],
         structure=structure,
     )
-    samples = vine.generate(8192, rng=np.random.default_rng(58))
+    samples = vine.generate(8192, rng=create_random_generator(58))
     for sample in samples:
         values = asnumpy(sample.values)
         assert np.all((values > 0) & (values < 1))
@@ -537,8 +537,8 @@ def test_compact_and_regular_vine_equivalence(structure):
         structure=structure,
     )
     regular = VineCopula.from_edges(compact.trees)
-    a = compact.generate(1024, rng=np.random.default_rng(22))
-    b = regular.generate(1024, rng=np.random.default_rng(22))
+    a = compact.generate(1024, rng=create_random_generator(22))
+    b = regular.generate(1024, rng=create_random_generator(22))
     for x, y in zip(a, b, strict=True):
         np.testing.assert_array_equal(asnumpy(x.values), asnumpy(y.values))
 
@@ -551,7 +551,7 @@ def test_compact_truncated_vine(structure):
     full = VineCopula([*pairs, [PairCopula(), PairCopula()], [PairCopula()]], structure=structure)
     assert truncated.truncation_level == 1
     for vine in (truncated, full):
-        samples = vine.generate(16384, rng=np.random.default_rng(678))
+        samples = vine.generate(16384, rng=create_random_generator(678))
         corr = np.corrcoef(np.stack([ndtri(asnumpy(sample.values)) for sample in samples]))
         expected = 0.5 * 0.4 if structure == "c" else 0.4
         assert corr[1, 2] == pytest.approx(expected, abs=0.035)
@@ -563,7 +563,7 @@ def test_regular_vine_rotations_keep_edge_orientation():
     vine = VineCopula.from_edges(
         [[VineEdge(2, 0, pair), VineEdge(1, 2, PairCopula.Joe(2)), VineEdge(2, 3, PairCopula.Gumbel(1.5))]]
     )
-    samples = list(vine.generate(16384, rng=np.random.default_rng(849)))
+    samples = list(vine.generate(16384, rng=create_random_generator(849)))
     u, v = (asnumpy(samples[i].values) for i in (2, 0))
     a, b = 0.2, 0.6
     expected = b - _cdf("clayton", 2, 1 - a, b)

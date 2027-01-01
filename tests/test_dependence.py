@@ -13,6 +13,7 @@ import pytest
 
 import pal
 from pal import ProteusVariable, StochasticScalar, config, dependence
+from pal._maths import create_random_generator
 from pal.copulas import ClaytonCopula, GaussianCopula, GumbelCopula
 from tests._assertions import host_values
 
@@ -20,7 +21,7 @@ from tests._assertions import host_values
 @pytest.fixture(autouse=True)
 def _reset_config_rng() -> None:
     """Reset PAL's global RNG so Monte Carlo checks do not depend on test order."""
-    config.rng = np.random.default_rng(config.seed)
+    config.rng = create_random_generator(config.seed)
 
 
 def _columns(variable: ProteusVariable) -> np.ndarray:

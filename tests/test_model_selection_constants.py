@@ -5,10 +5,11 @@ import pytest
 from scipy.optimize import brentq
 
 from pal import FrequencySeverityModel, StochasticScalar
-from pal._maths import asnumpy, xp
+from pal._maths import asnumpy, create_random_generator, xp
 from pal.copulas import apply_copula
 from pal.distributions import DistributionBase, HyperExponential, Normal, Uniform
 from pal.model_averaging import WeightedDistribution
+from tests._backend_rng import HostReplay
 
 
 @pytest.mark.parametrize("method", ["cdf", "invcdf"])
@@ -59,9 +60,9 @@ def test_hyperexponential_singleton_generation_broadcast(parameter, selection):
             [hyper, Uniform(lower, lower + 1)], [1, 1], model_indices=StochasticScalar([selection])
         )
     )
-    rng = np.random.default_rng(629)
+    rng = create_random_generator(629)
     result = model.generate(3, rng)
-    reference = np.random.default_rng(629)
+    reference = HostReplay(629)
     reference.uniform(size=3)
     expected = -np.log1p(-reference.uniform(size=3)) / 2
     if selection is not None:
@@ -70,7 +71,7 @@ def test_hyperexponential_singleton_generation_broadcast(parameter, selection):
             expected = other
         assert result.coupled_variable_group is lower.coupled_variable_group
     np.testing.assert_allclose(asnumpy(result.values), expected, rtol=1e-13)
-    np.testing.assert_array_equal(rng.uniform(size=3), reference.uniform(size=3))
+    np.testing.assert_array_equal(asnumpy(rng.uniform(size=3)), reference.uniform(size=3))
     for source in (rate, weight):
         if isinstance(source, StochasticScalar):
             assert source.n_sims == 1
@@ -126,9 +127,9 @@ def test_constant_selection_generation_moments_and_compound_parameters(selected)
     first = Uniform(lower, lower + 1)
     choices = StochasticScalar([selected])
     model = WeightedDistribution([first, Uniform(100, 102)], [1, 1], model_indices=choices)
-    rng = np.random.default_rng(191)
+    rng = create_random_generator(191)
     result = model.generate(3, rng)
-    reference = np.random.default_rng(191)
+    reference = HostReplay(191)
     draws = [reference.uniform(size=3), reference.uniform(size=3)]
     expected = np.array([10, 20, 30]) + draws[0] if selected == 0 else 100 + 2 * draws[1]
     np.testing.assert_allclose(asnumpy(result.values), expected, rtol=1e-14)
@@ -143,8 +144,8 @@ def test_constant_selection_generation_moments_and_compound_parameters(selected)
         moment = getattr(model, method)()
         np.testing.assert_allclose(asnumpy(moment.values), expected, rtol=1e-13, atol=1e-13)
         assert moment.coupled_variable_group is lower.coupled_variable_group
-    compound = FrequencySeverityModel(_FixedFrequency(), model).generate(3, np.random.default_rng(192))
-    reference = np.random.default_rng(192)
+    compound = FrequencySeverityModel(_FixedFrequency(), model).generate(3, create_random_generator(192))
+    reference = HostReplay(192)
     draws = [reference.uniform(size=5), reference.uniform(size=5)]
     expected = np.array([10, 10, 30, 30, 30]) + draws[0] if selected == 0 else 100 + 2 * draws[1]
     np.testing.assert_allclose(asnumpy(compound.values), expected, rtol=1e-14)
@@ -250,9 +251,9 @@ def test_hyperexponential_compound_parameters_expand_per_claim(mode, selection):
         hyper, weights, rates, sources = _hyper_component(mode)
         choices = StochasticScalar(selection)
         model = WeightedDistribution([hyper, Uniform(10, 20)], [1, 1], model_indices=choices) if nested else hyper
-        result = FrequencySeverityModel(_FixedFrequency(), model).generate(3, np.random.default_rng(611))
+        result = FrequencySeverityModel(_FixedFrequency(), model).generate(3, create_random_generator(611))
         indices = np.array([0, 0, 2, 2, 2])
-        reference = np.random.default_rng(611)
+        reference = HostReplay(611)
         mixture_u, exponential_u = reference.uniform(size=5), reference.uniform(size=5)
         rate = np.where(mixture_u <= weights[indices], rates[indices], 3.0)
         expected = 1 - np.log1p(-exponential_u) / rate

@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from pal import FreqSevSims, FrequencySeverityModel, ProteusVariable, StochasticScalar
+from pal._maths import create_random_generator
 from pal.distributions import Categorical, Poisson, Uniform
 
 
@@ -61,7 +62,7 @@ def test_uniform_dates_are_inclusive_and_have_exact_cdf() -> None:
         ],
         [0.0, 1 / 3, 2 / 3, 1.0],
     )
-    generated = dist.generate(5000, np.random.default_rng(5))
+    generated = dist.generate(5000, create_random_generator(5))
     assert generated.values.dtype == np.dtype("datetime64[D]")
     counts = np.array([(generated.values == np.datetime64(f"2026-01-0{i}")).sum() for i in range(1, 4)])
     assert np.all(np.abs(counts / counts.sum() - 1 / 3) < 0.03)
@@ -78,7 +79,7 @@ def test_categorical_distribution_and_frequency_severity_model() -> None:
     assert dist.invcdf(0.1) == "Motor"
     assert dist.invcdf(0.5) == "Liability"
     assert dist.cdf("Property") == pytest.approx(0.5)
-    labels = dist.generate(8000, np.random.default_rng(4))
+    labels = dist.generate(8000, create_random_generator(4))
     assert labels.values.dtype.kind == "U"
     assert np.mean(labels.values == "Liability") == pytest.approx(0.5, abs=0.025)
     with pytest.raises(ValueError, match="sum to one"):
@@ -88,7 +89,7 @@ def test_categorical_distribution_and_frequency_severity_model() -> None:
         Poisson(mean=2),
         Uniform(dt.date(2026, 1, 1), dt.date(2026, 1, 31)),
     )
-    events = model.generate(100, np.random.default_rng(42))
+    events = model.generate(100, create_random_generator(42))
     assert events.values.dtype.kind == "M"
     assert len(events.values) == int(events.count().values.sum())
 

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from scipy import stats
 
-from pal._maths import asnumpy, xp
+from pal._maths import asnumpy, create_random_generator, xp
 from pal.distributions import Normal
 
 
@@ -49,8 +49,8 @@ def test_normal_information_and_coupling_respect_units(unit: float) -> None:
     deferred = Normal.fit(sample, weights=weights).asymptotic_uncertainty(sample, weights=weights)
     np.testing.assert_allclose(deferred.covariance / unit**2, uncertainty.covariance / unit**2, rtol=1e-12)
 
-    distribution = uncertainty.sample_distribution(128, rng=np.random.default_rng(123))
-    simulated = distribution.generate(128, rng=np.random.default_rng(124))
+    distribution = uncertainty.sample_distribution(128, rng=create_random_generator(123))
+    simulated = distribution.generate(128, rng=create_random_generator(124))
     assert isinstance(simulated.values, xp.ndarray)
     assert np.all(np.isfinite(asnumpy(simulated.values)))
     assert distribution._params["mu"].coupled_variable_group is simulated.coupled_variable_group

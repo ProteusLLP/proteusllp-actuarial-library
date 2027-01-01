@@ -37,7 +37,7 @@ from tests._assertions import assert_allclose, host_values
 
 @pytest.fixture(autouse=True)
 def _reset_config_rng() -> None:
-    config.rng = np.random.default_rng(config.seed)
+    config.rng = create_random_generator(config.seed)
 
 
 # ---------------------------------------------------------------------------

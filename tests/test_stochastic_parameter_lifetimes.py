@@ -10,17 +10,20 @@ import pytest
 import scipy.special
 import scipy.stats
 
-from pal import FreqSevSims, FrequencySeverityModel, StochasticScalar
+from pal import FreqSevSims, FrequencySeverityModel, StochasticScalar, config
+from pal._maths import create_random_generator
 from pal.copulas import apply_copula
 from pal.distributions import GPD, Gamma, Normal, Poisson
 from tests._assertions import assert_allclose, assert_array_equal, host_values
+from tests._backend_rng import HostReplay
 
 
 def _expected_copula_selection(marginal: np.ndarray, sample_scores: list[int]) -> np.ndarray:
-    """Use Python rank matching with stable ties, independently of PAL."""
-    sorted_positions = sorted(range(len(marginal)), key=lambda i: (marginal[i], i))
+    """Match ranks independently, replaying the seeded order within ties."""
+    keys = HostReplay(901).uniform(size=len(marginal))
+    positions = sorted(range(len(marginal)), key=lambda i: (marginal[i], keys[i]))
     sorted_scores = sorted(sample_scores)
-    return np.asarray([sorted_positions[sorted_scores.index(score)] for score in sample_scores])
+    return np.asarray([positions[sorted_scores.index(score)] for score in sample_scores])
 
 
 def test_stochastic_frequency_parameter_and_compound_losses_remain_aligned() -> None:
@@ -29,10 +32,10 @@ def test_stochastic_frequency_parameter_and_compound_losses_remain_aligned() -> 
     exposure = StochasticScalar([1.0, 3.0, 0.0, 4.0, 7.0, 2.0])
     rate = exposure * 0.75
     seed = 287
-    rng = np.random.default_rng(seed)
+    rng = create_random_generator(seed)
     losses = FrequencySeverityModel(Poisson(mean=rate), Gamma(alpha=2.0, theta=3.0)).generate(n_sims, rng)
 
-    reference_rng = np.random.default_rng(seed)
+    reference_rng = HostReplay(seed)
     initial_exposure = host_values(exposure).copy()
     initial_rate = host_values(rate).copy()
     counts = reference_rng.poisson(initial_rate, size=n_sims)
@@ -51,6 +54,7 @@ def test_stochastic_frequency_parameter_and_compound_losses_remain_aligned() -> 
     scores = [4, 0, 3, 1, 5, 2]
     expected_selection = _expected_copula_selection(before_aggregate, scores)
 
+    config.rng = create_random_generator(901)
     apply_copula(
         [first, aggregate],
         [StochasticScalar(list(range(n_sims))), StochasticScalar(scores)],
@@ -93,9 +97,9 @@ def test_stochastic_severity_parameters_are_per_simulation_not_per_claim() -> No
     seed = 731
     distribution = Normal(mu=location, sigma=scale)
     model = FrequencySeverityModel(_FixedClaimCounts(counts), distribution)
-    losses = model.generate(n_sims, np.random.default_rng(seed))
+    losses = model.generate(n_sims, create_random_generator(seed))
 
-    z = scipy.special.ndtri(np.random.default_rng(seed).uniform(size=len(indices)))
+    z = scipy.special.ndtri(HostReplay(seed).uniform(size=len(indices)))
     expected_severities = original_location[indices] + original_scale[indices] * z
     assert_array_equal(losses.sim_index, indices)
     assert_allclose(losses.values, expected_severities, rtol=1e-10, atol=1e-10)
@@ -110,6 +114,7 @@ def test_stochastic_severity_parameters_are_per_simulation_not_per_claim() -> No
     scores = [4, 1, 3, 0, 2]
     original_aggregates = host_values(aggregate).copy()
     selection = _expected_copula_selection(original_aggregates, scores)
+    config.rng = create_random_generator(901)
     apply_copula(
         [driver, aggregate],
         [StochasticScalar([0, 1, 2, 3, 4]), StochasticScalar(scores)],
@@ -144,11 +149,9 @@ def test_gamma_severity_shape_and_scale_follow_simulation_claim_counts() -> None
     distribution = Gamma(alpha=shape, theta=scale)
     seed = 129
     actual = FrequencySeverityModel(_FixedClaimCounts(counts), distribution).generate(
-        len(counts), np.random.default_rng(seed)
+        len(counts), create_random_generator(seed)
     )
-    expected_values = np.random.default_rng(seed).gamma(
-        original_shape[indices], original_scale[indices], size=len(indices)
-    )
+    expected_values = HostReplay(seed).gamma(original_shape[indices], original_scale[indices], size=len(indices))
     assert_array_equal(actual.sim_index, indices)
     assert_allclose(actual.values, expected_values, rtol=1e-10, atol=1e-10)
     assert_array_equal(actual.count(), counts)
@@ -168,9 +171,9 @@ def test_gpd_severity_stochastic_parameters_match_independent_scipy_reference() 
     initial_scale = host_values(scale).copy()
     seed = 513
     losses = FrequencySeverityModel(_FixedClaimCounts(counts), GPD(shape=shape, scale=scale, loc=0)).generate(
-        len(counts), np.random.default_rng(seed)
+        len(counts), create_random_generator(seed)
     )
-    probabilities = np.random.default_rng(seed).uniform(size=len(indices))
+    probabilities = HostReplay(seed).uniform(size=len(indices))
     expected = scipy.stats.genpareto.ppf(probabilities, c=initial_shape[indices], loc=0, scale=initial_scale[indices])
     assert_array_equal(losses.sim_index, indices)
     assert_allclose(losses.values, expected, rtol=1e-10, atol=1e-10)
@@ -184,7 +187,7 @@ def test_no_claims_with_stochastic_severity_preserves_coupling() -> None:
     shape = StochasticScalar([1.0, 2.0, 3.0, 4.0])
     scale = StochasticScalar([2.0, 4.0, 6.0, 8.0])
     actual = FrequencySeverityModel(_FixedClaimCounts(counts), Gamma(alpha=shape, theta=scale)).generate(
-        len(counts), np.random.default_rng(75)
+        len(counts), create_random_generator(75)
     )
     assert_array_equal(actual.sim_index, [])
     assert_array_equal(actual.values, [])
@@ -199,7 +202,7 @@ def test_stochastic_severity_parameter_rejects_event_length_input() -> None:
     shape = StochasticScalar([1.0, 1.5, 2.0, 2.5, 3.0])
     model = FrequencySeverityModel(_FixedClaimCounts(counts), Gamma(alpha=shape, theta=2.0))
     with pytest.raises(ValueError, match="one value per simulation"):
-        model.generate(len(counts), np.random.default_rng(13))
+        model.generate(len(counts), create_random_generator(13))
 
 
 def test_event_copy_transform_and_detached_clone_under_copula_reordering() -> None:
@@ -214,6 +217,7 @@ def test_event_copy_transform_and_detached_clone_under_copula_reordering() -> No
     aggregate = losses.aggregate()
 
     anchor = StochasticScalar([1, 2, 3, 4])
+    config.rng = create_random_generator(901)
     apply_copula(
         [anchor, aggregate],
         [StochasticScalar([0, 1, 2, 3]), StochasticScalar([2, 0, 3, 1])],
@@ -246,6 +250,7 @@ def test_stochastic_scalar_wrapper_remains_in_group_across_copula_reordering() -
     wrapper = StochasticScalar(source)
     derived = wrapper * 10
     driver = StochasticScalar([1, 2, 3, 4])
+    config.rng = create_random_generator(901)
     apply_copula(
         [driver, source],
         [StochasticScalar([0, 1, 2, 3]), StochasticScalar([2, 0, 3, 1])],
@@ -276,6 +281,7 @@ def test_discarded_intermediate_variables_are_weakly_held() -> None:
 
     independent = StochasticScalar([1, 2, 3, 4])
     remaining_aggregate = losses.aggregate()
+    config.rng = create_random_generator(901)
     apply_copula(
         [independent, remaining_aggregate],
         [StochasticScalar([0, 1, 2, 3]), StochasticScalar([2, 0, 3, 1])],
@@ -288,7 +294,7 @@ def test_compound_distribution_does_not_keep_dead_parameters_alive() -> None:
     """The dependency graph must not retain a parameter after model disposal."""
     rate = StochasticScalar([0.5, 1.0, 2.0, 0.0])
     model = FrequencySeverityModel(Poisson(mean=rate), Gamma(alpha=2.0, theta=3.0))
-    losses = model.generate(4, np.random.default_rng(118))
+    losses = model.generate(4, create_random_generator(118))
     group = losses.coupled_variable_group
     assert rate in group
 

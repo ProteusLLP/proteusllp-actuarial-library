@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from scipy import stats
 
+from pal._maths import create_random_generator
 from pal.config import set_random_seed, set_sampling_method
 from pal.distributions import GPD, Gamma, LogNormal, Pareto
 from pal.fitting import FitResultWithUncertainty, UncertaintyMethod
@@ -32,15 +33,15 @@ def test_lognormal_information_and_coupled_predictive_simulation() -> None:
     assert intervals["sigma"][0] < fitted.parameters["sigma"] < intervals["sigma"][1]
     assert uncertainty.standard_errors["mu"] > 0
 
-    parameters = uncertainty.parameter_samples(2048, rng=np.random.default_rng(91))
+    parameters = uncertainty.parameter_samples(2048, rng=create_random_generator(91))
     assert isinstance(parameters["mu"], StochasticScalar)
     assert isinstance(parameters["sigma"], StochasticScalar)
     assert parameters["mu"].coupled_variable_group is parameters["sigma"].coupled_variable_group
     assert np.all(asnumpy(parameters["sigma"].values) > 0)
     assert np.mean(asnumpy(parameters["mu"].values)) == pytest.approx(fitted.parameters["mu"], abs=0.04)
 
-    severity = uncertainty.sample_distribution(2048, rng=np.random.default_rng(42))
-    simulations = severity.generate(2048, rng=np.random.default_rng(43))
+    severity = uncertainty.sample_distribution(2048, rng=create_random_generator(42))
+    simulations = severity.generate(2048, rng=create_random_generator(43))
     assert simulations.n_sims == 2048
     assert simulations.coupled_variable_group is severity._params["mu"].coupled_variable_group
     assert severity._params["mu"].coupled_variable_group is severity._params["sigma"].coupled_variable_group
@@ -53,7 +54,7 @@ def test_gamma_joint_uncertainty_preserves_parameter_correlation() -> None:
     uncertainty = fit.asymptotic_uncertainty(observations)
     assert uncertainty.parameter_names == ("alpha", "theta")
     assert uncertainty.covariance[0, 1] < 0
-    parameter_draws = uncertainty.parameter_samples(5000, rng=np.random.default_rng(123))
+    parameter_draws = uncertainty.parameter_samples(5000, rng=create_random_generator(123))
     draws = np.column_stack((asnumpy(parameter_draws["alpha"].values), asnumpy(parameter_draws["theta"].values)))
     assert np.min(draws) > 0
     observed_corr = np.corrcoef(draws.T)[0, 1]
@@ -70,7 +71,7 @@ def test_censored_and_truncated_gpd_uses_full_likelihood_and_fixed_location() ->
     uncertainty = fit.asymptotic_uncertainty(observations, censored=censored)
     assert uncertainty.parameter_names == ("shape", "scale")
     assert np.linalg.eigvalsh(uncertainty.transformed_covariance).min() > 0
-    distribution = uncertainty.sample_distribution(500, rng=np.random.default_rng(313))
+    distribution = uncertainty.sample_distribution(500, rng=create_random_generator(313))
     assert distribution._params["loc"] == 10
     assert isinstance(distribution._params["shape"], StochasticScalar)
     assert np.min(asnumpy(distribution._params["scale"].values)) > 0
@@ -87,7 +88,7 @@ def test_known_scale_pareto_information_matches_analytic_value() -> None:
     n_events = weights[~censored].sum()
     assert uncertainty.transformed_covariance[0, 0] == pytest.approx(1 / n_events, rel=0.002)
     assert uncertainty.covariance[0, 0] == pytest.approx(fit.parameters["shape"] ** 2 / n_events, rel=0.002)
-    values = uncertainty.parameter_samples(256, rng=np.random.default_rng(98))
+    values = uncertainty.parameter_samples(256, rng=create_random_generator(98))
     assert values["scale"] == 10
     assert np.all(asnumpy(values["shape"].values) > 0)
 
@@ -162,7 +163,7 @@ def test_fit_populates_uncertainty_when_requested() -> None:
     assert np.allclose(with_string.uncertainty.covariance, fitted.uncertainty.covariance)
     with pytest.raises(ValueError, match="Too few observations"):
         Gamma.fit([1.0, 2.0, 3.0], uncertainty_method="asymptotic")
-    random_severity = fitted.uncertainty.sample_distribution(256, rng=np.random.default_rng(51))
+    random_severity = fitted.uncertainty.sample_distribution(256, rng=create_random_generator(51))
     assert random_severity.generate(256).n_sims == 256
 
 
@@ -204,7 +205,7 @@ def test_regular_families_support_uncertainty(family_name: str, kind: str) -> No
     fit = getattr(d, family_name).fit(sample, uncertainty_method=UncertaintyMethod.ASYMPTOTIC, **options)
     assert isinstance(fit, FitResultWithUncertainty)
     assert np.linalg.eigvalsh(fit.uncertainty.covariance).min() > 0
-    sampled = fit.uncertainty.parameter_samples(128, rng=np.random.default_rng(47))
+    sampled = fit.uncertainty.parameter_samples(128, rng=create_random_generator(47))
     for name in fit.uncertainty.parameter_names:
         assert isinstance(sampled[name], StochasticScalar)
         assert np.all(np.isfinite(asnumpy(sampled[name].values)))
@@ -221,7 +222,7 @@ def test_negative_binomial_size_and_probability_have_joint_uncertainty_and_coupl
     assert fit.uncertainty.parameter_names == ("n", "p")
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        draws = fit.uncertainty.parameter_samples(2048, rng=np.random.default_rng(183))
+        draws = fit.uncertainty.parameter_samples(2048, rng=create_random_generator(183))
     size, probability = draws["n"], draws["p"]
     assert isinstance(size, StochasticScalar)
     assert isinstance(probability, StochasticScalar)
@@ -235,8 +236,8 @@ def test_negative_binomial_size_and_probability_have_joint_uncertainty_and_coupl
     covariance = fit.uncertainty.transformed_covariance
     expected_correlation = covariance[0, 1] / np.sqrt(covariance[0, 0] * covariance[1, 1])
     assert drawn_correlation == pytest.approx(expected_correlation, abs=0.065)
-    stochastic_frequency = fit.uncertainty.sample_distribution(512, rng=np.random.default_rng(184))
-    frequency = stochastic_frequency.generate(512, rng=np.random.default_rng(185))
+    stochastic_frequency = fit.uncertainty.sample_distribution(512, rng=create_random_generator(184))
+    frequency = stochastic_frequency.generate(512, rng=create_random_generator(185))
     assert frequency.coupled_variable_group is stochastic_frequency._params["n"].coupled_variable_group
     assert frequency.coupled_variable_group is stochastic_frequency._params["p"].coupled_variable_group
 
@@ -254,7 +255,7 @@ def test_gpd_joint_draws_remain_within_support_without_independent_clipping() ->
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
-        samples = stressed.parameter_samples(1500, rng=np.random.default_rng(193))
+        samples = stressed.parameter_samples(1500, rng=create_random_generator(193))
     shape = asnumpy(samples["shape"].values)
     scale = asnumpy(samples["scale"].values)
     assert np.all(shape > -0.5)
@@ -272,7 +273,7 @@ def test_gev_joint_shape_scale_location_and_support_remain_feasible() -> None:
     fitted = GEV.fit(observed, uncertainty_method=UncertaintyMethod.ASYMPTOTIC)
     assert fitted.uncertainty is not None
     assert fitted.uncertainty.parameter_names == ("shape", "scale", "loc")
-    samples = fitted.uncertainty.parameter_samples(1200, rng=np.random.default_rng(803))
+    samples = fitted.uncertainty.parameter_samples(1200, rng=create_random_generator(803))
     shape = asnumpy(samples["shape"].values)
     scale = asnumpy(samples["scale"].values)
     location = asnumpy(samples["loc"].values)
@@ -282,8 +283,8 @@ def test_gev_joint_shape_scale_location_and_support_remain_feasible() -> None:
     assert np.all(1 + shape * (np.max(observed) - location) / scale > 0)
     assert samples["shape"].coupled_variable_group is samples["scale"].coupled_variable_group
     assert samples["shape"].coupled_variable_group is samples["loc"].coupled_variable_group
-    random_gev = fitted.uncertainty.sample_distribution(256, rng=np.random.default_rng(804))
-    observations_sim = random_gev.generate(256, rng=np.random.default_rng(805))
+    random_gev = fitted.uncertainty.sample_distribution(256, rng=create_random_generator(804))
+    observations_sim = random_gev.generate(256, rng=create_random_generator(805))
     for parameter in random_gev._params.values():
         assert isinstance(parameter, StochasticScalar)
         assert parameter.coupled_variable_group is observations_sim.coupled_variable_group

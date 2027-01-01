@@ -5,7 +5,7 @@ import pytest
 from scipy import stats
 
 from pal import StochasticScalar
-from pal._maths import xp
+from pal._maths import create_random_generator, xp
 from pal.distributions import DiscreteDistributionGenerator, Geometric
 from pal.fitting import UncertaintyMethod
 from pal.qmc import RandomizedQMCGenerator
@@ -92,7 +92,7 @@ def test_geometric_degenerate_and_named_distribution() -> None:
 @pytest.mark.parametrize("rqmc", [False, True])
 def test_geometric_generation(rqmc: bool) -> None:
     n = 8192
-    rng = RandomizedQMCGenerator(42, 32) if rqmc else np.random.default_rng(42)
+    rng = RandomizedQMCGenerator(42, 32) if rqmc else create_random_generator(42)
     samples = Geometric(0.25).generate(n, rng)
     assert isinstance(samples.values, xp.ndarray)
     values = host_values(samples)

@@ -15,6 +15,7 @@ import scipy.stats  # ignore:import-untyped
 
 import pal.maths as pnp
 from pal import config, copulas, distributions
+from pal._maths import create_random_generator
 from pal.variables import ProteusVariable, StochasticScalar
 from tests._assertions import allclose, host_values
 
@@ -27,7 +28,7 @@ def _reset_config_rng() -> None:
     Other tests (in this file and elsewhere) may mutate `config.rng`, so we reset it
     here to avoid order-dependent flakiness.
     """
-    config.rng = np.random.default_rng(config.seed)
+    config.rng = create_random_generator(config.seed)
 
 
 def copula_margins(
@@ -194,7 +195,7 @@ def test_frank_copula(theta: float):
 
 @pytest.mark.parametrize("theta", [0.00001, 0.1, 0.5, 2, 4])
 def test_galambos_copula(theta: float):
-    config.rng = np.random.default_rng(42)
+    config.rng = create_random_generator(42)
     samples = copulas.GalambosCopula(theta, 2).generate(100000)
     # test the tail dependence
     expected_tail_dependence = 2 ** (-1 / theta)
@@ -249,7 +250,7 @@ def test_plackett_copula(delta: float):
 )
 def test_huslerreiss_copula(matrix: list[list[float]]):
     d = len(matrix)
-    config.rng = np.random.default_rng(42)
+    config.rng = create_random_generator(42)
     samples = copulas.HuslerReissCopula(np.array(matrix)).generate(100000)
     # test the tail dependence
 
@@ -306,7 +307,7 @@ def test_hulerreiss_copula_methods():
 )
 @pytest.mark.parametrize("nu", [1.5, 5, 10])
 def test_extremalt_copula(nu: float, matrix: list[list[float]]):
-    config.rng = np.random.default_rng(123456)
+    config.rng = create_random_generator(123456)
     rho = np.array(matrix)
     samples = copulas.ExtremalTCopula(rho, nu).generate(200000)
     # test the tail dependence
@@ -370,7 +371,7 @@ def test_extremalt_copula_uses_only_the_lower_triangle():
     for matrix in (full, lower, inconsistent):
         copula = copulas.ExtremalTCopula(matrix, 4)
         assert allclose(copula.correlation_matrix, np.array(full))
-        config.rng = np.random.default_rng(2024)
+        config.rng = create_random_generator(2024)
         samples.append(np.stack([host_values(margin) for margin in copula.generate(20000)]))
     assert np.array_equal(samples[0], samples[1])
     assert np.array_equal(samples[0], samples[2])
@@ -395,7 +396,7 @@ def test_extremalt_copula_methods():
     [[[1, None], [2.2, 1]], [[None, None, None], [1.2, None, None], [1.5, 2.5, None]]],
 )
 def test_mm1_copula(delta_matrix: list[list[float]], theta: float):
-    config.rng = np.random.default_rng(12345678)
+    config.rng = create_random_generator(12345678)
 
     samples = copulas.MM1Copula(delta_matrix=delta_matrix, theta=theta).generate(1_000_000)
     # calculate the tail dependency coefficient of each bivariate margin

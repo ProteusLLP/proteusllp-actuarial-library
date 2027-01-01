@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from pal._maths import create_random_generator
 from pal.config import set_random_seed, set_sampling_method
 from pal.distributions import (
     Gamma,
@@ -41,7 +42,7 @@ def test_aicc_fitting_matches_information_criterion_weights() -> None:
     assert set(result.model_weights) == {Gamma, LogNormal}
     assert result.aicc[Gamma] == pytest.approx(score[0])
     assert np.isfinite(result.distribution.invcdf(0.995))
-    draws = result.distribution.generate(1024, rng=np.random.default_rng(10))
+    draws = result.distribution.generate(1024, rng=create_random_generator(10))
     assert draws.n_sims == 1024
     assert np.all(np.isfinite(asnumpy(draws.values)))
 
@@ -67,7 +68,7 @@ def test_joint_parameter_uncertainty_and_persistent_model_choice() -> None:
     sample = rng.lognormal(2.0, 0.6, 600)
     fit = WeightedDistribution.fit(sample, [Gamma, LogNormal], uncertainty_method=UncertaintyMethod.ASYMPTOTIC)
     assert all(candidate.uncertainty is not None for candidate in fit.fits)
-    ensemble = fit.sample_distribution(2048, rng=np.random.default_rng(22))
+    ensemble = fit.sample_distribution(2048, rng=create_random_generator(22))
     assert ensemble.model_indices is not None
     assert isinstance(ensemble.model_indices, StochasticScalar)
     selection_before = asnumpy(ensemble.model_indices.values).copy()
@@ -77,8 +78,8 @@ def test_joint_parameter_uncertainty_and_persistent_model_choice() -> None:
             for name, value in component._params.items()
             if name in ("alpha", "theta", "mu", "sigma")
         )
-    first = ensemble.generate(2048, rng=np.random.default_rng(23))
-    second = ensemble.generate(2048, rng=np.random.default_rng(24))
+    first = ensemble.generate(2048, rng=create_random_generator(23))
+    second = ensemble.generate(2048, rng=create_random_generator(24))
     assert np.array_equal(asnumpy(ensemble.model_indices.values), selection_before)
     assert not np.array_equal(asnumpy(first.values), asnumpy(second.values))
     assert first.coupled_variable_group is ensemble.model_indices.coupled_variable_group
@@ -113,7 +114,7 @@ def test_discrete_model_averaging_and_constraints() -> None:
     # Same-family manual construction is valid for counts.
     mixture = WeightedDistribution([Poisson(2), Poisson(5)], [0.6, 0.4])
     assert float(mixture.cdf(3)) == pytest.approx(0.6 * Poisson(2).cdf(3) + 0.4 * Poisson(5).cdf(3))
-    assert mixture.generate(256, rng=np.random.default_rng(1)).n_sims == 256
+    assert mixture.generate(256, rng=create_random_generator(1)).n_sims == 256
     with pytest.raises(ValueError, match="discrete and continuous"):
         WeightedDistribution([Poisson(2.0), Normal(0, 1)], [0.5, 0.5])
     with pytest.raises(ValueError, match="weights"):
@@ -210,7 +211,7 @@ def test_compound_generation_uses_standard_parameter_expansion() -> None:
     rng = np.random.default_rng(473)
     observations = rng.lognormal(2.0, 0.7, 400)
     fit = WeightedDistribution.fit(observations, [Gamma, LogNormal], uncertainty_method=UncertaintyMethod.ASYMPTOTIC)
-    scenario = fit.sample_distribution(256, rng=np.random.default_rng(474))
+    scenario = fit.sample_distribution(256, rng=create_random_generator(474))
     event_indices = np.repeat(np.arange(256), 2)
     backend_indices = to_backend(event_indices)
     expanded = copy.copy(scenario)
@@ -218,7 +219,7 @@ def test_compound_generation_uses_standard_parameter_expansion() -> None:
         key: (StochasticScalar(value.values[backend_indices]) if isinstance(value, StochasticScalar) else value)
         for key, value in scenario._params.items()
     }
-    result = expanded.generate(512, rng=np.random.default_rng(475))
+    result = expanded.generate(512, rng=create_random_generator(475))
     selected = asnumpy(scenario.model_indices.values[backend_indices])
     assert np.array_equal(asnumpy(expanded.model_indices.values), selected)
     assert result.n_sims == 512
