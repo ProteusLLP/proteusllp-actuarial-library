@@ -17,6 +17,79 @@ from .fitting.gb2 import _gb2_terms
 from .fitting.likelihood import _gamma_logsf, _log_likelihood, _transformed_gamma_loglik
 from .fitting_remaining._common import _continuous_families, _discrete_families
 
+# Start the endpoint expansion above 4096 so its first, third and fifth
+# derivative corrections suffice at double precision for any remaining range.
+_NEGATIVE_BINOMIAL_RECURRENCE_CUTOFF = 4096
+
+
+def _negative_binomial_tail_sum(size: float, counts: np.ndarray) -> np.ndarray:
+    """Sum count curvature beyond the shared cutoff with bounded endpoint work.
+
+    Args:
+        size: Positive fitted negative-binomial size.
+        counts: Integer observations greater than the recurrence cutoff.
+
+    Returns:
+        Sums of (k/size)/(1+k/size)^2 from the recurrence cutoff to count minus one.
+    """
+    start = size + _NEGATIVE_BINOMIAL_RECURRENCE_CUTOFF
+    ratio = (counts - _NEGATIVE_BINOMIAL_RECURRENCE_CUTOFF) / start
+    log_ratio = np.log1p(ratio)
+    remainder = log_ratio - ratio / (1 + ratio)
+    small = ratio < 0.125
+    # log(1+r)-r/(1+r) starts at r^2/2. Its direct subtraction loses
+    # relative accuracy when fitted size greatly exceeds the observations.
+    coefficients = [(-1.0) ** j * (j - 1) / j for j in range(2, 22)]
+    remainder[small] = ratio[small] ** 2 * np.polynomial.polynomial.polyval(ratio[small], coefficients)
+    u = size / start
+    integral = size * (remainder + (_NEGATIVE_BINOMIAL_RECURRENCE_CUTOFF / start) * ratio / (1 + ratio))
+    differences = [-np.expm1(-j * log_ratio) for j in range(1, 8)]
+    d1, d2, d3, d4, d5, d6, d7 = differences
+    return (
+        integral
+        + u / 2 * (d1 - u * d2)
+        + u / start / 12 * (d2 - 2 * u * d3)
+        - u * (1 / start) ** 3 / 120 * (d4 - 4 * u * d5)
+        + u * (1 / start) ** 5 / 252 * (d6 - 6 * u * d7)
+    )
+
+
+def _negative_binomial_information(parameters: dict[str, t.Any], x: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """Evaluate observed information in log-size and logit-probability coordinates.
+
+    Args:
+        parameters: Fitted negative-binomial size n and success probability p.
+        x: Observed nonnegative integer counts.
+        w: Integer frequency weights for the observed counts.
+
+    Returns:
+        Exact transformed likelihood Hessian, including the score term from the
+        log-size transformation at the numerically fitted point.
+    """
+    size, probability = float(parameters["n"]), float(parameters["p"])
+    total = float(np.sum(w))
+    count_sum = float(np.dot(w, x))
+    # n^2*(trigamma(n)-trigamma(n+x)) - n*(digamma(n+x)-digamma(n))
+    # equals -sum((k/n)/(1+k/n)^2, k=0..x-1). Evaluate the bounded
+    # recurrence, then use a cancellation-resistant integral and endpoint
+    # corrections instead of subtracting nearly equal special-function values.
+    cutoff = min(int(np.max(x)), _NEGATIVE_BINOMIAL_RECURRENCE_CUTOFF)
+    offsets = np.arange(cutoff) / size
+    cumulative = np.concatenate(([0.0], np.cumsum(offsets / (1 + offsets) ** 2)))
+    small = x <= cutoff
+    curvature = np.empty(x.shape, dtype=float)
+    curvature[small] = -cumulative[x[small].astype(int)]
+    if np.any(~small):
+        curvature[~small] = -cumulative[-1] - _negative_binomial_tail_sum(size, x[~small])
+    size_curvature = float(np.dot(w, curvature)) - size * total * np.log(probability)
+    cross = -total * size * (1 - probability)
+    return np.array(
+        [
+            [size_curvature, cross],
+            [cross, probability * (1 - probability) * (total * size + count_sum)],
+        ]
+    )
+
 
 def _parameter_names(family: type[t.Any], parameters: dict[str, t.Any], threshold: float) -> tuple[str, ...]:
     """Choose identifiable continuous parameters, excluding known constants.
