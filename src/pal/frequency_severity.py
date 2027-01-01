@@ -26,17 +26,27 @@ from __future__ import annotations
 
 import typing as t
 from collections.abc import Callable
-from copy import copy
 
 import numpy as np
 import numpy.typing as npt
 
 from . import distributions
+from ._array_functions import (
+    aligned_inputs,
+    container_operand,
+    evaluate,
+    is_elementwise,
+    is_lookup,
+    map_operand,
+    requires_host,
+    split_output,
+)
 from ._maths import asnumpy, scalar_or_array, to_backend, xp
 from ._value_arrays import host_values, stochastic_array
 from .config import config
 from .couplings import ProteusStochasticVariable as _ProteusStochasticVariable
 from .couplings import couple_stochastic_results, validate_stochastic_axes
+from .distributions.base import _distribution_of_events
 from .qmc import RandomizedQMCGenerator
 from .stochastic_scalar import (
     StochasticScalar,
@@ -191,22 +201,7 @@ class FrequencySeverityModel:
 
         severity_distribution = self.sev_dist
         if any(isinstance(value, StochasticScalar) for value in self.sev_dist._params.values()):
-            # Each claim receives the parameter value of its simulation.
-            # Temporary claim-indexed scalars must not be coupled with the
-            # original simulation-indexed parameters.
-            severity_distribution = copy(self.sev_dist)
-            severity_distribution._params = {
-                name: (
-                    StochasticScalar(
-                        value.values[asnumpy(event_indices) if host_values(value.values) else event_indices]
-                    )
-                    if isinstance(value, StochasticScalar) and value.n_sims != 1
-                    else value.values[0]
-                    if isinstance(value, StochasticScalar)
-                    else value
-                )
-                for name, value in self.sev_dist._params.items()
-            }
+            severity_distribution = _distribution_of_events(self.sev_dist, event_indices)
 
         quantiles = severity_distribution.invcdf(StochasticScalar(uniforms))
         return quantiles.values if isinstance(quantiles, StochasticScalar) else stochastic_array(quantiles)
@@ -278,21 +273,9 @@ class FrequencySeverityModel:
         severity_distribution = self.sev_dist
         if stochastic_params:
             # Generate one severity per claim, using the parameter values of that
-            # claim's simulation. Do not modify the reusable distribution instance.
-            severity_distribution = copy(self.sev_dist)
+            # claim's simulation.
             sample_indices = event_indices if total_events else xp.asarray([0], dtype=int)
-            severity_distribution._params = {
-                name: (
-                    StochasticScalar(
-                        param.values[asnumpy(sample_indices) if host_values(param.values) else sample_indices]
-                    )
-                    if isinstance(param, StochasticScalar) and param.n_sims != 1
-                    else param.values[0]
-                    if isinstance(param, StochasticScalar)
-                    else param
-                )
-                for name, param in severity_params.items()
-            }
+            severity_distribution = _distribution_of_events(self.sev_dist, sample_indices)
 
         # Draw once even when there are no events to preserve nonnumeric severity types.
         sev = severity_distribution.generate(max(1, total_events), rng)
@@ -389,17 +372,25 @@ class FreqSevSims(_ProteusStochasticVariable):
         """
         return "Simulation Index\n" + str(self.sim_index) + "\n Values\n" + str(self.values)
 
-    def _reorder_sims(self, new_order: t.Sequence[int]) -> None:
+    def _reorder_sims(self, new_order: t.Sequence[int], reordered: dict[int, t.Any] | None = None) -> None:
         """Reorder simulations according to the given order.
 
         This method updates the simulation indices to match the new order.
 
         Args:
             new_order: A sequence of integers representing the new order of simulations.
+            reordered: Replacements for simulation indices shared within the coupling
+                group, by the identity of the original index.
         """
+        original = id(self.sim_index)
+        if reordered is not None and original in reordered:
+            self.sim_index = reordered[original]
+            return
         reverse_ordering = xp.empty(len(new_order), dtype=int)
         reverse_ordering[new_order] = xp.arange(len(new_order), dtype=int)
         self.sim_index = reverse_ordering[self.sim_index]
+        if reordered is not None:
+            reordered[original] = self.sim_index
 
     def __getitem__(self, sim_index: int) -> StochasticScalar:
         """Returns the values of the simulation with the given simulation index.
@@ -789,12 +780,12 @@ class FreqSevSims(_ProteusStochasticVariable):
             couple_stochastic_results(coupled_outputs, sources, n_sims=self.n_sims)
         return tuple(outputs) if len(outputs) > 1 else outputs[0]
 
-    def __array_function__(self, func: Callable[..., t.Any], _: t.Any, args: t.Any, kwargs: t.Any) -> t.Any:
+    def __array_function__(self, func: Callable[..., t.Any], types: t.Any, args: t.Any, kwargs: t.Any) -> t.Any:
         """Dispatch supported array functions without mixing claim and scenario axes.
 
         Args:
             func: Array function to dispatch.
-            _: Types participating in NumPy dispatch; unused by PAL's implementation.
+            types: Types participating in NumPy dispatch.
             args: Positional arguments supplied by the caller or NumPy dispatch.
             kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
 
@@ -803,34 +794,41 @@ class FreqSevSims(_ProteusStochasticVariable):
 
         Raises:
             NotImplementedError: If the requested function is unsupported.
-            TypeError: If out is duplicated or cannot represent the result.
-            ValueError: If output shape or event alignment is incompatible.
+            TypeError: If out cannot represent the result, or events form a lookup table
+                for other values.
+            ValueError: If output shape or event alignment is incompatible, or events
+                would be modified in place.
         """
-        supported = (np.where, np.sum, np.array_equal, np.minimum, np.maximum, np.mean, np.round)
-        if func not in supported:
+        if func not in (np.where, np.sum, np.array_equal, np.mean) and not is_elementwise(func, args, kwargs):
             raise NotImplementedError(f"Function {func.__name__} not supported")
+        # Containers apply elementwise functions to each of their entries.
+        container = container_operand(func, args, kwargs)
+        if container is not None:
+            return container.__array_function__(func, types, args, kwargs)
+        if func is np.nan_to_num and not kwargs.get("copy", args[1] if len(args) > 1 else True):
+            raise ValueError("np.nan_to_num(copy=False) would mutate stochastic values without a controlled operation")
 
-        kwargs = dict(kwargs)
-        output_index = 2 if func is np.round else 3 if func in (np.sum, np.mean) else None
-        has_keyword_out = "out" in kwargs
-        output = kwargs.pop("out", None)
-        if output_index is not None and len(args) > output_index:
-            if has_keyword_out:
-                raise TypeError("out= was supplied both positionally and by keyword")
-            output = args[output_index]
-            args = (*args[:output_index], None, *args[output_index + 1 :])
+        args, kwargs, output = split_output(func, args, kwargs)
+        aligned = aligned_inputs(func, args, kwargs)
+        lookup = is_lookup(func, args, kwargs)
+        if lookup:
+            events = next((value for value in aligned if isinstance(value, FreqSevSims)), None)
+            if events is None:
+                raise TypeError(f"np.{func.__name__} cannot use event values as a lookup table for other values")
+            if events is not self:
+                return events.__array_function__(
+                    func, types, args, {**kwargs, "out": output} if output is not None else kwargs
+                )
         if func is not np.array_equal:
-            self._validate_event_layout(*args, output)
-        sources = (
+            self._validate_event_layout(*(aligned or args), output)
+        sources = aligned or (
             self,
             *(value for value in (*args, *kwargs.values()) if isinstance(value, _ProteusStochasticVariable)),
         )
         target = (output,) if isinstance(output, _ProteusStochasticVariable) else ()
         if func is not np.array_equal:
             validate_stochastic_axes((*sources, *target), n_sims=self.n_sims)
-        preserving = func in (np.where, np.minimum, np.maximum, np.round)
-        if func is np.where and len(args) != 3:
-            preserving = False
+        preserving = bool(aligned)
         if isinstance(output, _ProteusStochasticVariable) and (not preserving or not isinstance(output, FreqSevSims)):
             raise ValueError("Event-wise out= requires an event-aligned FreqSevSims result")
 
@@ -847,10 +845,7 @@ class FreqSevSims(_ProteusStochasticVariable):
             backend.copyto(output, mean_value, casting="same_kind")
             return output
 
-        host = host_values(self.values) or any(
-            host_values(value.values if isinstance(value, (FreqSevSims, StochasticScalar)) else value)
-            for value in (*args, *kwargs.values())
-        )
+        host = any(requires_host(value) for value in (self, *args, *kwargs.values()))
 
         def prepare(value: t.Any) -> t.Any:
             """Prepare operands for NumPy dispatch while preserving their simulation alignment.
@@ -861,15 +856,19 @@ class FreqSevSims(_ProteusStochasticVariable):
             Returns:
                 Operand array or value prepared on the appropriate backend.
             """
-            if isinstance(value, (FreqSevSims, StochasticScalar)):
+            if lookup and isinstance(value, StochasticScalar):
+                # The entries of a table are not simulations of the events.
+                return asnumpy(value.values) if host else value.values
+            # Limits follow the simulations, as in np.minimum and np.maximum.
+            if isinstance(value, (FreqSevSims, StochasticScalar)) or func in (np.clip, np.isclose):
                 return self._extract_array_for_ufunc(value, host)
             return asnumpy(value) if host and isinstance(value, xp.ndarray) else value if host else to_backend(value)
 
-        parsed_args = tuple(prepare(value) for value in args)
-        parsed_kwargs = {key: prepare(value) for key, value in kwargs.items()}
+        parsed_args = tuple(map_operand(prepare, value) for value in args)
+        parsed_kwargs = {key: map_operand(prepare, value) for key, value in kwargs.items()}
         if func is np.where:
             parsed_args = ((np if host else xp).asarray(parsed_args[0]), *parsed_args[1:])
-        result = func(*parsed_args, **parsed_kwargs)
+        result = evaluate(func, parsed_args, parsed_kwargs)
         if preserving and getattr(result, "ndim", None) == 1 and len(result) != len(self.values):
             raise ValueError("Event-wise result has incompatible event count")
         if output is not None:

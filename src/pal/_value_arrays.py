@@ -78,3 +78,48 @@ def host_values(values: t.Any) -> bool:
         except (TypeError, ValueError):
             return True
     return False
+
+
+def average_over_ties(values: npt.NDArray[t.Any], by_rank: npt.NDArray[t.Any]) -> npt.NDArray[t.Any]:
+    """Assign a quantity defined for each rank to values, averaging it over ties.
+
+    Tied values have no order of their own. Without averaging, the quantity they
+    receive would depend on the order in which the simulations are stored.
+
+    Args:
+        values: One-dimensional array of values to rank.
+        by_rank: Quantity for each rank, starting with the smallest value.
+
+    Returns:
+        Quantity for each value, in the order of the values.
+    """
+    backend = t.cast(t.Any, np if isinstance(values, np.ndarray) else xp)
+    order = backend.argsort(values)
+    ordered = values[order]
+    changes = ordered[1:] != ordered[:-1]
+    quantities = backend.asarray(by_rank, dtype=float)
+    if not bool(backend.all(changes)):
+        group = backend.zeros(len(values), dtype=int)
+        group[1:] = backend.cumsum(changes)
+        quantities = (backend.bincount(group, weights=quantities) / backend.bincount(group))[group]
+    result = backend.empty(len(values), dtype=float)
+    result[order] = quantities
+    return t.cast(npt.NDArray[t.Any], result)
+
+
+def whole_positions(values: npt.NDArray[t.Any]) -> npt.NDArray[t.Any]:
+    """Convert simulated positions to integers without rounding them.
+
+    Args:
+        values: Simulation positions, which may be stored as floating-point numbers.
+
+    Returns:
+        The positions as integers.
+
+    Raises:
+        IndexError: If a position is not a finite whole number.
+    """
+    kind = values.dtype.kind
+    if kind not in "iuf" or (kind == "f" and not bool(xp.all(xp.isfinite(values) & (values == xp.floor(values))))):
+        raise IndexError("Simulation positions must be whole numbers, unlike masks and the ranks of some tied values")
+    return t.cast(npt.NDArray[t.Any], values.astype(int))

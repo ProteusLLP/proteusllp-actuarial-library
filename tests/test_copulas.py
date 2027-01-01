@@ -425,11 +425,11 @@ def test_mm1_copula(delta_matrix: list[list[float]], theta: float):
 
 @pytest.mark.parametrize("n_margins", [2, 5])
 def test_apply_copula_matches_independent_rank_reference(n_margins: int):
-    """Match the original rank transformation, including ties, on both backends."""
+    """Match the original rank transformation, including tied samples, on both backends."""
     n_sims = 13
-    raw_variables = [
-        np.array([(7 * i + j * j + 3 * j) % (5 + i) for j in range(n_sims)], dtype=float) for i in range(n_margins)
-    ]
+    # Multiples of i + 2 modulo a prime are distinct. Tied variables are ordered
+    # at random, see test_copula_ties.py.
+    raw_variables = [np.array([(i + 2) * j % n_sims for j in range(n_sims)], dtype=float) for i in range(n_margins)]
     raw_samples = [
         np.array([(3 * j + i * i + (j // 2)) % (7 + i) for j in range(n_sims)], dtype=float) for i in range(n_margins)
     ]
@@ -505,7 +505,7 @@ def test_apply_copula_reorders_coupled_frequency_severity_indices():
     """Event-to-simulation indices follow the same permutation as aggregates."""
     from pal.frequency_severity import FreqSevSims
 
-    events = FreqSevSims([0, 0, 2, 3, 3, 4], [10.0, 20.0, 30.0, 2.0, 5.0, 40.0], 5)
+    events = FreqSevSims([0, 0, 2, 3, 3, 4], [10.0, 21.0, 30.0, 2.0, 5.0, 40.0], 5)
     aggregate = events.aggregate()
     samples = [
         StochasticScalar([0.9, 0.1, 0.7, 0.4, 0.3]),
@@ -513,7 +513,7 @@ def test_apply_copula_reorders_coupled_frequency_severity_indices():
     ]
 
     # Attach events to the *reordered* margin, as in a compound-loss copula.
-    events2 = FreqSevSims([0, 0, 1, 3, 4], [1.0, 4.0, 5.0, 7.0, 9.0], 5)
+    events2 = FreqSevSims([0, 0, 1, 3, 4], [1.0, 3.0, 5.0, 7.0, 9.0], 5)
     other = events2.aggregate()
     other_before = host_values(other).copy()
     left_ranks = np.empty(5, dtype=int)
