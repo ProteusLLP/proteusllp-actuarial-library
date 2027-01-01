@@ -612,7 +612,7 @@ def test_simulated_rank_correlations_match_the_targets_used_to_build_the_copula(
         ]
     )
     copula = StudentsTCopula.from_spearman_rho_matrix(target, dof, repair="none")
-    sample = copula.generate(300_000)
+    sample = copula.generate(300_000, create_random_generator(20261108))
     columns = [host_values(sample[i]) for i in range(4)]
     measured = scipy.stats.spearmanr(np.column_stack(columns))[0]
     assert_allclose(measured, target, atol=5e-3)

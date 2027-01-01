@@ -17,7 +17,7 @@ import numpy.typing as npt
 from numpy.lib.mixins import NDArrayOperatorsMixin
 
 from pal._compat import Self
-from pal._maths import asnumpy, to_backend
+from pal._maths import asnumpy
 from pal.config import Config
 
 
@@ -82,8 +82,10 @@ def couple_stochastic_results(
     claim-level parameter temporaries must not be passed as inputs: a
     FreqSevSims result has the original simulation axis, not the claim axis.
 
-    The first input's existing group is retained when possible. Groups hold
-    weak references, so linking outputs does not prolong temporary lifetimes.
+    The largest existing group is retained, so combining a new variable with an
+    established model does not revisit every variable already in that model.
+    Groups hold weak references, so linking outputs does not prolong temporary
+    lifetimes.
 
     Args:
         results: Completed stochastic results on the original simulation axis.
@@ -110,9 +112,34 @@ def couple_stochastic_results(
     participants = tuple(
         variable for variable in (*sources, *output_leaves) if target_n == 1 or not _is_scalar_constant(variable)
     )
-    anchor = participants[0].coupled_variable_group
-    for variable in participants:
-        anchor.merge(variable.coupled_variable_group)
+    merge_coupling_groups(participants)
+
+
+def merge_coupling_groups(variables: t.Iterable[ProteusStochasticVariable]) -> None:
+    """Merge the coupling groups of variables into the largest of them.
+
+    Every member of the other groups has to be moved. A model which adds many
+    variables to a running total therefore moves each of them once, instead of
+    moving all variables coupled to the total at every step.
+
+    Args:
+        variables: Variables whose groups are to be merged, at least one.
+    """
+    groups = {id(variable.coupled_variable_group): variable.coupled_variable_group for variable in variables}
+    largest = max(groups.values(), key=len)
+    for group in groups.values():
+        largest.merge(group)
+
+
+def _empty_coupling_group() -> CouplingGroup:
+    """Create a group with no members, for copied or unpickled variables to join.
+
+    Returns:
+        Coupling group containing no variables.
+    """
+    group = CouplingGroup.__new__(CouplingGroup)
+    group._refs = weakref.WeakValueDictionary()  # pyright: ignore[reportPrivateUsage]
+    return group
 
 
 class CouplingGroup:
@@ -172,6 +199,18 @@ class CouplingGroup:
         # yield live objects only
         yield from self._refs.values()
 
+    def __reduce__(self) -> tuple[t.Callable[[], CouplingGroup], tuple[()]]:
+        """Copy or pickle the group without its members.
+
+        Members are weakly referenced, so copying them here would leave the
+        new group tracking the original variables. Each copied variable joins
+        the new group itself, see ProteusStochasticVariable.__setstate__.
+
+        Returns:
+            Factory for an empty group, and its arguments.
+        """
+        return _empty_coupling_group, ()
+
     def merge(self, other: CouplingGroup) -> None:
         """Merge another coupling group into this one.
 
@@ -185,6 +224,20 @@ class CouplingGroup:
             var.coupled_variable_group = self
             self.add(var)
         return
+
+    def reorder(self, new_order: t.Any) -> None:
+        """Reorder the simulations of every variable in the group.
+
+        Args:
+            new_order: Permutation of simulation positions to apply.
+        """
+        # Event results derived from one another share their simulation index,
+        # which is reordered once and stays shared. Keys are the identities of
+        # the arrays to replace. They cannot be reused by a new array before
+        # their last use, because the members hold every array until then.
+        reordered: dict[int, t.Any] = {}
+        for variable in tuple(self):
+            variable._reorder_sims(new_order, reordered)  # type: ignore[misc]  # pyright: ignore[reportPrivateUsage]
 
 
 class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
@@ -208,6 +261,30 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
         """Initialize stochastic variable with new coupling group."""
         self._uid = next(Config._uid_counter)  # type: ignore[misc]
         self.coupled_variable_group = CouplingGroup(self)
+
+    def __getstate__(self) -> dict[str, t.Any]:
+        """Return the state to copy or pickle, without the variable's identity.
+
+        Returns:
+            Instance attributes other than the unique identifier.
+        """
+        state = vars(self).copy()
+        state.pop("_uid", None)
+        return state
+
+    def __setstate__(self, state: dict[str, t.Any]) -> None:
+        """Restore a copied or unpickled variable as a member of its coupling group.
+
+        A shallow copy receives the original's group and stays aligned with it.
+        Deep copies and unpickled variables receive a new group, shared only by
+        variables of the same group copied or pickled in the same operation.
+
+        Args:
+            state: Attributes returned by __getstate__.
+        """
+        vars(self).update(state)
+        self._uid = next(Config._uid_counter)  # type: ignore[misc]
+        self.coupled_variable_group.add(self)
 
     def __array__(self, dtype: t.Any = None, copy: bool | None = None) -> npt.NDArray[t.Any]:
         """Return the underlying numpy array for compatibility with numpy functions.
@@ -463,20 +540,8 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
             The elementwise floor quotient and remainder of self divided by other,
             with both results coupled to the stochastic operands.
         """
-        # Validate both scenario axes before the operation or any group merge.
-        if isinstance(other, ProteusStochasticVariable):
-            validate_stochastic_axes((self, other))
-        other_values = other.values if isinstance(other, ProteusStochasticVariable) else to_backend(other)
-        q_values, r_values = np.divmod(self.values, other_values)
-
-        # Create result objects
-        quotient = type(self)(q_values)  # type: ignore[assignment]
-        remainder = type(self)(r_values)  # type: ignore[assignment]
-
-        sources = (self, other) if isinstance(other, ProteusStochasticVariable) else (self,)
-        couple_stochastic_results((quotient, remainder), sources)
-
-        return quotient, remainder  # type: ignore[return-value]
+        # The operators pair the simulations of events with those of scalars.
+        return self // other, self % other
 
     def __rdivmod__(self, other: t.Any) -> tuple[Self, Self]:
         """Right combined quotient and remainder returning tuple of same types.
@@ -488,20 +553,7 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
             The elementwise floor quotient and remainder of other divided by self,
             with both results coupled to the stochastic operands.
         """
-        # Validate both scenario axes before the operation or any group merge.
-        if isinstance(other, ProteusStochasticVariable):
-            validate_stochastic_axes((self, other))
-        other_values = other.values if isinstance(other, ProteusStochasticVariable) else to_backend(other)
-        q_values, r_values = np.divmod(other_values, self.values)
-
-        # Create result objects
-        quotient = type(self)(q_values)  # type: ignore[assignment]
-        remainder = type(self)(r_values)  # type: ignore[assignment]
-
-        sources = (self, other) if isinstance(other, ProteusStochasticVariable) else (self,)
-        couple_stochastic_results((quotient, remainder), sources)
-
-        return quotient, remainder  # type: ignore[return-value]
+        return other // self, other % self
 
     def __pos__(self) -> Self:
         """Unary positive operation returning instance of same type.
@@ -671,11 +723,13 @@ class ProteusStochasticVariable(NDArrayOperatorsMixin, ABC):
     # ===================
 
     # Private methods for internal use
-    def _reorder_sims(self, new_order: t.Sequence[int]) -> None:
+    def _reorder_sims(self, new_order: t.Sequence[int], reordered: dict[int, t.Any] | None = None) -> None:
         """Reorder the simulations using the supplied permutation.
 
         Args:
             new_order: Permutation of simulation positions to apply.
+            reordered: Replacements for arrays shared within the coupling group, by
+                the identity of the original array.
 
         Raises:
             NotImplementedError: If the concrete variable does not implement reordering.

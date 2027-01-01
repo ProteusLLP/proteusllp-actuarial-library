@@ -105,6 +105,16 @@ def test_ranks():
     assert_array_equal(ranks.values, [2, 1, 3, 0, 4])
 
 
+def test_fractional_positions_are_rejected():
+    """Positions are not truncated, while whole numbers stored as floats are accepted."""
+    x = StochasticScalar([5, 2, 8, 2])
+    assert_array_equal(x[StochasticScalar([2.0, 0.0])], [8, 5])
+    with pytest.raises(IndexError, match="whole numbers"):
+        x[x.ranks]
+    with pytest.raises(IndexError, match="whole numbers"):
+        x[StochasticScalar([1.0, np.nan])]
+
+
 def test_tolist():
     """Test converting to list."""
     x = StochasticScalar([1, 2, 3])

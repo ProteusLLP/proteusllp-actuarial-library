@@ -703,10 +703,6 @@ class InverseBurr(_SeverityFit):
             loc: Location parameter.
         """
         super().__init__(power=power, shape=shape, scale=scale, loc=loc)
-        self._power = power
-        self._shape = shape
-        self._scale = scale
-        self._loc = loc
 
     def _probability_terms(self, x: t.Any, index: int, *, logarithmic: bool) -> t.Any:
         """Evaluate the selected probability kernel while preserving stochastic coupling.
@@ -805,17 +801,18 @@ class InverseBurr(_SeverityFit):
         Returns:
             Inverse Burr quantiles at u.
         """
+        power, shape, scale, loc = self._params.values()
         # Transform quantile u using shape parameter
-        u_transformed = np.float_power(u, (-1 / self._shape))
+        u_transformed = np.float_power(u, (-1 / shape))
 
         # Calculate intermediate term for power transformation
         power_base = u_transformed - 1
 
         # Apply inverse power transformation
-        power_transformed = np.float_power(power_base, (-1 / self._power))
+        power_transformed = np.float_power(power_base, (-1 / power))
 
         # Scale and translate the result
-        return self._scale * power_transformed + self._loc  # type: ignore[no-any-return]
+        return scale * power_transformed + loc  # type: ignore[no-any-return]
 
 
 class InverseParalogistic(_SeverityFit):

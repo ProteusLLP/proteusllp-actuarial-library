@@ -10,6 +10,7 @@ import pytest
 
 from pal import FreqSevSims, StochasticScalar
 from pal._maths import asnumpy, create_random_generator
+from pal.copulas import apply_copula
 from pal.couplings import couple_stochastic_results
 from pal.distributions import Gamma, HyperGeometric, Normal
 from pal.hyperexponential import HyperExponential
@@ -28,6 +29,34 @@ def test_shared_helper_links_multiple_outputs_and_upstream_ancestry() -> None:
     couple_stochastic_results((left, right), (upstream, second), n_sims=3)
 
     assert all(item.coupled_variable_group is original_group for item in (first, upstream, second, left, right))
+
+
+@pytest.mark.parametrize("new_variable_first", [True, False])
+def test_new_variable_joins_the_larger_group_in_either_operand_order(new_variable_first: bool) -> None:
+    """Merging an established model into each new variable would cost quadratic time."""
+    base = StochasticScalar([1.0, 2.0, 3.0])
+    model = [base, base * 2, base + 1, base - 1]
+    model_group = base.coupled_variable_group
+    new = StochasticScalar([4.0, 5.0, 6.0])
+
+    result = new + model[-1] if new_variable_first else model[-1] + new
+
+    assert all(item.coupled_variable_group is model_group for item in (*model, new, result))
+    assert len(model_group) == len(model) + 2
+
+
+def test_copula_reorders_everything_coupled_through_a_new_first_operand() -> None:
+    first = StochasticScalar([1.0, 2.0, 3.0, 4.0])
+    base = StochasticScalar([10.0, 20.0, 30.0, 40.0])
+    doubled = base * 2
+    new = StochasticScalar([5.0, 1.0, 4.0, 2.0])
+    total = new + doubled
+
+    apply_copula([first, base], [StochasticScalar([1.0, 2.0, 3.0, 4.0]), StochasticScalar([4.0, 3.0, 2.0, 1.0])])
+
+    np.testing.assert_array_equal(asnumpy(base.values), [40.0, 30.0, 20.0, 10.0])
+    np.testing.assert_array_equal(asnumpy(new.values), [2.0, 4.0, 1.0, 5.0])
+    np.testing.assert_array_equal(asnumpy(total.values), asnumpy(new.values) + 2 * asnumpy(base.values))
 
 
 def test_shared_helper_rejects_late_result_axis_failure_atomically() -> None:

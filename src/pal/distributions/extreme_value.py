@@ -393,9 +393,6 @@ class InverseWeibull(_SeverityFit):
             loc: Location parameter.
         """
         super().__init__(shape=shape, scale=scale, loc=loc)
-        self._shape = shape
-        self._scale = scale
-        self._loc = loc
 
     def _probability_terms(self, x: t.Any, index: int, *, logarithmic: bool) -> t.Any:
         """Evaluate the selected probability kernel while preserving stochastic coupling.
@@ -493,7 +490,8 @@ class InverseWeibull(_SeverityFit):
         Returns:
             Inverse Weibull quantiles at u.
         """
-        return self._loc + self._scale * (-1 / np.log(u)) ** (1 / self._shape)  # type: ignore[return-value]
+        shape, scale, loc = self._params.values()
+        return loc + scale * (-1 / np.log(u)) ** (1 / shape)  # type: ignore[return-value]
 
 
 class GEV(_SeverityFit):

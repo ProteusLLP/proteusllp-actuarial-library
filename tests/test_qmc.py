@@ -1,16 +1,20 @@
 """Statistical and integration tests for PAL's randomized QMC mode."""
 
+import math
+from decimal import Decimal, localcontext
+
 import numpy as np
 import pytest
 from scipy import stats
 
 from pal import StochasticScalar, config, set_random_seed
+from pal import qmc as pal_qmc
 from pal._maths import asnumpy, create_random_generator, xp
 from pal.config import SamplingMethod, set_sampling_method, start_new_sampling_block
-from pal.copulas import GaussianCopula
+from pal.copulas import FrankCopula, GaussianCopula
 from pal.distributions import Binomial, Exponential, Gamma, GeneralizedInverseGaussian, Normal, Poisson, Uniform
 from pal.frequency_severity import FrequencySeverityModel
-from pal.qmc import RandomizedQMCGenerator
+from pal.qmc import _LOGSERIES_TABLE_SIZE, LOGSERIES_INVERSION_MAX_THETA, RandomizedQMCGenerator
 
 
 @pytest.fixture(autouse=True)
@@ -298,3 +302,234 @@ def test_sobol_memory_is_linear_in_paths_not_dimensions():
     block = rng._streams[n]
     assert block.nbytes < 6 * n + 32 * 4096
     assert not hasattr(block, "points")
+
+
+COUNT_DISTRIBUTIONS = [
+    pytest.param("poisson", (mean,), stats.poisson(mean), id=f"poisson-{mean}") for mean in (0.0, 1e-3, 3.0, 900.0)
+] + [
+    pytest.param("negative_binomial", (5, 0.4), stats.nbinom(5, 0.4), id="negative-binomial"),
+    pytest.param("negative_binomial", (0.2, 0.01), stats.nbinom(0.2, 0.01), id="negative-binomial-heavy"),
+    pytest.param("binomial", (10, 0.3), stats.binom(10, 0.3), id="binomial"),
+    pytest.param("binomial", (10, 1.0), stats.binom(10, 1.0), id="binomial-certain"),
+    pytest.param("hypergeometric", (20, 30, 10), stats.hypergeom(50, 20, 10), id="hypergeometric"),
+    # At least one success is certain, so the support does not start at zero.
+    pytest.param("hypergeometric", (8, 2, 5), stats.hypergeom(10, 8, 5), id="hypergeometric-positive-minimum"),
+    pytest.param("logseries", (0.6,), stats.logser(0.6), id="logarithmic-series"),
+]
+
+
+@pytest.mark.parametrize("n", [4, 4096])
+@pytest.mark.parametrize(("method", "parameters", "reference"), COUNT_DISTRIBUTIONS)
+def test_count_quantiles_match_scipy(method, parameters, reference, n):
+    """Fixed-parameter counts equal SciPy's quantiles whether or not a table is worthwhile."""
+    draws = asnumpy(getattr(RandomizedQMCGenerator(seed=19), method)(*parameters, size=n))
+    uniforms = asnumpy(RandomizedQMCGenerator(seed=19).random(n))
+    assert np.issubdtype(draws.dtype, np.integer)
+    np.testing.assert_array_equal(draws, reference.ppf(np.clip(uniforms, np.nextafter(0.0, 1.0), None)))
+
+
+@pytest.mark.parametrize(("method", "parameters", "reference"), COUNT_DISTRIBUTIONS)
+def test_count_quantiles_at_extreme_sobol_coordinates(monkeypatch, method, parameters, reference):
+    """The end points of the Sobol grid give the same counts as SciPy's quantiles."""
+    if xp is not np:
+        pytest.skip("cuRAND coordinates are midpoints and never reach these end points")
+    uniforms = np.repeat([0.0, 2.0**-32, 0.5, 1 - 2.0**-32], 1024)
+    generator = RandomizedQMCGenerator(seed=1)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: uniforms)
+    draws = getattr(generator, method)(*parameters, size=len(uniforms))
+    expected = reference.ppf(np.clip(uniforms, np.nextafter(0.0, 1.0), None))
+    if method == "poisson" and parameters == (900.0,):
+        # Older SciPy versions give 21 here; direct high-precision summation gives 38.
+        expected[uniforms == 0] = 38
+    np.testing.assert_array_equal(draws, expected)
+
+
+def test_poisson_zero_coordinate_matches_high_precision_quantile(monkeypatch):
+    """A tabulated CDF underflows at 47 claims; summing 60-digit terms gives a quantile of 38."""
+    if xp is not np:
+        pytest.skip("cuRAND coordinates are midpoints and never equal zero")
+    generator = RandomizedQMCGenerator(seed=1)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: np.zeros(shape))
+    assert np.all(generator.poisson(900.0, size=4096) == 38)
+
+
+def test_fixed_parameter_counts_do_not_search_quantiles_per_simulation(monkeypatch):
+    """The CPU cost of fixed-parameter counts must not include one SciPy search per draw."""
+    if xp is not np:
+        pytest.skip("concerns the CPU implementation")
+    sizes = []
+    original = stats.poisson.ppf
+    monkeypatch.setattr(stats.poisson, "ppf", lambda q, *args: sizes.append(np.size(q)) or original(q, *args))
+    RandomizedQMCGenerator(seed=3).poisson(3.0, size=4096)
+    assert max(sizes) == 1
+    # Scenario-dependent parameters have no common table.
+    RandomizedQMCGenerator(seed=3).poisson(np.linspace(1.0, 5.0, 4096), size=4096)
+    assert max(sizes) == 4096
+
+
+@pytest.mark.parametrize("theta", [3.0, 8.0, 8.5, 12.0, 20.0, 30.0, 50.0])
+def test_frank_copula_under_rqmc(theta):
+    """Every positive theta samples, although SciPy's quantile search fails near one."""
+    set_sampling_method(SamplingMethod.RQMC)
+    set_random_seed(5)
+    copula = FrankCopula(theta, dimension=2)
+    first, second = (asnumpy(margin.values) for margin in copula.generate(2**15))
+    for margin in (first, second):
+        assert np.mean(margin) == pytest.approx(0.5, abs=0.001)
+        assert stats.kstest(margin, "uniform").statistic < 0.005
+    assert stats.kendalltau(first, second).statistic == pytest.approx(copula.kendall_tau(), abs=0.003)
+    for level in (0.1, 0.5, 0.9):
+        joint = np.mean((first <= level) & (second <= level))
+        assert joint == pytest.approx(float(copula.cdf([level, level])), abs=0.003)
+
+
+def test_logarithmic_series_table_reaches_every_draw_up_to_its_stated_limit():
+    """The largest Sobol coordinate must be covered at the theta where Frank changes sampler."""
+    p = -np.expm1(-LOGSERIES_INVERSION_MAX_THETA)
+    # The mass beyond k is at most p**(k + 1) / ((k + 1) (1 - p) theta).
+    k = _LOGSERIES_TABLE_SIZE
+    omitted = p ** (k + 1) / ((k + 1) * (1 - p) * LOGSERIES_INVERSION_MAX_THETA)
+    assert omitted < 2.0**-33
+
+
+@pytest.mark.parametrize("size", [1, 4, 4096])
+def test_zero_poisson_coordinate_does_not_depend_on_subnormal_scipy_ppf(monkeypatch, size):
+    """Older SciPy inverses are inaccurate at the smallest positive probability."""
+    if xp is not np:
+        pytest.skip("CPU Sobol coordinates may equal zero")
+    original = stats.poisson.ppf
+    monkeypatch.setattr(
+        stats.poisson, "ppf", lambda q, *args: np.where(q == np.nextafter(0.0, 1.0), 21, original(q, *args))
+    )
+    generator = RandomizedQMCGenerator(seed=1)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: np.zeros(shape))
+    assert np.all(generator.poisson(900.0, size=size) == 38)
+
+
+@pytest.mark.parametrize("size", [1, 4096])
+@pytest.mark.parametrize("family", ["poisson", "binomial", "negative_binomial", "hypergeometric"])
+def test_zero_count_coordinates_against_decimal_mass_sums(monkeypatch, family, size):
+    """Direct 90-digit mass sums establish the subnormal quantile independently."""
+    if xp is not np:
+        pytest.skip("CPU Sobol coordinates may equal zero")
+    with localcontext() as context:
+        context.prec = 90
+        target = Decimal(2) ** -1074
+        if family == "poisson":
+            parameters = (900.0,)
+            mass = (-Decimal(900)).exp()
+
+            def ratio(k):
+                return Decimal(900) / (k + 1)
+        elif family == "binomial":
+            parameters = (1000, 0.8)
+            p = Decimal.from_float(0.8)
+            mass = (1 - p) ** 1000
+
+            def ratio(k):
+                return Decimal(1000 - k) * p / ((k + 1) * (1 - p))
+        elif family == "negative_binomial":
+            parameters = (1000, 0.1)
+            p = Decimal.from_float(0.1)
+            mass = p**1000
+
+            def ratio(k):
+                return Decimal(1000 + k) * (1 - p) / (k + 1)
+        else:
+            parameters = (1000, 1000, 1000)
+            mass = 1 / Decimal(math.comb(2000, 1000))
+
+            def ratio(k):
+                return Decimal(1000 - k) ** 2 / Decimal(k + 1) ** 2
+
+        expected, cumulative = 0, mass
+        while cumulative < target:
+            mass *= ratio(expected)
+            cumulative += mass
+            expected += 1
+    generator = RandomizedQMCGenerator(seed=1)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: np.zeros(shape))
+    np.testing.assert_array_equal(getattr(generator, family)(*parameters, size=size), np.full(size, expected))
+
+
+@pytest.mark.parametrize(
+    "parameters, expected",
+    [
+        # P(X = 0) = p**n already exceeds the smallest positive probability.
+        pytest.param((1, 1e-8), 0, id="certain-minimum"),
+        # P(X = 0) underflows, and the tail spans hundreds of millions of counts.
+        pytest.param((1000, 1e-6), None, id="wide-tail"),
+    ],
+)
+def test_zero_coordinate_of_a_wide_distribution_evaluates_few_probabilities(monkeypatch, parameters, expected):
+    """A zero coordinate must not sum the mass function over an enormous range."""
+    if xp is not np:
+        pytest.skip("CPU Sobol coordinates may equal zero")
+    generator = RandomizedQMCGenerator(seed=1)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: np.zeros(shape))
+    evaluated = []
+    original = stats.nbinom.logpmf
+
+    def recording_logpmf(counts, *args):
+        evaluated.append(np.size(counts))
+        assert sum(evaluated) < 10_000, "summed too many probabilities"
+        return original(counts, *args)
+
+    monkeypatch.setattr(stats.nbinom, "logpmf", recording_logpmf)
+    draw = int(generator.negative_binomial(*parameters, size=1)[0])
+    if expected is None:
+        # Any count below the quantile of the next Sobol coordinate is in the right stratum.
+        assert 0 < draw <= stats.nbinom.ppf(2.0**-32, *parameters)
+    else:
+        assert draw == expected
+
+
+def test_logseries_small_calls_reuse_a_small_bounded_table(monkeypatch):
+    """Repeated scalar sampling reuses the table on the active backend."""
+    generator = RandomizedQMCGenerator(seed=1)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: xp.full(shape, 0.5))
+    sizes = []
+    original = stats.logser.pmf
+    monkeypatch.setattr(stats.logser, "pmf", lambda k, p: sizes.append(len(k)) or original(k, p))
+    assert int(asnumpy(generator.logseries(0.6, size=1))[0]) == 1
+    calls = len(sizes)
+    first_table = generator._logseries_tables[0.6]
+    generator.logseries(0.6, size=1)
+    assert len(sizes) == calls
+    assert generator._logseries_tables[0.6] is first_table
+    assert max(sizes) < 128
+    for p in np.linspace(0.1, 0.9, 12):
+        generator.logseries(float(p), size=1)
+    assert len(generator._logseries_tables) <= 8
+    assert all(isinstance(table, xp.ndarray) for table in generator._logseries_tables.values())
+
+
+def test_zero_count_correction_broadcasts_scenario_parameters(monkeypatch):
+    """Only zero-coordinate scenarios use the log-PMF correction."""
+    if xp is not np:
+        pytest.skip("CPU Sobol coordinates may equal zero")
+    generator = RandomizedQMCGenerator(seed=1)
+    uniforms = np.array([0.0, 0.5, 0.0, 0.25])
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: uniforms)
+    np.testing.assert_array_equal(generator.poisson(np.array([900.0, 3.0, 900.0, 2.0]), size=4), [38, 3, 38, 1])
+
+
+def test_hypergeometric_downloads_each_gpu_parameter_only_once(monkeypatch):
+    """SciPy reuses the good counts already downloaded to form population sizes."""
+    if xp is np:
+        pytest.skip("requires device parameters")
+    good, bad, draws = (xp.asarray([10, 20, 30]) for _ in range(3))
+    generator = RandomizedQMCGenerator(seed=1)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: xp.full(shape, 0.5))
+    transfers = []
+    original = pal_qmc.asnumpy
+
+    def recording_host(value):
+        if isinstance(value, xp.ndarray):
+            transfers.append(id(value))
+        return original(value)
+
+    monkeypatch.setattr(pal_qmc, "asnumpy", recording_host)
+    result = generator.hypergeometric(good, bad, draws, size=3)
+    np.testing.assert_array_equal(asnumpy(result), stats.hypergeom.ppf(0.5, [20, 40, 60], [10, 20, 30], [10, 20, 30]))
+    assert all(transfers.count(id(parameter)) == 1 for parameter in (good, bad, draws))

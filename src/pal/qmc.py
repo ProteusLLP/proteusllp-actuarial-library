@@ -19,7 +19,17 @@ import scipy.special as scipy_special
 import scipy.stats as scipy_stats
 from scipy.stats import qmc
 
-from ._maths import asnumpy, special, to_backend, xp
+from ._maths import asnumpy, scalar_or_array, special, to_backend, xp
+
+# Sobol coordinates are multiples of 2**-32, or their midpoints on a GPU, so none
+# exceeds this probability.
+_HIGHEST_PROBABILITY = 1 - 2.0**-33
+# Tabulating this many logarithmic-series probabilities takes a few milliseconds.
+_LOGSERIES_TABLE_SIZE = 65536
+# The table reaches every Sobol draw while -log(1 - p) is at most this value.
+LOGSERIES_INVERSION_MAX_THETA = 8.0
+# Widest range of counts, from the minimum to the median, whose lower tail is summed.
+_MAX_SUMMED_COUNTS = 2**20
 
 
 @dataclasses.dataclass
@@ -46,6 +56,70 @@ class _Block:
     def nbytes(self) -> int:
         """Memory retained by direction tables, shifts and path indices."""
         return self.gray.nbytes + self.tables.nbytes + self.shifts.nbytes
+
+
+def _count_table(distribution: t.Any, n_draws: int, *parameters: t.Any) -> tuple[np.ndarray, np.ndarray] | None:
+    """Tabulate the CDF of a count distribution over every count a Sobol draw can reach.
+
+    Args:
+        distribution: SciPy discrete distribution to tabulate.
+        n_draws: Number of draws the table will serve.
+        *parameters: Scalar parameters of the distribution.
+
+    Returns:
+        Counts and their cumulative probabilities, or None if the parameters are
+        invalid or a table would cost more than separate quantile searches.
+    """
+    smallest = distribution.support(*parameters)[0]
+    largest = distribution.ppf(_HIGHEST_PROBABILITY, *parameters)
+    # Invalid parameters give NaN, which also fails this comparison.
+    if not largest - smallest < n_draws:
+        return None
+    # One further count allows for rounding between SciPy's quantiles and CDF.
+    counts = np.arange(int(smallest), int(largest) + 2)
+    return counts, distribution.cdf(counts, *parameters)
+
+
+def _smallest_count_quantile(distribution: t.Any, *parameters: t.Any) -> t.Any:
+    """Invert the smallest positive probability without CDF underflow.
+
+    Distributions spread over more than a million counts use SciPy's quantile,
+    because summing their lower tail could take minutes.
+
+    Args:
+        distribution: Unimodal count distribution supplying support, PMF and quantiles.
+        *parameters: Scalar parameters of the count distribution.
+
+    Returns:
+        The lower-tail count, or SciPy's result for invalid parameters or a very wide distribution.
+    """
+    lower = distribution.support(*parameters)[0]
+    upper = distribution.ppf(0.5, *parameters)
+    if not np.isfinite(lower) or not np.isfinite(upper):
+        return distribution.ppf(np.nextafter(0.0, 1.0), *parameters)
+    lower, upper = int(lower), int(upper)
+    support_minimum = lower
+    target = np.log(np.nextafter(0.0, 1.0))
+    if distribution.logpmf(support_minimum, *parameters) >= target:
+        return support_minimum
+    if upper - lower > _MAX_SUMMED_COUNTS:
+        return distribution.ppf(np.nextafter(0.0, 1.0), *parameters)
+    while lower < upper:
+        middle = (lower + upper) // 2
+        log_cdf = -np.inf
+        # Sum backwards in bounded blocks. Earlier terms are negligible once
+        # adding another block no longer changes the lower-tail sum.
+        for stop in range(middle + 1, support_minimum, -256):
+            counts = np.arange(max(support_minimum, stop - 256), stop)
+            updated = np.logaddexp(log_cdf, scipy_special.logsumexp(distribution.logpmf(counts, *parameters)))
+            if updated == log_cdf:
+                break
+            log_cdf = updated
+        if log_cdf >= target:
+            upper = middle
+        else:
+            lower = middle + 1
+    return lower
 
 
 class RandomizedQMCGenerator:
@@ -84,6 +158,7 @@ class RandomizedQMCGenerator:
         self.dimensions = dimensions
         self._random = np.random.default_rng(seed)
         self._streams: OrderedDict[int, _Block] = OrderedDict()
+        self._logseries_tables: OrderedDict[float, t.Any] = OrderedDict()
         # A small bounded cache avoids keeping path-index arrays of many sizes.
         self.max_cache_bytes = 128 * 1024 * 1024
 
@@ -126,7 +201,9 @@ class RandomizedQMCGenerator:
         """
         if xp is np:
             seed = int(self._random.integers(0, 2**32, dtype=np.uint64))
-            engine: t.Any = qmc.Sobol(d=self.dimensions, scramble=True, bits=32, seed=seed)
+            # Retain the legacy seed stream across supported SciPy versions.
+            sobol = t.cast(t.Callable[..., qmc.Sobol], qmc.Sobol)
+            engine: t.Any = sobol(d=self.dimensions, scramble=True, bits=32, seed=seed)
             # SciPy's scrambled direction numbers and digital shifts are
             # small, but these attributes are private. Guard their layout
             # and test the generated coordinates against its public API.
@@ -439,6 +516,57 @@ class RandomizedQMCGenerator:
             result = result.astype(np.int64)
         return xp.asarray(result)
 
+    def _discrete_quantiles(self, distribution: t.Any, size: t.Any, *parameters: t.Any) -> t.Any:
+        """Transform randomized Sobol uniforms to the quantiles of a count distribution.
+
+        With fixed parameters every simulation shares one CDF. Tabulating it and
+        searching the table gives the same counts as SciPy's quantile function,
+        which searches separately for each simulation. Stochastic parameters,
+        and distributions with a wider range of counts than there are draws,
+        use SciPy's quantile function.
+
+        Args:
+            distribution: SciPy discrete distribution supplying the CDF and quantiles.
+            size: Requested output shape or number of draws.
+            *parameters: Distribution parameters broadcast to the requested sample shape.
+
+        Returns:
+            Integer quantile draws on the active backend.
+        """
+        shape = self._shape(size, *parameters)
+        if xp is np and all(isinstance(value, (int, float, np.integer, np.floating)) for value in parameters):
+            table = _count_table(distribution, math.prod(shape), *parameters)
+            if table is not None:
+                counts, cdf = table
+                uniforms = self._uniform_values(shape)
+                result = counts[np.searchsorted(cdf, uniforms, side="left")]
+                is_zero = uniforms == 0
+                if np.any(is_zero):
+                    # Zeros stand for the smallest positive probability, where a CDF may underflow.
+                    result = np.where(is_zero, _smallest_count_quantile(distribution, *parameters), result)
+                return np.asarray(result, dtype=np.int64)
+
+        def quantiles(uniforms: np.ndarray, *host_parameters: t.Any) -> np.ndarray:
+            """Correct clipped zero coordinates in SciPy's count quantiles.
+
+            Args:
+                uniforms: Positive clipped Sobol coordinates.
+                *host_parameters: Count parameters on the host.
+
+            Returns:
+                Quantiles with the same lower-tail rule at every batch size.
+            """
+            result = np.asarray(distribution.ppf(uniforms, *host_parameters))
+            zeros = np.flatnonzero(uniforms == np.nextafter(0.0, 1.0))
+            if zeros.size:
+                broadcast = np.broadcast_arrays(uniforms, *host_parameters)[1:]
+                for index in zeros:
+                    params = tuple(value.flat[index] for value in broadcast)
+                    result.flat[index] = _smallest_count_quantile(distribution, *params)
+            return result
+
+        return self._quantiles(quantiles, size, *parameters, discrete=True)
+
     def random(self, size: t.Any = None, *, scenario_axis: int | None = None) -> t.Any:
         """Draw U(0,1) values, using one coordinate per component.
 
@@ -591,7 +719,7 @@ class RandomizedQMCGenerator:
                 cdf = special.gammaincc(xp.arange(count, dtype=xp.float64) + 1, intensity)
                 uniforms = self._uniform_values(self._shape(size, lam))
                 return xp.searchsorted(cdf, uniforms, side="left").astype(xp.int64)
-        return self._quantiles(scipy_stats.poisson.ppf, size, lam, discrete=True)
+        return self._discrete_quantiles(scipy_stats.poisson, size, lam)
 
     def negative_binomial(self, n: t.Any, p: t.Any, size: t.Any = None) -> t.Any:
         """Draw negative-binomial quantiles.
@@ -604,7 +732,7 @@ class RandomizedQMCGenerator:
         Returns:
             Integer negative binomial quantile draws.
         """
-        return self._quantiles(scipy_stats.nbinom.ppf, size, n, p, discrete=True)
+        return self._discrete_quantiles(scipy_stats.nbinom, size, n, p)
 
     def binomial(self, n: t.Any, p: t.Any, size: t.Any = None) -> t.Any:
         """Draw binomial quantiles.
@@ -617,7 +745,7 @@ class RandomizedQMCGenerator:
         Returns:
             Integer binomial quantile draws.
         """
-        return self._quantiles(scipy_stats.binom.ppf, size, n, p, discrete=True)
+        return self._discrete_quantiles(scipy_stats.binom, size, n, p)
 
     def hypergeometric(self, ngood: t.Any, nbad: t.Any, nsample: t.Any, size: t.Any = None) -> t.Any:
         """Draw hypergeometric quantiles.
@@ -631,14 +759,9 @@ class RandomizedQMCGenerator:
         Returns:
             Integer hypergeometric quantile draws.
         """
-        return self._quantiles(
-            lambda u, good, bad, sample: scipy_stats.hypergeom.ppf(u, good + bad, good, sample),
-            size,
-            ngood,
-            nbad,
-            nsample,
-            discrete=True,
-        )
+        good = scalar_or_array(self._host(ngood))
+        bad = scalar_or_array(self._host(nbad))
+        return self._discrete_quantiles(scipy_stats.hypergeom, size, good + bad, good, nsample)
 
     def standard_t(self, df: t.Any, size: t.Any = None) -> t.Any:
         """Draw Student's t quantiles.
@@ -694,6 +817,25 @@ class RandomizedQMCGenerator:
         Returns:
             Integer logarithmic-series quantile draws.
         """
+        if np.ndim(p) == 0:
+            # SciPy sums the mass function afresh for each point of this CDF, and its
+            # quantile search can fail near one. Accumulate the mass function instead.
+            probability = float(self._host(p))
+            if probability not in self._logseries_tables:
+                table = None
+                for length in (2**power for power in range(5, 17)):
+                    cdf = np.cumsum(scipy_stats.logser.pmf(np.arange(1, length + 1), probability))
+                    if cdf[-1] >= _HIGHEST_PROBABILITY:
+                        table = xp.asarray(cdf)
+                        break
+                self._logseries_tables[probability] = table
+                if len(self._logseries_tables) > 8:
+                    self._logseries_tables.popitem(last=False)
+            self._logseries_tables.move_to_end(probability)
+            table = self._logseries_tables[probability]
+            if table is not None:
+                uniforms = self._uniform_values(self._shape(size, p))
+                return xp.searchsorted(table, uniforms, side="left").astype(xp.int64) + 1
         return self._quantiles(scipy_stats.logser.ppf, size, p, discrete=True)
 
     def integers(self, low: t.Any, high: t.Any = None, size: t.Any = None, endpoint: bool = False) -> t.Any:

@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 import scipy.special
 
-from pal import FrequencySeverityModel, StochasticScalar
+from pal import FrequencySeverityModel, StochasticScalar, config
 from pal._maths import create_random_generator
 from pal.copulas import apply_copula
 from pal.distributions import Gamma, LogNormal, Normal, Poisson
@@ -19,10 +19,11 @@ from tests._backend_rng import HostReplay
 
 
 def _copula_permutation(marginal: np.ndarray, copula_scores: list[int]) -> np.ndarray:
-    """Stable rank matching when the first copula margin is already sorted."""
-    sorted_positions = np.argsort(marginal, kind="stable")
-    sample_ranks = np.argsort(np.argsort(copula_scores, kind="stable"), kind="stable")
-    return sorted_positions[sample_ranks]
+    """Match ranks independently, replaying the seeded order within ties."""
+    keys = HostReplay(901).uniform(size=len(marginal))
+    positions = sorted(range(len(marginal)), key=lambda i: (marginal[i], keys[i]))
+    sorted_scores = sorted(copula_scores)
+    return np.asarray([positions[sorted_scores.index(score)] for score in copula_scores])
 
 
 def test_three_stage_distribution_parameter_chain_reorders_every_ancestor() -> None:
@@ -56,6 +57,7 @@ def test_three_stage_distribution_parameter_chain_reorders_every_ancestor() -> N
     scores = [5, 2, 6, 0, 4, 1, 3]
     selection = _copula_permutation(expected_output, scores)
     anchor = StochasticScalar(np.arange(n_sims))
+    config.rng = create_random_generator(901)
     apply_copula(
         [anchor, output],
         [StochasticScalar(np.arange(n_sims)), StochasticScalar(scores)],
@@ -99,6 +101,7 @@ def test_independent_distribution_parameter_branches_merge_in_downstream_gamma()
     scores = [5, 2, 7, 4, 0, 6, 1, 3]
     selection = _copula_permutation(expected_output, scores)
     driver = StochasticScalar(np.arange(n_sims))
+    config.rng = create_random_generator(901)
     apply_copula(
         [driver, output],
         [StochasticScalar(np.arange(n_sims)), StochasticScalar(scores)],
@@ -112,11 +115,12 @@ def test_independent_distribution_parameter_branches_merge_in_downstream_gamma()
 def test_chained_frequency_and_severity_distributions_preserve_both_ancestry_branches() -> None:
     """Independent upstream chains merge through compound losses, including empty sims."""
     n_sims = 8
-    seed = 1134
+    seed = 1140
     rng = create_random_generator(seed)
 
     frequency_driver = Gamma(alpha=1.5, theta=0.8).generate(n_sims, rng)
     rate = Gamma(alpha=2.0, theta=frequency_driver + 0.1).generate(n_sims, rng)
+    rate = rate * np.r_[0.0, np.ones(n_sims - 1)]
     severity_driver = LogNormal(mu=-0.7, sigma=0.3).generate(n_sims, rng)
     scale = Gamma(alpha=2.0, theta=severity_driver).generate(n_sims, rng)
     assert rate.coupled_variable_group is not scale.coupled_variable_group
@@ -128,6 +132,7 @@ def test_chained_frequency_and_severity_distributions_preserve_both_ancestry_bra
     reference = HostReplay(seed)
     expected_frequency_driver = reference.gamma(1.5, 0.8, size=n_sims)
     expected_rate = reference.gamma(2.0, expected_frequency_driver + 0.1, size=n_sims)
+    expected_rate[0] = 0.0
     expected_severity_driver = np.exp(-0.7 + 0.3 * scipy.special.ndtri(reference.uniform(size=n_sims)))
     expected_scale = reference.gamma(2.0, expected_severity_driver, size=n_sims)
     expected_counts = reference.poisson(expected_rate, size=n_sims)
@@ -139,6 +144,8 @@ def test_chained_frequency_and_severity_distributions_preserve_both_ancestry_bra
     assert_allclose(rate, expected_rate)
     assert_allclose(severity_driver, expected_severity_driver)
     assert_allclose(scale, expected_scale)
+    # The zero-rate fixture guarantees an empty year on every backend.
+    assert np.count_nonzero(expected_counts == 0) >= 1
     assert_array_equal(losses.count(), expected_counts)
     assert_array_equal(losses.sim_index, original_indices)
     assert_allclose(losses.values, expected_losses)
@@ -151,6 +158,7 @@ def test_chained_frequency_and_severity_distributions_preserve_both_ancestry_bra
     scores = [4, 7, 1, 6, 0, 3, 5, 2]
     selection = _copula_permutation(expected_aggregate, scores)
     driver = StochasticScalar(np.arange(n_sims))
+    config.rng = create_random_generator(901)
     apply_copula(
         [driver, aggregate],
         [StochasticScalar(np.arange(n_sims)), StochasticScalar(scores)],

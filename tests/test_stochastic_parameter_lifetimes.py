@@ -10,7 +10,7 @@ import pytest
 import scipy.special
 import scipy.stats
 
-from pal import FreqSevSims, FrequencySeverityModel, StochasticScalar
+from pal import FreqSevSims, FrequencySeverityModel, StochasticScalar, config
 from pal._maths import create_random_generator
 from pal.copulas import apply_copula
 from pal.distributions import GPD, Gamma, Normal, Poisson
@@ -19,10 +19,11 @@ from tests._backend_rng import HostReplay
 
 
 def _expected_copula_selection(marginal: np.ndarray, sample_scores: list[int]) -> np.ndarray:
-    """Use Python rank matching with stable ties, independently of PAL."""
-    sorted_positions = sorted(range(len(marginal)), key=lambda i: (marginal[i], i))
+    """Match ranks independently, replaying the seeded order within ties."""
+    keys = HostReplay(901).uniform(size=len(marginal))
+    positions = sorted(range(len(marginal)), key=lambda i: (marginal[i], keys[i]))
     sorted_scores = sorted(sample_scores)
-    return np.asarray([sorted_positions[sorted_scores.index(score)] for score in sample_scores])
+    return np.asarray([positions[sorted_scores.index(score)] for score in sample_scores])
 
 
 def test_stochastic_frequency_parameter_and_compound_losses_remain_aligned() -> None:
@@ -53,6 +54,7 @@ def test_stochastic_frequency_parameter_and_compound_losses_remain_aligned() -> 
     scores = [4, 0, 3, 1, 5, 2]
     expected_selection = _expected_copula_selection(before_aggregate, scores)
 
+    config.rng = create_random_generator(901)
     apply_copula(
         [first, aggregate],
         [StochasticScalar(list(range(n_sims))), StochasticScalar(scores)],
@@ -85,7 +87,7 @@ class _FixedClaimCounts:
 
 def test_stochastic_severity_parameters_are_per_simulation_not_per_claim() -> None:
     """All claims in one simulation must use the same stochastic parameters."""
-    counts = [2, 0, 3, 1, 0]
+    counts = [2, 0, 3, 1, 1]
     n_sims = len(counts)
     indices = np.repeat(np.arange(n_sims), counts)
     location = StochasticScalar([10.0, 30.0, 50.0, 70.0, 90.0])
@@ -112,6 +114,7 @@ def test_stochastic_severity_parameters_are_per_simulation_not_per_claim() -> No
     scores = [4, 1, 3, 0, 2]
     original_aggregates = host_values(aggregate).copy()
     selection = _expected_copula_selection(original_aggregates, scores)
+    config.rng = create_random_generator(901)
     apply_copula(
         [driver, aggregate],
         [StochasticScalar([0, 1, 2, 3, 4]), StochasticScalar(scores)],
@@ -214,6 +217,7 @@ def test_event_copy_transform_and_detached_clone_under_copula_reordering() -> No
     aggregate = losses.aggregate()
 
     anchor = StochasticScalar([1, 2, 3, 4])
+    config.rng = create_random_generator(901)
     apply_copula(
         [anchor, aggregate],
         [StochasticScalar([0, 1, 2, 3]), StochasticScalar([2, 0, 3, 1])],
@@ -246,6 +250,7 @@ def test_stochastic_scalar_wrapper_remains_in_group_across_copula_reordering() -
     wrapper = StochasticScalar(source)
     derived = wrapper * 10
     driver = StochasticScalar([1, 2, 3, 4])
+    config.rng = create_random_generator(901)
     apply_copula(
         [driver, source],
         [StochasticScalar([0, 1, 2, 3]), StochasticScalar([2, 0, 3, 1])],
@@ -276,6 +281,7 @@ def test_discarded_intermediate_variables_are_weakly_held() -> None:
 
     independent = StochasticScalar([1, 2, 3, 4])
     remaining_aggregate = losses.aggregate()
+    config.rng = create_random_generator(901)
     apply_copula(
         [independent, remaining_aggregate],
         [StochasticScalar([0, 1, 2, 3]), StochasticScalar([2, 0, 3, 1])],
