@@ -8,7 +8,9 @@ It's expected that you construct distributions of distributions ie. a distributi
 be created and passed to another distribution as a parameter.
 
 Univariate distributions accept and return only primitives (int, float) or
-StochasticScalar. Multivariate distributions return a ProteusVariable containing
+StochasticScalar, except that probability functions and quantiles are also
+evaluated for each event of a FreqSevSims and each entry of a ProteusVariable.
+Multivariate distributions return a ProteusVariable containing
 one StochasticScalar per named component, keeping the simulation dimension
 one-dimensional at each leaf. Matrix distributions return nested row and column
 ProteusVariable objects with a StochasticScalar at each named matrix entry.

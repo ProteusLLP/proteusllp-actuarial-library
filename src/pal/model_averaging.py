@@ -113,7 +113,7 @@ class WeightedDistribution(DistributionBase):
                 raise TypeError("model_indices must have an integer dtype")
             if bool(xp.any((model_indices.values < 0) | (model_indices.values >= len(members)))):
                 raise ValueError("model_indices contains an invalid component index")
-            validate_stochastic_axes(self._sources(), n_sims=model_indices.n_sims)
+            validate_stochastic_axes(self._sources())
 
     @classmethod
     def fit(
@@ -232,7 +232,11 @@ class WeightedDistribution(DistributionBase):
     @property
     def model_indices(self) -> StochasticScalar | None:
         """Selected distribution index for each simulation, when sampled."""
-        return t.cast(StochasticScalar | None, self._params.get("model_indices"))
+        indices = self._params.get("model_indices")
+        if indices is not None and not isinstance(indices, StochasticScalar):
+            # Compound generation resolves singleton parameters to scalars.
+            return StochasticScalar(xp.asarray(indices).reshape(-1))
+        return t.cast(StochasticScalar | None, indices)
 
     def _sources(self, extra: t.Any = None) -> tuple[StochasticScalar, ...]:
         """Collect the stochastic parameter sources used by the mixture.
@@ -282,20 +286,25 @@ class WeightedDistribution(DistributionBase):
 
         Raises:
             RuntimeError: If no scenario model has been selected.
+            ValueError: If the argument shape is incompatible with the scenario axis.
         """
         if self.model_indices is None:
             raise RuntimeError("No scenario model has been selected")
         sources = self._sources(argument)
-        validate_stochastic_axes(sources, n_sims=self.model_indices.n_sims)
+        n_sims = validate_stochastic_axes(sources) or 1
+        if not isinstance(argument, StochasticScalar):
+            shape = argument.shape if hasattr(argument, "shape") else np.shape(argument)
+            if len(shape) > 1 or (n_sims > 1 and shape not in ((), (1,), (n_sims,))):
+                raise ValueError("Probability input must be scalar or match n_sims")
         selected = self.model_indices.values
-        values = xp.zeros(self.model_indices.n_sims, dtype=float)
+        values = xp.zeros(n_sims, dtype=float)
         for i, distribution in enumerate(self._components()):
             evaluated = xp.asarray(to_backend(_raw(getattr(distribution, method)(argument))))
             if method == "cdf":
                 evaluated = xp.clip(evaluated, 0.0, 1.0)
             values = xp.where(selected == i, evaluated, values)
         result = StochasticScalar(values)
-        couple_stochastic_results((result,), sources, n_sims=self.model_indices.n_sims)
+        couple_stochastic_results((result,), sources)
         return result
 
     def cdf(self, x: t.Any) -> t.Any:
@@ -318,6 +327,7 @@ class WeightedDistribution(DistributionBase):
                 probability = xp.clip(xp.asarray(to_backend(_raw(component.cdf(x)))), 0.0, 1.0)
                 result = result + weight * probability
         if n_sims is not None:
+            n_sims = xp.size(result) if n_sims == 1 else n_sims
             output = StochasticScalar(xp.broadcast_to(result, (n_sims,)).copy())
             couple_stochastic_results((output,), sources, n_sims=n_sims)
             return output
@@ -388,6 +398,7 @@ class WeightedDistribution(DistributionBase):
                 top = xp.maximum(top, endpoint)
             result = xp.where(probabilities == 1, top, result)
         if n_sims is not None:
+            n_sims = xp.size(result) if n_sims == 1 else n_sims
             output = StochasticScalar(xp.broadcast_to(result, (n_sims,)).copy())
             couple_stochastic_results((output,), sources, n_sims=n_sims)
             return output

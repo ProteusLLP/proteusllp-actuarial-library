@@ -124,6 +124,7 @@ Layer 0: Foundation
 
 Layer 1: Base Classes
 ├── couplings.py (depends on: types)
+├── _array_functions.py (depends on: couplings)
 └── stochastic_scalar.py (depends on: couplings, types)
 
 Layer 2: Core Components
@@ -153,6 +154,14 @@ arrays. It must validate compatible scenario lengths before consuming random
 state or changing groups, compute with ordinary backend arrays, then construct
 all scenario-indexed outputs before linking them.
 
+NumPy passes functions other than ufuncs to `__array_function__` without saying
+which are elementwise. `_array_functions.py` lists those that are, for all
+stochastic types and `ProteusVariable`. Add a function there, and to
+`tests/test_elementwise_functions.py`, only if each result depends on a single
+simulation or event. It also lists functions whose results are detached. Any
+other function which returns one value per simulation raises an error rather
+than losing alignment silently.
+
 Use `couple_stochastic_results(results, inputs, n_sims=...)` from
 `pal.couplings` for this final step. The helper validates **every** input and
 result leaf before changing groups; it supports a single output, multivariate
@@ -169,3 +178,9 @@ Tests should cover mismatched scenario counts and failed numerical operations
 without group mutation, multi-output atomicity, three-level ancestry, copula
 reordering, zero-event compound simulations and weak-reference cleanup.
 The helper is internal and does not change public user-facing signatures.
+
+`tests/test_permutation_contract.py` applies this contract to every public
+function, class and method, and to the functions of NumPy. It reorders the
+simulations of the inputs and fails if a result which moves with them is not
+coupled. A new function or class that needs other arguments than the generic
+ones fails the test until they are added to its tables.

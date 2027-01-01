@@ -101,6 +101,35 @@ After the copula reorders `loss_a`, the 1.15× ratio is preserved because
 PAL's coupling group system automatically reorders `loss_a_expenses` with
 the same permutation as `loss_a`.
 
+### NumPy Functions
+
+Elementwise NumPy functions keep coupling on `StochasticScalar`, `FreqSevSims`
+and `ProteusVariable`, as arithmetic does. They include `np.where`,
+`np.select`, `np.clip` and `np.round`, and lookups such as `np.interp`,
+`np.digitize` and `np.isin`:
+
+<!--pytest-codeblocks:cont-->
+
+```python
+import numpy as np
+
+# Commission reduces from 30% to 20% as the loss grows, up to a maximum amount
+rate = np.interp(loss_a, [0, 1_000_000, 5_000_000], [0.30, 0.25, 0.20])
+commission = np.clip(loss_a * rate, None, 500_000)
+
+commission.coupled_variable_group is loss_a.coupled_variable_group
+# => True
+```
+
+A lookup is coupled to the values being looked up, not to the table. Likewise,
+`np.percentile` and `np.quantile` are coupled to the levels if these are
+simulated. Functions
+which depend on the order of the simulations, such as `np.sort` and
+`np.cumsum`, return results which are not coupled. PAL raises a
+`NotImplementedError` for any other function which returns one value per
+simulation, because it cannot tell whether they are still aligned. To use such
+a function without coupling, apply it to `np.asarray(loss_a)`.
+
 ### Coupling Imported Simulation Data
 
 When PAL imports a table of stochastic variables, a shared `Simulation`
@@ -123,6 +152,34 @@ including multiple independent groups in one hierarchy, use
 `pal.serialization.save` and `load`. The
 [Data Interchange and Serialization tutorial](data_io.md) includes working
 examples and SQL/cloud storage integration.
+
+### Copying Variables
+
+Python's `copy.deepcopy` creates an independent set of simulations, which is
+useful for comparing dependency assumptions without changing the original
+model. Variables copied together in one call stay aligned with each other, but
+not with the originals. Pickling and unpickling behaves in the same way.
+
+<!--pytest-codeblocks:cont-->
+
+```python
+from copy import deepcopy
+
+independent = ProteusVariable(
+    "line",
+    {
+        "Motor": LogNormal(mu=14, sigma=0.5).generate(),
+        "Property": LogNormal(mu=15, sigma=0.8).generate(),
+    },
+)
+correlated = deepcopy(independent)
+GaussianCopula([[1.0, 0.7], [0.7, 1.0]]).apply(correlated)
+
+print("Original:", independent.correlation_matrix()[0, 1])
+print("Copy:", correlated.correlation_matrix()[0, 1])
+```
+
+A shallow copy made with `copy.copy` stays in the original's coupling group.
 
 ## 2. Copulas
 
@@ -170,7 +227,8 @@ np.corrcoef(x.ranks, y.ranks)[0, 1]
 The best way to understand how copulas differ is to plot the variables in
 **rank space** (plotting the ranks rather than the raw values). This removes
 the effect of the marginal distributions and isolates the dependency
-structure.
+structure. Simulations with the same value share their average rank, so years
+without a loss appear at a single point.
 
 ```{only} html
 ![Copula dependency structures in rank space](../_static/generated/copula_scatter_plots.svg)
@@ -280,7 +338,9 @@ evaluate every pair at once.
 When you call `copula.apply([var_x, var_y])`, PAL generates copula samples,
 computes their ranks, reorders existing simulations to match those ranks,
 preserves each marginal set of values exactly, and merges the corresponding
-coupling groups.
+coupling groups. Simulations with the same value, such as years without a
+catastrophe loss, are ranked in random order, so that sorting an imported table
+does not introduce dependence. Use `set_random_seed` for reproducible results.
 
 <!--pytest-codeblocks:cont-->
 

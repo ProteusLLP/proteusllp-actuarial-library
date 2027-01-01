@@ -16,9 +16,20 @@ import plotly.graph_objects as go  # type: ignore
 
 from pal import stats  # type: ignore
 
+from ._array_functions import (
+    aligned_inputs,
+    container_operand,
+    evaluate,
+    flatten,
+    map_operand,
+    require_known_order,
+    require_operand,
+    requires_host,
+    split_output,
+)
 from ._compat import Self
 from ._maths import asnumpy, scalar_or_array, to_backend, xp
-from ._value_arrays import host_values, stochastic_array
+from ._value_arrays import average_over_ties, host_values, stochastic_array, whole_positions
 from .couplings import CouplingGroup, ProteusStochasticVariable, couple_stochastic_results, validate_stochastic_axes
 from .stats import NumberOrList
 from .types import Numeric, ScipyNumeric
@@ -284,16 +295,19 @@ class StochasticScalar(ProteusStochasticVariable):
         # accumulate depends on sequence order; it cannot be re-ordered with inputs.
         return StochasticScalar(calculated) if getattr(calculated, "ndim", None) == 1 else calculated
 
-    def __array_function__(self, func: t.Callable[..., t.Any], _: t.Any, args: t.Any, kwargs: t.Any) -> t.Any:
+    def __array_function__(self, func: t.Callable[..., t.Any], types: t.Any, args: t.Any, kwargs: t.Any) -> t.Any:
         """Apply NumPy functions with conservative scenario-alignment semantics.
 
-        Only elementwise functions keep coupling. Sorting, rolling, cumulative
+        Only elementwise functions keep coupling. Functions which look up each
+        simulation in a table, such as `np.interp`, are elementwise in the
+        looked-up values and not in the table. Sorting, rolling, cumulative
         functions and selections of a different shape create detached results,
-        even if the final array happens to have `n_sims` entries.
+        even if the final array happens to have `n_sims` entries. Any other
+        function which returns `n_sims` entries raises an error.
 
         Args:
             func: Array function to dispatch.
-            _: Types participating in NumPy dispatch; unused by PAL's implementation.
+            types: Types participating in NumPy dispatch.
             args: Positional arguments supplied by the caller or NumPy dispatch.
             kwargs: Keyword arguments supplied by the caller or NumPy dispatch.
 
@@ -302,18 +316,28 @@ class StochasticScalar(ProteusStochasticVariable):
             operations or returning the supplied output destination.
 
         Raises:
-            NotImplementedError: If an unsupported raw mutation is requested.
-            TypeError: If output arguments are duplicated or the destination type or
-                casting is invalid.
+            NotImplementedError: If an unsupported raw mutation is requested, or PAL
+                cannot tell whether the result follows the simulations.
+            TypeError: If the output destination type or casting is invalid.
             ValueError: If a mutation, scenario axis, simulation count or output shape is
                 incompatible with the operation.
         """
-        # Event operands own scenario-to-event alignment. Defer before
-        # unwrapping a scalar mask or value and losing its scenario metadata.
-        if any(
-            isinstance(value, ProteusStochasticVariable) and not isinstance(value, StochasticScalar) for value in args
-        ):
-            return NotImplemented
+        # Containers apply elementwise functions to each of their entries, and
+        # event operands own scenario-to-event alignment. Defer before unwrapping
+        # a scalar mask or value and losing its scenario metadata.
+        other_variable = container_operand(func, args, kwargs)
+        if other_variable is None:
+            other_variable = next(
+                (
+                    value
+                    for value in flatten((*args, *kwargs.values()))
+                    if isinstance(value, ProteusStochasticVariable) and not isinstance(value, StochasticScalar)
+                ),
+                None,
+            )
+        if other_variable is not None:
+            return other_variable.__array_function__(func, types, args, kwargs)
+        require_operand(func, self, flatten((*args, *kwargs.values())))
 
         if func in (np.copyto, np.put, np.putmask, np.place):
             raise NotImplementedError("Use a controlled stochastic operation instead of raw NumPy mutation")
@@ -331,50 +355,19 @@ class StochasticScalar(ProteusStochasticVariable):
         # NumPy permits positional out= for several array functions. Extract it
         # before unwrapping, otherwise NumPy writes directly into the stochastic
         # destination and bypasses coupling management.
-        output_index = (
-            3
-            if func in (np.clip, np.sum, np.mean)
-            else 2
-            if func in (np.round, np.around, np.concatenate, np.stack)
-            else None
-        )
-        has_keyword_out = "out" in kwargs
-        output = kwargs.pop("out", None)
-        if output_index is not None and len(args) > output_index:
-            if has_keyword_out:
-                raise TypeError("out= was supplied both positionally and by keyword")
-            output = args[output_index]
-            args = (*args[:output_index], None, *args[output_index + 1 :])
-        preserving = func in (np.where, np.clip, np.round, np.around, np.nan_to_num, np.isclose)
-        # The one-argument form of where returns positions, not scenario values.
-        if func is np.where and len(args) != 3:
-            preserving = False
+        args, kwargs, output = split_output(func, args, kwargs)
+        aligned = aligned_inputs(func, args, kwargs)
+        preserving = bool(aligned)
         if isinstance(output, StochasticScalar) and not preserving:
             raise ValueError("A stochastic out= destination requires a scenario-preserving function")
 
-        sources = (self, *(arg for arg in (*args, *kwargs.values()) if isinstance(arg, StochasticScalar)))
+        sources = aligned or (self, *(arg for arg in (*args, *kwargs.values()) if isinstance(arg, StochasticScalar)))
         targets = (output,) if isinstance(output, StochasticScalar) else ()
         target_n_sims = validate_stochastic_axes((*sources, *targets))
         if target_n_sims is None:
             raise ValueError("Cannot determine stochastic simulation axis")
         if target_n_sims > 1 and any(value.n_sims != target_n_sims for value in targets):
             raise ValueError("Stochastic out= destination has incompatible n_sims")
-
-        def requires_host(value: t.Any) -> bool:
-            """Inspect nested operands without coercing stochastic or device arrays.
-
-            Args:
-                value: Operand whose storage requirements should be inspected.
-
-            Returns:
-                Whether the operand contains values requiring host storage.
-            """
-            if isinstance(value, StochasticScalar):
-                return host_values(value.values)
-            if isinstance(value, (list, tuple)):
-                return any(requires_host(item) for item in value)
-            return host_values(value)
-
         sequence_function = func in (np.concatenate, np.stack)
         requested_dtype = kwargs.get("dtype")
         if sequence_function:
@@ -411,15 +404,15 @@ class StochasticScalar(ProteusStochasticVariable):
                 return asnumpy(value)
             return value if is_host else to_backend(value)
 
-        parsed_args = tuple(unwrapped(value) for value in args)
-        parsed_kwargs = {key: unwrapped(value) for key, value in kwargs.items()}
+        parsed_args = tuple(map_operand(unwrapped, value) for value in args)
+        parsed_kwargs = {key: map_operand(unwrapped, value) for key, value in kwargs.items()}
         if func is np.where:
             parsed_args = ((np if is_host else xp).asarray(parsed_args[0]), *parsed_args[1:])
         if sequence_function and output is not None:
             # Calculate into an independent buffer at the destination dtype, so
             # NumPy validates the requested casting before any output mutation.
             parsed_kwargs["dtype"] = requested_dtype
-        calculated = func(*parsed_args, **parsed_kwargs)
+        calculated = evaluate(func, parsed_args, parsed_kwargs)
 
         if output is not None:
             destination = output.values if isinstance(output, StochasticScalar) else output
@@ -443,9 +436,11 @@ class StochasticScalar(ProteusStochasticVariable):
         if getattr(calculated, "ndim", None) != 1:
             return calculated
         if preserving:
-            if self.n_sims != 1 and len(calculated) != target_n_sims:
+            if target_n_sims != 1 and len(calculated) != target_n_sims:
                 raise ValueError("Stochastic result has incompatible n_sims")
             return self._wrap_result_with_coupling(calculated, sources)
+        if len(calculated) == target_n_sims > 1:
+            require_known_order(func)
         if func is np.concatenate and calculated.dtype.kind == "O":
             # NumPy has validated this object array. Constructor type
             # inference would discard its dtype or reject mixed categories.
@@ -507,7 +502,7 @@ class StochasticScalar(ProteusStochasticVariable):
                 result = type(self)(self.values[indices])  # type: ignore[arg-type]
             else:
                 # Convert numeric indices to integers for positional indexing
-                indices = index.values.astype(int)
+                indices = whole_positions(index.values)
                 if host_values(self.values):
                     indices = asnumpy(indices)
                 result = type(self)(self.values[indices])
@@ -542,11 +537,15 @@ class StochasticScalar(ProteusStochasticVariable):
 
     @property
     def ranks(self) -> StochasticScalar:
-        """Return the ranks of the variable."""
-        result = xp.empty(self.n_sims, dtype=int)
-        order = np.argsort(self.values) if host_values(self.values) else xp.argsort(self.values)
-        result[order] = xp.arange(self.n_sims)
-        return StochasticScalar(result)
+        """Return the rank of each simulation, from 0 for the smallest value.
+
+        Simulations with the same value share their average rank, as in the
+        definition of Spearman's rank correlation. Ranks are therefore not always
+        whole numbers. They follow any later reordering of the variable.
+        """
+        ranks = StochasticScalar(average_over_ties(self.values, np.arange(self.n_sims)))
+        couple_stochastic_results((ranks,), (self,))
+        return ranks
 
     # ===================
     # PUBLIC METHODS
@@ -768,11 +767,13 @@ class StochasticScalar(ProteusStochasticVariable):
     # PRIVATE METHODS
     # ===================
 
-    def _reorder_sims(self, new_order: t.Sequence[int]) -> None:
+    def _reorder_sims(self, new_order: t.Sequence[int], reordered: dict[int, t.Any] | None = None) -> None:
         """Reorder the simulations in the variable.
 
         Args:
             new_order: Permutation of simulation positions to apply.
+            reordered: Replacements for simulation indices shared within the coupling
+                group, which a scalar does not have.
         """
         order = asnumpy(new_order) if host_values(self.values) else new_order
         if self.n_sims == 1 and len(new_order) != 1:
@@ -807,7 +808,8 @@ class StochasticScalar(ProteusStochasticVariable):
 
         Args:
             result_array: Array of result values before stochastic wrapping.
-            inputs: Input operands supplied to the NumPy universal function.
+            inputs: Operands whose simulations the results follow. The table of a
+                lookup is not one of them.
 
         Returns:
             Wrapped scenario-valued result leaves, coupled to their stochastic inputs.
@@ -833,11 +835,12 @@ class StochasticScalar(ProteusStochasticVariable):
                 return value
             # A length-one constant can participate in longer scenario
             # expressions, but full stochastic arrays cannot change length.
-            target = self.n_sims if self.n_sims != 1 else len(value)
-            if len(value) != target:
+            if target != 1 and len(value) != target:
                 raise ValueError(f"Stochastic result has incompatible n_sims (expected {target}, got {len(value)})")
             return StochasticScalar(value)
 
+        stochastic_inputs = tuple(value for value in inputs if isinstance(value, ProteusStochasticVariable))
+        target = validate_stochastic_axes(stochastic_inputs)
         if isinstance(result_array, tuple):
             prepared = tuple(prepare(value) for value in result_array)
         else:
@@ -845,6 +848,5 @@ class StochasticScalar(ProteusStochasticVariable):
         leaves = prepared if isinstance(prepared, tuple) else (prepared,)
         result_leaves = tuple(value for value in leaves if isinstance(value, StochasticScalar))
         if result_leaves:
-            stochastic_inputs = (self, *(value for value in inputs if isinstance(value, ProteusStochasticVariable)))
             couple_stochastic_results(result_leaves, stochastic_inputs, n_sims=result_leaves[0].n_sims)
         return prepared

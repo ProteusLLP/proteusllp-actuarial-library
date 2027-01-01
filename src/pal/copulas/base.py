@@ -9,11 +9,15 @@ import numpy
 import numpy.typing as npt
 
 from .. import ProteusVariable, StochasticScalar
-from .._maths import scalar_or_array
+from .._maths import scalar_or_array, stable_argsort
 from .._maths import xp as np
 from ..config import config
-from ..couplings import couple_stochastic_results
-from ..qmc import RandomizedQMCGenerator  # noqa: F401  (forward reference in RandomGenerator)
+from ..couplings import couple_stochastic_results, merge_coupling_groups
+from ..frequency_severity import FreqSevSims
+from ..qmc import (
+    RandomizedQMCGenerator,  # noqa: F401  (forward reference in RandomGenerator)
+    _draw_scenarios,
+)
 from ..types import RandomGenerator
 from ._measures import Measure, PairSpec, pair_measure, pair_parameter
 from ._rng import _backend_rng
@@ -399,33 +403,36 @@ class Copula(ABC):
 
         This method modifies the input variables in-place to exhibit the
         correlation structure defined by this copula while preserving their
-        marginal distributions.
+        marginal distributions. Simulations with tied values, such as years
+        without a loss, are ranked in random order.
 
         Args:
             variables: Either a ProteusVariable containing VectorLike values or
                       a list of VectorLike instances.
 
         Raises:
-            ValueError: If variables have inconsistent simulation counts, or their number
-                differs from the copula dimension.
+            ValueError: If variables have inconsistent simulation counts, are already
+                coupled to one another, or their number differs from the copula dimension.
 
         Notes:
-            The underlying coupling validation may raise TypeError for non-StochasticScalar list entries.
+            TypeError is raised for entries which are not StochasticScalar variables. Frequency-severity
+            results must be summarised by simulation first, for example with their aggregate method.
+            A rejected call leaves the variables unchanged and draws no random numbers.
         """
         variables_list = list(variables)
         # A copula built without a dimension takes it from the variables. One
         # with a dimension must not be silently changed: for MM1, Galambos and
         # Archimedean copulas that would sample a different model.
         dimension = getattr(self, "dimension", None)
-        if dimension is None:
-            self.dimension = len(variables_list)
-        elif dimension != len(variables_list):
+        if dimension is not None and dimension != len(variables_list):
             raise ValueError(
                 f"{type(self).__name__} has dimension {dimension} but was applied to {len(variables_list)} variables"
             )
+        # Reject invalid variables before fixing the dimension or drawing samples.
+        n_sims = _validate_marginals(variables_list)
+        if dimension is None:
+            self.dimension = len(variables_list)
         # Generate the copula samples
-        # Check that n_sims is available
-        n_sims = variables_list[0].n_sims
         copula_samples = [
             StochasticScalar(sample)
             for sample in self._generate_unnormalised(n_sims=n_sims, rng=_backend_rng(config.rng))
@@ -436,11 +443,91 @@ class Copula(ABC):
         apply_copula(variables_list, copula_samples)
 
 
+def _require_scalars(values: list[StochasticScalar], description: str) -> None:
+    """Require one value per simulation from every entry supplied to a copula.
+
+    Args:
+        values: Marginal variables or copula samples to check.
+        description: Name of the entries used in the error message.
+
+    Raises:
+        TypeError: If an entry is not a StochasticScalar.
+    """
+    for i, value in enumerate(values):
+        if not isinstance(value, StochasticScalar):  # pyright: ignore[reportUnnecessaryIsInstance]
+            hint = (
+                "; summarise its events by simulation first, for example with aggregate()"
+                if isinstance(value, FreqSevSims)
+                else ""
+            )
+            raise TypeError(f"{description} at position {i} is {type(value).__name__}, not StochasticScalar{hint}")
+
+
+def _validate_marginals(variables: list[StochasticScalar]) -> int:
+    """Check that a copula can reorder the variables, without changing them.
+
+    Args:
+        variables: Marginal variables in copula dimension order.
+
+    Returns:
+        The number of simulations shared by the variables.
+
+    Raises:
+        ValueError: If there are no variables, their simulation counts differ or
+            any two are already coupled.
+    """
+    if not variables:
+        raise ValueError("A copula must be applied to at least one variable")
+    _require_scalars(variables, "Variable")
+    n_sims = variables[0].n_sims
+    if any(var.n_sims != n_sims for var in variables):
+        raise ValueError("Variables must have the same number of simulations.")
+
+    # Check independence in linear time.
+    group_positions: dict[int, int] = {}
+    for i, var in enumerate(variables):
+        group_id = id(var.coupled_variable_group)
+        if group_id in group_positions:
+            previous = group_positions[group_id]
+            raise ValueError(
+                f"Cannot apply copula as the variables at positions {previous} and {i} are not independent"
+            )
+        group_positions[group_id] = i
+    return n_sims
+
+
+def _margin_order(values: npt.NDArray[t.Any]) -> npt.NDArray[t.Any]:
+    """Order the simulations of a marginal variable, placing tied values at random.
+
+    A copula says nothing about the order of tied simulations. Keeping their
+    existing order would correlate the other margins with anything coupled to
+    this variable that happens to be sorted, as imported tables often are.
+
+    Args:
+        values: Simulated values of the variable.
+
+    Returns:
+        Simulation positions in ascending order of value.
+    """
+    # Without ties every sort gives the same order, and no random numbers are drawn.
+    order = np.argsort(values)
+    ordered = values[order]
+    if bool(np.all(ordered[1:] > ordered[:-1])):
+        return order
+    keys = _draw_scenarios(_backend_rng(config.rng), "uniform", size=len(values), scenario_axis=0)
+    shuffled = np.argsort(keys)
+    # A stable sort gives the same seeded order on every platform.
+    return shuffled[np.argsort(values[shuffled], kind="stable")]
+
+
 def apply_copula(
     variables: ProteusVariable[StochasticScalar] | list[StochasticScalar],
     copula_samples: ProteusVariable[StochasticScalar] | list[StochasticScalar],
 ) -> None:
     """Apply a reordering from a copula to a list of variables.
+
+    Simulations with tied values in a variable are ranked in random order.
+    Tied copula samples keep their existing order.
 
     Parameters:
         variables: List of StochasticScalar variables. Their coupling groups
@@ -453,6 +540,9 @@ def apply_copula(
         ValueError: If the number of dimensions or simulations differs, the
             marginal variables are coupled, or a copula sample is coupled to
             a marginal variable.
+
+    Notes:
+        TypeError is raised if a variable or copula sample is not a StochasticScalar.
     """
     if len(variables) != len(copula_samples):
         raise ValueError("Number of variables and copula samples do not match.")
@@ -461,24 +551,15 @@ def apply_copula(
     if not variables_list:
         return
 
-    n_sims = variables_list[0].n_sims
-    if any(var.n_sims != n_sims for var in variables_list) or any(sample.n_sims != n_sims for sample in copula_list):
+    n_sims = _validate_marginals(variables_list)
+    _require_scalars(copula_list, "Copula sample")
+    if any(sample.n_sims != n_sims for sample in copula_list):
         raise ValueError("Variables and copula samples must have the same number of simulations.")
-
-    # Check independence in linear time, before mutating coupled variables.
-    group_positions: dict[int, int] = {}
-    for i, var in enumerate(variables_list):
-        group_id = id(var.coupled_variable_group)
-        if group_id in group_positions:
-            previous = group_positions[group_id]
-            raise ValueError(
-                f"Cannot apply copula as the variables at positions {previous} and {i} are not independent"
-            )
-        group_positions[group_id] = i
 
     # The copula supplies the dependence ordering and must not depend on any
     # marginal that this operation might reorder. Copula samples may remain
     # coupled to *one another*, as they normally are for a generated copula.
+    group_positions = {id(var.coupled_variable_group): i for i, var in enumerate(variables_list)}
     for i, sample in enumerate(copula_list):
         marginal_position = group_positions.get(id(sample.coupled_variable_group))
         if marginal_position is not None:
@@ -492,10 +573,13 @@ def apply_copula(
     # Align the first variable's sorted observations to the first copula margin.
     # Keep ranks and permutations on the active array backend. Constructing a
     # NumPy stack here copies every GPU margin to the host (or raises on CuPy).
-    first_order = np.argsort(variables_list[0].values, kind="stable")
+    first_order = _margin_order(variables_list[0].values)
     first_ranks = np.empty(n_sims, dtype=first_order.dtype)
     first_ranks[first_order] = np.arange(n_sims)
-    copula_first_order = np.argsort(copula_list[0].values, kind="stable")
+    # Samples of a very strong copula tie where they saturate, together in every
+    # margin. A common order for those ties retains the tail dependence, which
+    # random orders would destroy.
+    copula_first_order = stable_argsort(copula_list[0].values)
     sample_positions = copula_first_order[first_ranks]
     ranks = np.empty(n_sims, dtype=first_order.dtype)
     rank_values = np.arange(n_sims)
@@ -503,17 +587,14 @@ def apply_copula(
     # Process one margin at a time instead of allocating (dimension, n_sims)
     # matrices of ranks and sort indices. The first variable is unchanged.
     for var, sample in zip(variables_list[1:], copula_list[1:], strict=False):
-        sample_order = np.argsort(sample.values, kind="stable")
+        sample_order = stable_argsort(sample.values)
         ranks[sample_order] = rank_values
-        variable_order = np.argsort(var.values, kind="stable")
+        variable_order = _margin_order(var.values)
         re_ordering = variable_order[ranks[sample_positions]]
-        for coupled in var.coupled_variable_group:
-            coupled._reorder_sims(re_ordering)  # type: ignore[misc]
+        var.coupled_variable_group.reorder(re_ordering)
 
     # Merge coupling groups only after all permutations have been applied.
-    first_group = variables_list[0].coupled_variable_group
-    for var in variables_list[1:]:
-        first_group.merge(var.coupled_variable_group)
+    merge_coupling_groups(variables_list)
 
 
 _FamilyT = t.TypeVar("_FamilyT", bound="_SingleParameterCopula")
