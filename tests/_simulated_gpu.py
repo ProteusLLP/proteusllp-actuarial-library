@@ -33,7 +33,7 @@ _FUNCTIONS = set(
     divmod modf reciprocal
     sum take take_along_axis transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
-    diag diagonal eye moveaxis swapaxes matmul dot column_stack vstack
+    diag diagonal eye moveaxis swapaxes matmul dot einsum column_stack vstack
     angle atleast_1d digitize fix i0 imag interp iscomplex isin isneginf isposinf isreal
     polyval ravel real real_if_close sinc
     """.split()
@@ -79,6 +79,7 @@ _SPECIAL = {
     "gammaincinv",
     "gammainccinv",
     "gammaln",
+    "multigammaln",
     "gamma",
     "betainc",
     "betaincinv",
@@ -343,6 +344,7 @@ def main() -> int:
             "-q",
             "tests/simulated_gpu_checks.py",
             "tests/test_backend_dispatch.py",
+            "tests/test_matrix_density_support.py",
             "tests/test_inverse_gaussian_cdf_stability.py",
             "tests/test_catastrophe_example_replication.py",
             "tests/test_container_singleton_order.py",
