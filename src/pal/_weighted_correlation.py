@@ -38,7 +38,12 @@ def _row_weights(weights: t.Any, size: int) -> t.Any:
         raise ValueError("weights must be finite and strictly positive.")
     # Multiplying all weights by a constant does not change the minimiser.
     # Normalise before constructing the congruence matrix.
-    return vector / xp.mean(vector)
+    largest = xp.max(vector)
+    # Scale only when the sum in mean could overflow. Keeping ordinary
+    # vectors unscaled retains representable subnormal weights.
+    divisor = xp.where(largest > xp.finfo(xp.float64).max / size, largest, 1.0)
+    scaled = vector / divisor
+    return scaled / xp.mean(scaled)
 
 
 def weighted_nearest_correlation(
