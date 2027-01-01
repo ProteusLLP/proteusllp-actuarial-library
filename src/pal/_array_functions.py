@@ -77,7 +77,7 @@ _ALONG_AXIS: dict[t.Any, tuple[int | None, int | None]] = {
 # Functions accepting out= as a positional argument.
 _OUTPUT_POSITIONS: dict[t.Any, int] = {
     **dict.fromkeys(_functions("fix isneginf isposinf"), 1),
-    **dict.fromkeys(_functions("around round"), 2),
+    **dict.fromkeys(_functions("around round concatenate stack"), 2),
     **dict.fromkeys(_functions("clip mean sum"), 3),
 }
 

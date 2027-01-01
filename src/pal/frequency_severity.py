@@ -772,7 +772,9 @@ class FreqSevSims(_ProteusStochasticVariable):
                 if backend is xp and not isinstance(raw_mask, (bool, np.bool_))
                 else raw_mask
             )
-            backend.copyto(raw_destination, copy_value, where=copy_mask, casting=casting)
+            backend.copyto(
+                raw_destination, copy_value, where=t.cast(npt.NDArray[np.bool_] | bool, copy_mask), casting=casting
+            )
             outputs.append(destination)
 
         coupled_outputs = tuple(value for value in outputs if isinstance(value, FreqSevSims))
@@ -808,6 +810,11 @@ class FreqSevSims(_ProteusStochasticVariable):
         if func is np.nan_to_num and not kwargs.get("copy", args[1] if len(args) > 1 else True):
             raise ValueError("np.nan_to_num(copy=False) would mutate stochastic values without a controlled operation")
 
+        kwargs = dict(kwargs)
+        if kwargs.get("dtype") is not None:
+            kwargs["dtype"] = np.dtype(kwargs["dtype"])
+        if func in (np.sum, np.mean) and len(args) > 2 and args[2] is not None:
+            args = (*args[:2], np.dtype(args[2]), *args[3:])
         args, kwargs, output = split_output(func, args, kwargs)
         aligned = aligned_inputs(func, args, kwargs)
         lookup = is_lookup(func, args, kwargs)
@@ -832,14 +839,15 @@ class FreqSevSims(_ProteusStochasticVariable):
         if isinstance(output, _ProteusStochasticVariable) and (not preserving or not isinstance(output, FreqSevSims)):
             raise ValueError("Event-wise out= requires an event-aligned FreqSevSims result")
 
-        if func is np.mean and args and args[0] is self and all(value is None for value in args[1:]):
-            mean_result = func(self.aggregate(), **kwargs)
+        if func is np.mean and args and args[0] is self:
+            mean_result = func(self.aggregate(), *args[1:], **kwargs)
             if output is None:
                 return mean_result
-            if not isinstance(output, (np.ndarray, xp.ndarray)) or output.shape != ():
-                raise ValueError("Mean reduction requires a scalar raw-array destination")
+            raw_mean = mean_result.values if isinstance(mean_result, StochasticScalar) else mean_result
+            if not isinstance(output, (np.ndarray, xp.ndarray)) or output.shape != np.shape(raw_mean):
+                raise ValueError("Mean reduction requires a raw-array destination matching the result shape")
             backend = np if isinstance(output, np.ndarray) else xp
-            mean_value = asnumpy(mean_result) if backend is np else xp.asarray(mean_result)
+            mean_value = asnumpy(raw_mean) if backend is np else xp.asarray(raw_mean)
             if not np.can_cast(mean_value.dtype, output.dtype, casting="same_kind"):
                 raise TypeError("out= cannot represent the mean")
             backend.copyto(output, mean_value, casting="same_kind")
