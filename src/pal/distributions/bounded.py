@@ -7,8 +7,9 @@ import typing as t
 
 import numpy as np
 
+from .._beta import betainc, betaincinv
 from .._compat import override
-from .._maths import asnumpy, scalar_or_array, special, xp
+from .._maths import asnumpy, scalar_or_array, xp
 from ..couplings import couple_stochastic_results
 from ..fitting import OptimizerMethod, UncertaintyMethod
 from ..fitting_remaining import fit_remaining, mean_excess_remaining
@@ -175,7 +176,7 @@ class Beta(DistributionBase):
             Beta cumulative probabilities at x.
         """
         alpha, beta, scale, loc = self._params.values()
-        return _special_call(special.betainc, alpha, beta, (x - loc) / scale)  # type: ignore[return-type]
+        return _special_call(betainc, alpha, beta, (x - loc) / scale)  # type: ignore[return-type]
 
     @override
     def invcdf(self, u: DistributionParameter) -> ReturnType:
@@ -188,7 +189,7 @@ class Beta(DistributionBase):
             Beta quantiles at u, scaled and shifted to the support.
         """
         alpha, beta, scale, loc = self._params.values()
-        return _special_call(special.betaincinv, alpha, beta, u) * scale + loc  # type: ignore[return-type]
+        return _special_call(betaincinv, alpha, beta, u) * scale + loc  # type: ignore[return-type]
 
     @override
     def _generate(self, n_sims: int, rng: RandomGenerator) -> StochasticScalar:
