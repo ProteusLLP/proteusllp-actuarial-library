@@ -6,7 +6,7 @@ from scipy import stats
 
 from pal import StochasticScalar
 from pal._maths import asnumpy, create_random_generator, xp
-from pal.distributions import InverseGamma, LogGamma, Poisson
+from pal.distributions import InverseGamma, LogGamma, Poisson, gamma_family
 from pal.frequency_severity import FrequencySeverityModel
 from pal.qmc import RandomizedQMCGenerator
 
@@ -82,3 +82,39 @@ def test_log_gamma_rqmc_preserves_zero_coordinate_and_scale_validation(monkeypat
         assert np.all(np.isnan(draws))
     else:
         np.testing.assert_array_equal(draws, np.ones(4))
+
+
+@pytest.mark.parametrize("distribution", [InverseGamma(3.0, 2.0), LogGamma(3.0, 0.2)])
+@pytest.mark.parametrize("n_sims", [0, -1])
+@pytest.mark.parametrize("rqmc", [False, True])
+def test_direct_gamma_samplers_reject_nonpositive_counts_without_rng_use(
+    distribution, n_sims, rqmc, monkeypatch
+) -> None:
+    """Both sampling modes retain the inverse-transform simulation-count contract."""
+    generator = RandomizedQMCGenerator(17) if rqmc else create_random_generator(17)
+
+    def reject_rng_use(*args, **kwargs):
+        pytest.fail("sampling occurred before count validation")
+
+    monkeypatch.setattr(gamma_family, "_sample_rng", reject_rng_use)
+    if rqmc:
+        monkeypatch.setattr(generator, "_uniform_values", reject_rng_use)
+    with pytest.raises(ValueError, match="n_sims must be >= 1"):
+        distribution.generate(n_sims, generator)
+
+
+@pytest.mark.parametrize("distribution", [InverseGamma, LogGamma])
+@pytest.mark.parametrize("stochastic", [False, True])
+def test_direct_gamma_samplers_keep_zero_shape_scenarios_nan(distribution, stochastic) -> None:
+    """A zero shape is invalid and must not turn into an infinite or unit loss."""
+    shape = StochasticScalar([0.0, 3.0, 0.0, 4.0]) if stochastic else 0.0
+    result = distribution(shape, 0.2).generate(4, create_random_generator(18))
+    values = asnumpy(result.values)
+    assert np.all(np.isnan(values[[0, 2]] if stochastic else values))
+    if stochastic:
+        assert np.all(np.isfinite(values[[1, 3]]))
+        assert result.coupled_variable_group is shape.coupled_variable_group
+
+
+def test_log_gamma_zero_mc_scale_remains_nan() -> None:
+    assert np.all(np.isnan(asnumpy(LogGamma(3.0, 0.0).generate(4, create_random_generator(18)).values)))

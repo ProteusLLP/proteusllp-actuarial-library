@@ -78,6 +78,41 @@ def _count_table(distribution: t.Any, n_draws: int, *parameters: t.Any) -> tuple
     return counts, distribution.cdf(counts, *parameters)
 
 
+def _smallest_count_quantile(distribution: t.Any, *parameters: t.Any) -> t.Any:
+    """Invert the smallest positive probability without CDF underflow.
+
+    Args:
+        distribution: Unimodal count distribution supplying support, PMF and quantiles.
+        *parameters: Scalar parameters of the count distribution.
+
+    Returns:
+        The lower-tail count, or SciPy's invalid result for invalid parameters.
+    """
+    lower = distribution.support(*parameters)[0]
+    upper = distribution.ppf(0.5, *parameters)
+    if not np.isfinite(lower) or not np.isfinite(upper):
+        return distribution.ppf(np.nextafter(0.0, 1.0), *parameters)
+    lower, upper = int(lower), int(upper)
+    support_minimum = lower
+    target = np.log(np.nextafter(0.0, 1.0))
+    while lower < upper:
+        middle = (lower + upper) // 2
+        log_cdf = -np.inf
+        # Sum backwards in bounded blocks. Earlier terms are negligible once
+        # adding another block no longer changes the lower-tail sum.
+        for stop in range(middle + 1, support_minimum, -256):
+            counts = np.arange(max(support_minimum, stop - 256), stop)
+            updated = np.logaddexp(log_cdf, scipy_special.logsumexp(distribution.logpmf(counts, *parameters)))
+            if updated == log_cdf:
+                break
+            log_cdf = updated
+        if log_cdf >= target:
+            upper = middle
+        else:
+            lower = middle + 1
+    return lower
+
+
 class RandomizedQMCGenerator:
     """A generator-compatible randomized Sobol sampler for PAL.
 
@@ -157,7 +192,9 @@ class RandomizedQMCGenerator:
         """
         if xp is np:
             seed = int(self._random.integers(0, 2**32, dtype=np.uint64))
-            engine: t.Any = qmc.Sobol(d=self.dimensions, scramble=True, bits=32, seed=seed)
+            # Retain the legacy seed stream across supported SciPy versions.
+            sobol = t.cast(t.Callable[..., qmc.Sobol], qmc.Sobol)
+            engine: t.Any = sobol(d=self.dimensions, scramble=True, bits=32, seed=seed)
             # SciPy's scrambled direction numbers and digital shifts are
             # small, but these attributes are private. Guard their layout
             # and test the generated coordinates against its public API.
@@ -497,11 +534,29 @@ class RandomizedQMCGenerator:
                 is_zero = uniforms == 0
                 if np.any(is_zero):
                     # Zeros stand for the smallest positive probability, where a CDF may underflow.
-                    log_cdf = np.logaddexp.accumulate(distribution.logpmf(counts, *parameters))
-                    smallest_positive = counts[np.searchsorted(log_cdf, np.log(np.nextafter(0.0, 1.0)))]
-                    result = np.where(is_zero, smallest_positive, result)
+                    result = np.where(is_zero, _smallest_count_quantile(distribution, *parameters), result)
                 return np.asarray(result, dtype=np.int64)
-        return self._quantiles(distribution.ppf, size, *parameters, discrete=True)
+
+        def quantiles(uniforms: np.ndarray, *host_parameters: t.Any) -> np.ndarray:
+            """Correct clipped zero coordinates in SciPy's count quantiles.
+
+            Args:
+                uniforms: Positive clipped Sobol coordinates.
+                *host_parameters: Count parameters on the host.
+
+            Returns:
+                Quantiles with the same lower-tail rule at every batch size.
+            """
+            result = np.asarray(distribution.ppf(uniforms, *host_parameters))
+            zeros = np.flatnonzero(uniforms == np.nextafter(0.0, 1.0))
+            if zeros.size:
+                broadcast = np.broadcast_arrays(uniforms, *host_parameters)[1:]
+                for index in zeros:
+                    params = tuple(value.flat[index] for value in broadcast)
+                    result.flat[index] = _smallest_count_quantile(distribution, *params)
+            return result
+
+        return self._quantiles(quantiles, size, *parameters, discrete=True)
 
     def random(self, size: t.Any = None, *, scenario_axis: int | None = None) -> t.Any:
         """Draw U(0,1) values, using one coordinate per component.

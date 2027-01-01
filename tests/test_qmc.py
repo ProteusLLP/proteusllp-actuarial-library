@@ -1,5 +1,8 @@
 """Statistical and integration tests for PAL's randomized QMC mode."""
 
+import math
+from decimal import Decimal, localcontext
+
 import numpy as np
 import pytest
 from scipy import stats
@@ -389,17 +392,64 @@ def test_logarithmic_series_table_reaches_every_draw_up_to_its_stated_limit():
     assert omitted < 2.0**-33
 
 
-def test_zero_poisson_coordinate_does_not_depend_on_subnormal_scipy_ppf(monkeypatch):
+@pytest.mark.parametrize("size", [1, 4, 4096])
+def test_zero_poisson_coordinate_does_not_depend_on_subnormal_scipy_ppf(monkeypatch, size):
     """Older SciPy inverses are inaccurate at the smallest positive probability."""
     if xp is not np:
         pytest.skip("CPU Sobol coordinates may equal zero")
     original = stats.poisson.ppf
     monkeypatch.setattr(
-        stats.poisson, "ppf", lambda q, *args: 21 if q == np.nextafter(0.0, 1.0) else original(q, *args)
+        stats.poisson, "ppf", lambda q, *args: np.where(q == np.nextafter(0.0, 1.0), 21, original(q, *args))
     )
     generator = RandomizedQMCGenerator(seed=1)
     monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: np.zeros(shape))
-    assert np.all(generator.poisson(900.0, size=4096) == 38)
+    assert np.all(generator.poisson(900.0, size=size) == 38)
+
+
+@pytest.mark.parametrize("size", [1, 4096])
+@pytest.mark.parametrize("family", ["poisson", "binomial", "negative_binomial", "hypergeometric"])
+def test_zero_count_coordinates_against_decimal_mass_sums(monkeypatch, family, size):
+    """Direct 90-digit mass sums establish the subnormal quantile independently."""
+    if xp is not np:
+        pytest.skip("CPU Sobol coordinates may equal zero")
+    with localcontext() as context:
+        context.prec = 90
+        target = Decimal(2) ** -1074
+        if family == "poisson":
+            parameters = (900.0,)
+            mass = (-Decimal(900)).exp()
+
+            def ratio(k):
+                return Decimal(900) / (k + 1)
+        elif family == "binomial":
+            parameters = (1000, 0.8)
+            p = Decimal.from_float(0.8)
+            mass = (1 - p) ** 1000
+
+            def ratio(k):
+                return Decimal(1000 - k) * p / ((k + 1) * (1 - p))
+        elif family == "negative_binomial":
+            parameters = (1000, 0.1)
+            p = Decimal.from_float(0.1)
+            mass = p**1000
+
+            def ratio(k):
+                return Decimal(1000 + k) * (1 - p) / (k + 1)
+        else:
+            parameters = (1000, 1000, 1000)
+            mass = 1 / Decimal(math.comb(2000, 1000))
+
+            def ratio(k):
+                return Decimal(1000 - k) ** 2 / Decimal(k + 1) ** 2
+
+        expected, cumulative = 0, mass
+        while cumulative < target:
+            mass *= ratio(expected)
+            cumulative += mass
+            expected += 1
+    generator = RandomizedQMCGenerator(seed=1)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: np.zeros(shape))
+    np.testing.assert_array_equal(getattr(generator, family)(*parameters, size=size), np.full(size, expected))
 
 
 def test_logseries_small_calls_reuse_a_small_bounded_table(monkeypatch):
@@ -420,6 +470,16 @@ def test_logseries_small_calls_reuse_a_small_bounded_table(monkeypatch):
         generator.logseries(float(p), size=1)
     assert len(generator._logseries_tables) <= 8
     assert all(isinstance(table, xp.ndarray) for table in generator._logseries_tables.values())
+
+
+def test_zero_count_correction_broadcasts_scenario_parameters(monkeypatch):
+    """Only zero-coordinate scenarios use the log-PMF correction."""
+    if xp is not np:
+        pytest.skip("CPU Sobol coordinates may equal zero")
+    generator = RandomizedQMCGenerator(seed=1)
+    uniforms = np.array([0.0, 0.5, 0.0, 0.25])
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: uniforms)
+    np.testing.assert_array_equal(generator.poisson(np.array([900.0, 3.0, 900.0, 2.0]), size=4), [38, 3, 38, 1])
 
 
 def test_hypergeometric_downloads_each_gpu_parameter_only_once(monkeypatch):

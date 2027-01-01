@@ -585,13 +585,20 @@ class InverseGamma(_SeverityFit):
 
         Returns:
             Inverse Gamma random draws as a stochastic scalar.
+
+        Raises:
+            ValueError: If n_sims is less than one.
         """
+        if n_sims < 1:
+            raise ValueError(f"n_sims must be >= 1, got {n_sims}")
         if isinstance(rng, RandomizedQMCGenerator):
             # The reciprocal would reverse the order of the Sobol coordinate.
             return super()._generate(n_sims, rng)
         alpha, theta, loc = self._param_values
         samples = _sample_rng(rng, "gamma", n_sims, alpha, 1.0)
-        return StochasticScalar(_rng_value(loc, rng) + _rng_value(theta, rng) / samples)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            values = _rng_value(loc, rng) + _rng_value(theta, rng) / samples
+        return StochasticScalar(np.where(_rng_value(alpha, rng) > 0, values, np.nan))
 
 
 class LogGamma(_SeverityFit):
@@ -692,12 +699,19 @@ class LogGamma(_SeverityFit):
 
         Returns:
             Log-Gamma random draws as a stochastic scalar.
+
+        Raises:
+            ValueError: If n_sims is less than one.
         """
+        if n_sims < 1:
+            raise ValueError(f"n_sims must be >= 1, got {n_sims}")
         if isinstance(rng, RandomizedQMCGenerator):
             return super()._generate(n_sims, rng)
         alpha, beta = self._param_values
         with np.errstate(over="ignore"):
-            return StochasticScalar(np.exp(_sample_rng(rng, "gamma", n_sims, alpha, beta)))
+            values = np.exp(_sample_rng(rng, "gamma", n_sims, alpha, beta))
+        valid = (_rng_value(alpha, rng) > 0) & (_rng_value(beta, rng) > 0)
+        return StochasticScalar(np.where(valid, values, np.nan))
 
 
 def _inverse_gaussian_cdf(x: t.Any, mu: t.Any, lambda_: t.Any) -> t.Any:
