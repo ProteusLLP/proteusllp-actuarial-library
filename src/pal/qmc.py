@@ -28,6 +28,8 @@ _HIGHEST_PROBABILITY = 1 - 2.0**-33
 _LOGSERIES_TABLE_SIZE = 65536
 # The table reaches every Sobol draw while -log(1 - p) is at most this value.
 LOGSERIES_INVERSION_MAX_THETA = 8.0
+# Widest range of counts, from the minimum to the median, whose lower tail is summed.
+_MAX_SUMMED_COUNTS = 2**20
 
 
 @dataclasses.dataclass
@@ -81,12 +83,15 @@ def _count_table(distribution: t.Any, n_draws: int, *parameters: t.Any) -> tuple
 def _smallest_count_quantile(distribution: t.Any, *parameters: t.Any) -> t.Any:
     """Invert the smallest positive probability without CDF underflow.
 
+    Distributions spread over more than a million counts use SciPy's quantile,
+    because summing their lower tail could take minutes.
+
     Args:
         distribution: Unimodal count distribution supplying support, PMF and quantiles.
         *parameters: Scalar parameters of the count distribution.
 
     Returns:
-        The lower-tail count, or SciPy's invalid result for invalid parameters.
+        The lower-tail count, or SciPy's result for invalid parameters or a very wide distribution.
     """
     lower = distribution.support(*parameters)[0]
     upper = distribution.ppf(0.5, *parameters)
@@ -95,6 +100,10 @@ def _smallest_count_quantile(distribution: t.Any, *parameters: t.Any) -> t.Any:
     lower, upper = int(lower), int(upper)
     support_minimum = lower
     target = np.log(np.nextafter(0.0, 1.0))
+    if distribution.logpmf(support_minimum, *parameters) >= target:
+        return support_minimum
+    if upper - lower > _MAX_SUMMED_COUNTS:
+        return distribution.ppf(np.nextafter(0.0, 1.0), *parameters)
     while lower < upper:
         middle = (lower + upper) // 2
         log_cdf = -np.inf

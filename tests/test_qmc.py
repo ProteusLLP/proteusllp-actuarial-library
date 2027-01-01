@@ -452,6 +452,38 @@ def test_zero_count_coordinates_against_decimal_mass_sums(monkeypatch, family, s
     np.testing.assert_array_equal(getattr(generator, family)(*parameters, size=size), np.full(size, expected))
 
 
+@pytest.mark.parametrize(
+    "parameters, expected",
+    [
+        # P(X = 0) = p**n already exceeds the smallest positive probability.
+        pytest.param((1, 1e-8), 0, id="certain-minimum"),
+        # P(X = 0) underflows, and the tail spans hundreds of millions of counts.
+        pytest.param((1000, 1e-6), None, id="wide-tail"),
+    ],
+)
+def test_zero_coordinate_of_a_wide_distribution_evaluates_few_probabilities(monkeypatch, parameters, expected):
+    """A zero coordinate must not sum the mass function over an enormous range."""
+    if xp is not np:
+        pytest.skip("CPU Sobol coordinates may equal zero")
+    generator = RandomizedQMCGenerator(seed=1)
+    monkeypatch.setattr(generator, "_uniform_values", lambda shape, scenario_axis=None: np.zeros(shape))
+    evaluated = []
+    original = stats.nbinom.logpmf
+
+    def recording_logpmf(counts, *args):
+        evaluated.append(np.size(counts))
+        assert sum(evaluated) < 10_000, "summed too many probabilities"
+        return original(counts, *args)
+
+    monkeypatch.setattr(stats.nbinom, "logpmf", recording_logpmf)
+    draw = int(generator.negative_binomial(*parameters, size=1)[0])
+    if expected is None:
+        # Any count below the quantile of the next Sobol coordinate is in the right stratum.
+        assert 0 < draw <= stats.nbinom.ppf(2.0**-32, *parameters)
+    else:
+        assert draw == expected
+
+
 def test_logseries_small_calls_reuse_a_small_bounded_table(monkeypatch):
     """Repeated scalar sampling reuses the table on the active backend."""
     generator = RandomizedQMCGenerator(seed=1)

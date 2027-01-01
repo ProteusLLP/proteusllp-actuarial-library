@@ -118,3 +118,12 @@ def test_direct_gamma_samplers_keep_zero_shape_scenarios_nan(distribution, stoch
 
 def test_log_gamma_zero_mc_scale_remains_nan() -> None:
     assert np.all(np.isnan(asnumpy(LogGamma(3.0, 0.0).generate(4, create_random_generator(18)).values)))
+
+
+@pytest.mark.parametrize("distribution", [InverseGamma(3.0, 2.0, 1.0), LogGamma(3.0, 0.2)])
+def test_fixed_parameters_sample_on_the_generators_backend(distribution) -> None:
+    """Fixed parameters give a single validity flag, which CuPy's where cannot accept."""
+    for generator in (create_random_generator(19), np.random.default_rng(19)):
+        draws = distribution.generate(16, generator)
+        assert isinstance(draws.values, xp.ndarray)
+        assert np.all(asnumpy(draws.values) > 1)
