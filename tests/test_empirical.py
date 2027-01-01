@@ -60,7 +60,7 @@ def test_empirical_zero_weight_observations_are_ignored() -> None:
 
 def test_empirical_generation_reproduces_weighted_probabilities() -> None:
     """Resampling reproduces the weighted empirical probabilities."""
-    set_random_seed(12345678910)
+    set_random_seed(123456789)
     dist = Empirical(samples=[1.0, 4.0, 10.0], weights=[1.0, 3.0, 6.0])
 
     sims = dist.generate(300_000)

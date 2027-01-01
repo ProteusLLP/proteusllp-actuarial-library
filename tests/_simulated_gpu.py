@@ -392,6 +392,8 @@ def main() -> int:
             "tests/test_uncertainty_likelihoods.py::test_mbbefd_fitted_likelihood_and_joint_uncertainty",
             "tests/test_extreme_value_small_products.py",
             "tests/test_extreme_value_probability.py",
+            "tests/test_empirical.py",
+            "tests/test_empirical_weight_scaling.py",
             "tests/test_clayton_near_independence.py",
             "tests/test_coupling_copies.py",
             "tests/test_copula_preflight.py",
