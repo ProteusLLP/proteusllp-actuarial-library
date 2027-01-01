@@ -40,6 +40,43 @@ from ._fit_base import _DiscreteFit
 from .base import DiscreteDistributionBase, DistributionBase
 
 
+def _poisson_cdf(x: t.Any, mean: t.Any) -> t.Any:
+    """Evaluate count probabilities including points below the Poisson support.
+
+    Args:
+        x: Evaluation points on the active backend.
+        mean: Nonnegative finite means.
+
+    Returns:
+        Cumulative probabilities, preserving NaN inputs and invalid parameters.
+    """
+    x, mean = xp.asarray(x), xp.asarray(mean)
+    result = special.pdtr(xp.maximum(x, 0), mean)
+    result = xp.where(x < 0, 0.0, result)
+    return xp.where(xp.isfinite(mean) & (mean >= 0) & ~xp.isnan(x), result, xp.nan)
+
+
+def _binomial_cdf(x: t.Any, n: t.Any, p: t.Any) -> t.Any:
+    """Evaluate binomial probabilities across and outside the finite support.
+
+    Args:
+        x: Evaluation points on the active backend.
+        n: Trial counts.
+        p: Success probabilities.
+
+    Returns:
+        Cumulative probabilities, preserving NaN inputs and invalid parameters.
+    """
+    x, n, p = xp.asarray(x), xp.asarray(n), xp.asarray(p)
+    # Do not pass infinities or huge out-of-support counts to bdtr's integer
+    # conversion. Only interior counts need the special-function evaluation.
+    count = xp.where((x >= 0) & (x < n), x, 0.0)
+    result = special.bdtr(count, n, p)
+    result = xp.where(x >= n, 1.0, xp.where(x < 0, 0.0, result))
+    valid = xp.isfinite(n) & (n >= 0) & (p >= 0) & (p <= 1) & ~xp.isnan(x)
+    return xp.where(valid, result, xp.nan)
+
+
 def _negative_binomial_cdf(x: t.Any, n: t.Any, p: t.Any) -> t.Any:
     """Evaluate the negative binomial CDF for real, not only integer, sizes.
 
@@ -55,8 +92,12 @@ def _negative_binomial_cdf(x: t.Any, n: t.Any, p: t.Any) -> t.Any:
     Returns:
         Negative binomial cumulative probabilities at the integer parts of x.
     """
-    count = xp.floor(x)
-    return xp.where(count >= 0, special.betainc(n, xp.maximum(count, 0) + 1, p), 0.0)
+    x, n, p = xp.asarray(x), xp.asarray(n), xp.asarray(p)
+    count = xp.floor(xp.where(xp.isfinite(x) & (x >= 0), x, 0.0))
+    result = special.betainc(n, count + 1, p)
+    result = xp.where(x == xp.inf, 1.0, xp.where(x < 0, 0.0, result))
+    valid = xp.isfinite(n) & (n > 0) & (p > 0) & (p <= 1) & ~xp.isnan(x)
+    return xp.where(valid, result, xp.nan)
 
 
 def _discrete_count_ppf(
@@ -254,7 +295,7 @@ class Poisson(_DiscreteFit):
         """
         # scipy.special functions support array inputs despite restrictive type stubs
         (mean,) = self._params.values()
-        return _special_call(special.pdtr, x, mean)
+        return _special_call(_poisson_cdf, x, mean)
 
     @override
     def invcdf(self, u: DistributionParameter) -> ReturnType:
@@ -456,7 +497,7 @@ class Binomial(DiscreteDistributionBase):
             Binomial cumulative probabilities at x.
         """
         n, p = self._params.values()
-        return _special_call(special.bdtr, x, n, p)  # type: ignore[return-value]
+        return _special_call(_binomial_cdf, x, n, p)
 
     @override
     def invcdf(self, u: DistributionParameter) -> ReturnType:
