@@ -9,7 +9,7 @@ import numpy
 import numpy.typing as npt
 
 from .. import ProteusVariable, StochasticScalar
-from .._maths import scalar_or_array
+from .._maths import scalar_or_array, stable_argsort
 from .._maths import xp as np
 from ..config import config
 from ..couplings import couple_stochastic_results, merge_coupling_groups
@@ -509,13 +509,14 @@ def _margin_order(values: npt.NDArray[t.Any]) -> npt.NDArray[t.Any]:
     Returns:
         Simulation positions in ascending order of value.
     """
-    order = np.argsort(values, kind="stable")
+    # Without ties every sort gives the same order, and no random numbers are drawn.
+    order = np.argsort(values)
     ordered = values[order]
-    # Variables without ties draw no random numbers.
     if bool(np.all(ordered[1:] > ordered[:-1])):
         return order
     keys = _draw_scenarios(_backend_rng(config.rng), "uniform", size=len(values), scenario_axis=0)
     shuffled = np.argsort(keys)
+    # A stable sort gives the same seeded order on every platform.
     return shuffled[np.argsort(values[shuffled], kind="stable")]
 
 
@@ -578,7 +579,7 @@ def apply_copula(
     # Samples of a very strong copula tie where they saturate, together in every
     # margin. A common order for those ties retains the tail dependence, which
     # random orders would destroy.
-    copula_first_order = np.argsort(copula_list[0].values, kind="stable")
+    copula_first_order = stable_argsort(copula_list[0].values)
     sample_positions = copula_first_order[first_ranks]
     ranks = np.empty(n_sims, dtype=first_order.dtype)
     rank_values = np.arange(n_sims)
@@ -586,7 +587,7 @@ def apply_copula(
     # Process one margin at a time instead of allocating (dimension, n_sims)
     # matrices of ranks and sort indices. The first variable is unchanged.
     for var, sample in zip(variables_list[1:], copula_list[1:], strict=False):
-        sample_order = np.argsort(sample.values, kind="stable")
+        sample_order = stable_argsort(sample.values)
         ranks[sample_order] = rank_values
         variable_order = _margin_order(var.values)
         re_ordering = variable_order[ranks[sample_positions]]

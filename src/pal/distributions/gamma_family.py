@@ -36,7 +36,7 @@ if t.TYPE_CHECKING:
     from ..multivariate_distributions import MultivariateNormal as MultivariateNormal
     from ..multivariate_distributions import MultivariateStudentsT as MultivariateStudentsT
     from ..multivariate_distributions import Wishart as Wishart
-from ..qmc import RandomizedQMCGenerator  # noqa: F401  (forward reference in RandomGenerator)
+from ..qmc import RandomizedQMCGenerator
 from ._common import ReturnType, _special_call
 from ._fit_base import _AnalyticalSeverityFit, _ContinuousFit, _SeverityFit
 
@@ -507,6 +507,22 @@ class NonCentralChiSquared(_ContinuousFit):
         return StochasticScalar(_sample_rng(rng, "noncentral_chisquare", n_sims, df, nonc))
 
 
+def _nan_unless(valid: t.Any, values: t.Any) -> t.Any:
+    """Replace draws made with invalid parameters by NaN.
+
+    Args:
+        valid: Whether the parameters are valid, as one flag or one per simulation.
+        values: Simulated values.
+
+    Returns:
+        The values, with NaN wherever the parameters are invalid.
+    """
+    if np.ndim(valid) == 0:
+        # CuPy's where does not accept the Python bool given by fixed parameters.
+        return values if valid else np.full_like(values, np.nan)
+    return np.where(valid, values, np.nan)
+
+
 class InverseGamma(_SeverityFit):
     r"""Inverse Gamma Distribution.
 
@@ -574,6 +590,31 @@ class InverseGamma(_SeverityFit):
         """
         alpha, theta, loc = self._params.values()
         return t.cast(ReturnType, np.divide(theta, _special_call(special.gammainccinv, alpha, u)) + loc)
+
+    @override
+    def _generate(self, n_sims: int, rng: RandomGenerator) -> StochasticScalar:
+        """Sample the underlying unit-scale Gamma and take its reciprocal.
+
+        Args:
+            n_sims: Number of simulations.
+            rng: MC or randomized QMC generator.
+
+        Returns:
+            Inverse Gamma random draws as a stochastic scalar.
+
+        Raises:
+            ValueError: If n_sims is less than one.
+        """
+        if n_sims < 1:
+            raise ValueError(f"n_sims must be >= 1, got {n_sims}")
+        if isinstance(rng, RandomizedQMCGenerator):
+            # The reciprocal would reverse the order of the Sobol coordinate.
+            return super()._generate(n_sims, rng)
+        alpha, theta, loc = self._param_values
+        samples = _sample_rng(rng, "gamma", n_sims, alpha, 1.0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            values = _rng_value(loc, rng) + _rng_value(theta, rng) / samples
+        return StochasticScalar(_nan_unless(_rng_value(alpha, rng) > 0, values))
 
 
 class LogGamma(_SeverityFit):
@@ -663,6 +704,30 @@ class LogGamma(_SeverityFit):
                 return xp.where(valid, result, xp.nan)
 
         return _special_call(evaluate, u, *self._params.values())
+
+    @override
+    def _generate(self, n_sims: int, rng: RandomGenerator) -> StochasticScalar:
+        """Sample the underlying Gamma log-loss and exponentiate it.
+
+        Args:
+            n_sims: Number of simulations.
+            rng: MC or randomized QMC generator.
+
+        Returns:
+            Log-Gamma random draws as a stochastic scalar.
+
+        Raises:
+            ValueError: If n_sims is less than one.
+        """
+        if n_sims < 1:
+            raise ValueError(f"n_sims must be >= 1, got {n_sims}")
+        if isinstance(rng, RandomizedQMCGenerator):
+            return super()._generate(n_sims, rng)
+        alpha, beta = self._param_values
+        with np.errstate(over="ignore"):
+            values = np.exp(_sample_rng(rng, "gamma", n_sims, alpha, beta))
+        valid = (_rng_value(alpha, rng) > 0) & (_rng_value(beta, rng) > 0)
+        return StochasticScalar(_nan_unless(valid, values))
 
 
 def _inverse_gaussian_cdf(x: t.Any, mu: t.Any, lambda_: t.Any) -> t.Any:

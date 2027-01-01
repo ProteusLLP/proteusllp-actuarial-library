@@ -82,8 +82,10 @@ def couple_stochastic_results(
     claim-level parameter temporaries must not be passed as inputs: a
     FreqSevSims result has the original simulation axis, not the claim axis.
 
-    The largest existing group is retained. Groups hold weak references, so
-    linking outputs does not prolong temporary lifetimes.
+    The largest existing group is retained, so combining a new variable with an
+    established model does not revisit every variable already in that model.
+    Groups hold weak references, so linking outputs does not prolong temporary
+    lifetimes.
 
     Args:
         results: Completed stochastic results on the original simulation axis.

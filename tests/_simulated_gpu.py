@@ -148,6 +148,9 @@ def _wrap(value: t.Any) -> t.Any:
 
 def _call(function: t.Callable[..., t.Any], *args: t.Any, **kwargs: t.Any) -> t.Any:
     """Evaluate a supported device operation on its hidden CPU storage."""
+    if function is np.where and not isinstance(args[0], DeviceArray):
+        # CuPy calls condition.astype, which a Python bool does not have.
+        raise AttributeError("CuPy where requires a device-array condition")
     result = function(*_unwrap(args), **_unwrap(kwargs))
     if isinstance(result, (bool, int, float, complex)):
         return DeviceArray(np.asarray(result))
@@ -366,6 +369,11 @@ def main() -> int:
             "tests/test_copula_dependence_measures.py::test_rotated_pair_copula_cdf_follows_the_documented_identities[gaussian]",
             "tests/test_count_quantile_constants.py",
             "tests/test_plackett_sampling_extremes.py",
+            "tests/test_reciprocal_and_log_gamma_sampling.py::test_fixed_parameters_sample_on_the_generators_backend",
+            "tests/test_reciprocal_and_log_gamma_sampling.py::test_stochastic_parameters_stay_aligned_and_coupled",
+            "tests/test_reciprocal_and_log_gamma_sampling.py::test_direct_gamma_samplers_keep_zero_shape_scenarios_nan",
+            "tests/test_reciprocal_and_log_gamma_sampling.py::test_log_gamma_zero_mc_scale_remains_nan",
+            "tests/test_reciprocal_and_log_gamma_sampling.py::test_compound_mean_matches_theory",
             "tests/test_mm1_cdf_extremes.py",
             "tests/test_event_array_function_dispatch.py",
             "tests/test_correlation_anderson.py",
