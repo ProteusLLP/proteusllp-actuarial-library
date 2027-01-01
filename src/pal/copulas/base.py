@@ -9,10 +9,11 @@ import numpy
 import numpy.typing as npt
 
 from .. import ProteusVariable, StochasticScalar
-from .._maths import scalar_or_array
+from .._maths import scalar_or_array, stable_argsort
 from .._maths import xp as np
 from ..config import config
 from ..couplings import couple_stochastic_results
+from ..frequency_severity import FreqSevSims
 from ..qmc import RandomizedQMCGenerator  # noqa: F401  (forward reference in RandomGenerator)
 from ..types import RandomGenerator
 from ._measures import Measure, PairSpec, pair_measure, pair_parameter
@@ -492,10 +493,10 @@ def apply_copula(
     # Align the first variable's sorted observations to the first copula margin.
     # Keep ranks and permutations on the active array backend. Constructing a
     # NumPy stack here copies every GPU margin to the host (or raises on CuPy).
-    first_order = np.argsort(variables_list[0].values, kind="stable")
+    first_order = stable_argsort(variables_list[0].values)
     first_ranks = np.empty(n_sims, dtype=first_order.dtype)
     first_ranks[first_order] = np.arange(n_sims)
-    copula_first_order = np.argsort(copula_list[0].values, kind="stable")
+    copula_first_order = stable_argsort(copula_list[0].values)
     sample_positions = copula_first_order[first_ranks]
     ranks = np.empty(n_sims, dtype=first_order.dtype)
     rank_values = np.arange(n_sims)
@@ -503,12 +504,24 @@ def apply_copula(
     # Process one margin at a time instead of allocating (dimension, n_sims)
     # matrices of ranks and sort indices. The first variable is unchanged.
     for var, sample in zip(variables_list[1:], copula_list[1:], strict=False):
-        sample_order = np.argsort(sample.values, kind="stable")
+        sample_order = stable_argsort(sample.values)
         ranks[sample_order] = rank_values
-        variable_order = np.argsort(var.values, kind="stable")
+        variable_order = stable_argsort(var.values)
         re_ordering = variable_order[ranks[sample_positions]]
+        # Variables derived from the same claims, such as layer recoveries, share
+        # one event index. Reorder it once and keep it shared. Holding the original
+        # array as well keeps its id unique for the duration of the loop.
+        reordered_indices: dict[int, tuple[t.Any, t.Any]] = {}
         for coupled in var.coupled_variable_group:
-            coupled._reorder_sims(re_ordering)  # type: ignore[misc]
+            if not isinstance(coupled, FreqSevSims):
+                coupled._reorder_sims(re_ordering)  # type: ignore[misc]
+                continue
+            original = coupled.sim_index
+            if id(original) in reordered_indices:
+                coupled.sim_index = reordered_indices[id(original)][1]
+            else:
+                coupled._reorder_sims(re_ordering)  # type: ignore[misc]
+                reordered_indices[id(original)] = (original, coupled.sim_index)
 
     # Merge coupling groups only after all permutations have been applied.
     first_group = variables_list[0].coupled_variable_group
