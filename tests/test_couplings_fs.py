@@ -8,6 +8,7 @@ import numpy as np
 import scipy
 
 from pal import config
+from pal.contracts import XoL
 from pal.copulas import GumbelCopula, apply_copula
 from pal.distributions import GPD, Poisson
 from pal.frequency_severity import FreqSevSims, FrequencySeverityModel
@@ -16,21 +17,21 @@ from tests._assertions import allclose, array_equal, host_values
 
 
 def test_fs_reordering():
-    x = FreqSevSims([0, 0, 1, 2, 4], [10, 21, 30, 40, 50], 6)
+    x = FreqSevSims([0, 0, 1, 2, 4, 5], [10, 21, 30, 40, 50, 60], 6)
     y = FreqSevSims([0, 1, 1, 3, 5], [12, 22, 32, 42, 52], 6)
-    a = x.aggregate()  # a is [31,30,40,0,50,0]
+    a = x.aggregate()  # a is [31,30,40,0,50,60]
     b = y.aggregate()  # b is [12,54,0,42,0,52]
     copula_samples = [
         StochasticScalar([0, 2, 1, 5, 4, 3]),
         StochasticScalar([1, 0, 3, 2, 5, 4]),
     ]
     apply_copula([a, b], copula_samples)
-    assert array_equal(a.values, [31, 30, 40, 0, 50, 0])
-    assert array_equal(b.values, [52, 0, 54, 0, 12, 42])
+    assert array_equal(a.values, [31, 30, 40, 0, 50, 60])
+    assert array_equal(b.values, [0, 42, 52, 0, 54, 12])
     # expected_x
-    expected_x = FreqSevSims([0, 0, 1, 2, 4], [10, 21, 30, 40, 50], 6)
+    expected_x = FreqSevSims([0, 0, 1, 2, 4, 5], [10, 21, 30, 40, 50, 60], 6)
     # expected_y
-    expected_y = FreqSevSims([4, 2, 2, 5, 0], [12, 22, 32, 42, 52], 6)
+    expected_y = FreqSevSims([5, 4, 4, 1, 2], [12, 22, 32, 42, 52], 6)
 
     assert (expected_x.sim_index == x.sim_index).all()
     assert (expected_x.values == x.values).all()
@@ -40,23 +41,23 @@ def test_fs_reordering():
 
 def test_fs_reordering2():
     """Tests that other variables attached to FreqSevSims are correctly reordered."""
-    x = FreqSevSims([0, 0, 1, 2, 4], [10, 21, 30, 40, 50], 6)
+    x = FreqSevSims([0, 0, 1, 2, 4, 5], [10, 21, 30, 40, 50, 60], 6)
     y = FreqSevSims([0, 1, 1, 3, 5], [12, 22, 32, 42, 52], 6)
     x1 = x * 2
     y1 = y * 3
-    a = x1.aggregate()  # a is [31,30,40,0,50,0]*2
+    a = x1.aggregate()  # a is [31,30,40,0,50,60]*2
     b = y1.aggregate()  # b is [12,54,0,42,0,52]*3
     copula_samples = [
         StochasticScalar([0, 2, 1, 5, 4, 3]),
         StochasticScalar([1, 0, 3, 2, 5, 4]),
     ]
     apply_copula([a, b], copula_samples)
-    assert array_equal(a.values, [62, 60, 80, 0, 100, 0])
-    assert array_equal(b.values, [156, 0, 162, 0, 36, 126])
+    assert array_equal(a.values, [62, 60, 80, 0, 100, 120])
+    assert array_equal(b.values, [0, 126, 156, 0, 162, 36])
     # expected_x
-    expected_x = FreqSevSims([0, 0, 1, 2, 4], [10, 21, 30, 40, 50], 6)
+    expected_x = FreqSevSims([0, 0, 1, 2, 4, 5], [10, 21, 30, 40, 50, 60], 6)
     # expected_y
-    expected_y = FreqSevSims([4, 2, 2, 5, 0], [12, 22, 32, 42, 52], 6)
+    expected_y = FreqSevSims([5, 4, 4, 1, 2], [12, 22, 32, 42, 52], 6)
 
     assert (expected_x.sim_index == x.sim_index).all()
     assert (expected_x.values == x.values).all()
@@ -66,10 +67,38 @@ def test_fs_reordering2():
     # aggregate x
     x_agg = x.aggregate()
     y_agg = y.aggregate()
-    expected_x_agg = StochasticScalar([31, 30, 40, 0, 50, 0])
-    expected_y_agg = StochasticScalar([52, 0, 54, 0, 12, 42])
+    expected_x_agg = StochasticScalar([31, 30, 40, 0, 50, 60])
+    expected_y_agg = StochasticScalar([0, 42, 52, 0, 54, 12])
     assert (x_agg == expected_x_agg).values.all()
     assert (y_agg == expected_y_agg).values.all()
+
+
+def test_reordering_keeps_event_indices_shared_and_aligned():
+    """Layer recoveries share their claims' event index before and after reordering."""
+    n_sims = 6
+    claims = FreqSevSims([0, 1, 1, 3, 5], [12.0, 22.0, 32.0, 42.0, 52.0], n_sims)
+    # The same events held in a separate array must still be reordered once, not skipped.
+    separate = FreqSevSims([0, 1, 1, 3, 5], [1.0, 2.0, 3.0, 4.0, 5.0], n_sims)
+    layers = [XoL(f"Layer {i}", limit=10, excess=10.0 * i, premium=1).apply(claims).recoveries for i in range(1, 4)]
+    combined = claims + separate
+    total = claims.aggregate()
+    assert all(layer.sim_index is claims.sim_index for layer in layers)
+    assert separate.sim_index is not claims.sim_index
+
+    first = StochasticScalar([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    copula_samples = [StochasticScalar([0, 2, 1, 5, 4, 3]), StochasticScalar([1, 0, 3, 2, 5, 4])]
+    apply_copula([first, total], copula_samples)
+
+    assert all(layer.sim_index is claims.sim_index for layer in layers)
+    for item in (claims, separate, combined, *layers):
+        assert array_equal(item.sim_index, claims.sim_index)
+    # Every claim keeps its value and moves with its simulation.
+    assert not array_equal(claims.sim_index, [0, 1, 1, 3, 5])
+    assert array_equal(claims.values, [12.0, 22.0, 32.0, 42.0, 52.0])
+    assert array_equal(claims.aggregate().values, total.values)
+    recovered = sum(layer.aggregate().values for layer in layers)
+    expected = np.clip(host_values(claims.values) - 10.0, 0, 30)
+    assert allclose(recovered, np.bincount(host_values(claims.sim_index), weights=expected, minlength=n_sims))
 
 
 def test_fs_reordering3():

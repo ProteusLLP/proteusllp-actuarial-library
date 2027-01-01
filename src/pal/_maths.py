@@ -92,6 +92,42 @@ def scalar_or_array(value: t.Any) -> t.Any:
     return value
 
 
+def stable_argsort(values: t.Any) -> t.Any:
+    """Return the permutation that sorts values, keeping ties in input order.
+
+    NumPy can vectorise its default argsort but not its stable one. For mostly
+    distinct values it is quicker to sort without the stability guarantee and
+    then restore the input order within any ties. Heavily tied values, such as
+    claim counts, use the stable sort directly: without vector instructions the
+    default sort is slower for them.
+
+    Args:
+        values: One-dimensional array to sort, on the active backend.
+
+    Returns:
+        Positions that sort the values, identical to a stable argsort.
+    """
+    if xp is not np or values.dtype != np.float64 or values.size < 4096:
+        return xp.argsort(values, kind="stable")
+    probe = np.sort(values[:: values.size // 64])
+    if np.count_nonzero(probe[1:] == probe[:-1]) > probe.size // 2:
+        return np.argsort(values, kind="stable")
+
+    order = np.argsort(values)
+    ordered = values[order]
+    # NaNs sort last and are tied with one another, although they compare unequal.
+    is_new_value = (ordered[1:] != ordered[:-1]) & ~(np.isnan(ordered[1:]) & np.isnan(ordered[:-1]))
+    if np.all(is_new_value):
+        return order
+    # Pack and sort only tied positions, rather than another full-size array.
+    edges = np.flatnonzero(~is_new_value)
+    positions = np.unique(np.concatenate((edges, edges + 1)))
+    group_offsets = np.concatenate(([0], np.cumsum(is_new_value[positions[1:] - 1], dtype=np.int64)))
+    group_offsets *= values.size
+    order[positions] = np.sort(group_offsets + order[positions]) - group_offsets
+    return order
+
+
 def create_random_generator(seed: int) -> t.Any:
     """Create a seeded generator that produces arrays on the active backend.
 
@@ -116,6 +152,7 @@ __all__ = [
     "asnumpy",
     "create_random_generator",
     "scalar_or_array",
+    "stable_argsort",
     "to_backend",
     "xp",
     "special",

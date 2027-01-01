@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy.optimize import brentq
 
 from pal._maths import asnumpy, xp
-from pal.distributions import Gamma, InverseGaussian, Poisson, Uniform
+from pal.distributions import DistributionBase, Gamma, HyperExponential, InverseGaussian, Poisson, Uniform
 from pal.frequency_severity import FrequencySeverityModel
+from pal.model_averaging import WeightedDistribution
 from pal.qmc import RandomizedQMCGenerator
 from pal.stochastic_scalar import StochasticScalar
 
@@ -88,3 +90,61 @@ def test_packed_date_severity_and_no_claims() -> None:
     )
     assert len(empty.values) == 0
     assert empty.values.dtype.kind == "M"
+
+
+class _FixedHyperFrequency(DistributionBase):
+    def _generate(self, n_sims, rng):
+        return StochasticScalar([2, 0, 3])
+
+
+@pytest.mark.parametrize("dimensions", [2, 8])
+@pytest.mark.parametrize("mode", ["rates", "weights", "both"])
+@pytest.mark.parametrize("selection", [None, [0], [1], [0, 1, 0]])
+def test_hyperexponential_rqmc_compound_matches_full_ordinal_roots(dimensions, mode, selection):
+    """Packed RQMC claims match independent roots from full scenario coordinates."""
+    weight = StochasticScalar([0.2, 0.5, 0.8]) if mode != "rates" else 0.4
+    rate = StochasticScalar([0.5, 1.0, 2.0]) if mode != "weights" else 0.5
+    hyper = HyperExponential([weight, 1 - weight], [rate, 3.0], loc=1.0)
+    weights = np.array([0.2, 0.5, 0.8]) if mode != "rates" else np.full(3, 0.4)
+    rates = np.array([0.5, 1.0, 2.0]) if mode != "weights" else np.full(3, 0.5)
+    sources = [value for value in (weight, rate) if isinstance(value, StochasticScalar)]
+    choices = None if selection is None else StochasticScalar(selection)
+    model = hyper if choices is None else WeightedDistribution([hyper, Uniform(10, 20)], [1, 1], model_indices=choices)
+    packed = RandomizedQMCGenerator(seed=631, dimensions=dimensions)
+    reference = RandomizedQMCGenerator(seed=631, dimensions=dimensions)
+    result = FrequencySeverityModel(_FixedHyperFrequency(), model).generate(3, rng=packed)
+
+    counts = np.array([2, 0, 3])
+    offsets = np.array([0, 2, 2])
+    selected = np.zeros(3, dtype=int) if selection is None else np.broadcast_to(selection, (3,))
+    expected = np.empty(5)
+    for ordinal in range(3):
+        probabilities = asnumpy(reference.random(3))
+        for scenario in np.flatnonzero(counts > ordinal):
+            p = probabilities[scenario]
+            w, rate = weights[scenario], rates[scenario]
+            expected[offsets[scenario] + ordinal] = (
+                brentq(
+                    lambda x, w=w, rate=rate, p=p: (
+                        w * -np.expm1(-rate * (x - 1)) + (1 - w) * -np.expm1(-3 * (x - 1)) - p
+                    ),
+                    1,
+                    100,
+                )
+                if selected[scenario] == 0
+                else 10 + 10 * p
+            )
+
+    np.testing.assert_allclose(asnumpy(result.values), expected, rtol=1e-11, atol=1e-11)
+    np.testing.assert_array_equal(asnumpy(result.sim_index), [0, 0, 2, 2, 2])
+    np.testing.assert_array_equal(asnumpy(packed.random(3)), asnumpy(reference.random(3)))
+    assert all(result.coupled_variable_group is source.coupled_variable_group for source in sources)
+    for source, expected_source in zip(
+        sources, [weights, rates] if mode == "both" else [rates if mode == "rates" else weights], strict=True
+    ):
+        np.testing.assert_array_equal(asnumpy(source.values), expected_source)
+    if choices is not None:
+        assert model.model_indices is choices
+        np.testing.assert_array_equal(asnumpy(choices.values), selection)
+        if choices.n_sims > 1:
+            assert result.coupled_variable_group is choices.coupled_variable_group

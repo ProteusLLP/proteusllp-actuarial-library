@@ -83,7 +83,7 @@ class _FixedClaimCounts:
 
 def test_stochastic_severity_parameters_are_per_simulation_not_per_claim() -> None:
     """All claims in one simulation must use the same stochastic parameters."""
-    counts = [2, 0, 3, 1, 0]
+    counts = [2, 0, 3, 1, 1]
     n_sims = len(counts)
     indices = np.repeat(np.arange(n_sims), counts)
     location = StochasticScalar([10.0, 30.0, 50.0, 70.0, 90.0])

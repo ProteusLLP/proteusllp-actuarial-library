@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 
 import numpy.typing as npt
+from numpy import errstate
 
 from .. import ProteusVariable, StochasticScalar
 from .._maths import xp as np
@@ -121,14 +122,24 @@ class MM1Copula(Copula):
             Joint cumulative probability for each input point.
         """
         dimension = points.shape[1]
-        # log of (-ln u_i)^theta / (d - 1) for each margin.
-        log_x = self.theta * np.log(-np.log(points)) - math.log(dimension - 1)
-        total = np.zeros(points.shape[0])
-        for j in range(dimension):
-            for i in range(j + 1, dimension):
-                delta = self.delta_matrix[i][j]
-                total += np.exp(np.logaddexp(delta * log_x[:, i], delta * log_x[:, j]) / delta)
-        return np.exp(-np.exp(np.log(total) / self.theta))
+        log_x = np.log(-np.log(points))
+        log_scale = np.max(log_x, axis=1)
+        log_total = np.full(points.shape[0], -np.inf)
+        # Normalize the global power and each pair's power separately. A pair
+        # may exclude the largest marginal and still contribute after summation.
+        # Negligible log-norm corrections may underflow before the final CDF.
+        with errstate(over="ignore", under="ignore"):
+            scaled = self.theta * (log_x - log_scale[:, None])
+            for j in range(dimension):
+                for i in range(j + 1, dimension):
+                    delta = self.delta_matrix[i][j]
+                    pair_max = np.maximum(scaled[:, i], scaled[:, j])
+                    finite_max = np.where(np.isfinite(pair_max), pair_max, 0.0)
+                    difference = np.minimum(scaled[:, i], scaled[:, j]) - finite_max
+                    pair = pair_max + np.logaddexp(0.0, delta * difference) / delta
+                    log_total = np.logaddexp(log_total, pair)
+            log_exponent = log_scale + (log_total - math.log(dimension - 1)) / self.theta
+        return np.exp(-np.exp(log_exponent))
 
     def _transform_to_uniform(self, unnormalised_samples: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
         """Transform max-mixture samples to uniform.

@@ -25,15 +25,17 @@ _FUNCTIONS = set(
     abs absolute add all allclose any arange argmax argmin argsort array_equal
     bincount broadcast_arrays broadcast_to ceil clip concatenate copy copyto
     count_nonzero cumprod cumsum divide empty empty_like equal exp expm1 floor full full_like
-    greater greater_equal isclose isfinite isinf isnan less less_equal log log1p
+    sin cos hypot flip roll greater greater_equal isclose isfinite isinf isnan less less_equal log log1p
     logical_and logical_not logical_or max maximum mean min minimum multiply
     nan_to_num negative nonzero not_equal ones ones_like power prod repeat reshape
     round around searchsorted sign sort sqrt square squeeze stack std subtract
-    logaddexp percentile remainder
+    logaddexp percentile quantile remainder float_power floor_divide partition nancumsum nancumprod gradient
     divmod modf reciprocal
-    sum take transpose true_divide unique var where zeros zeros_like
+    sum take take_along_axis transpose true_divide unique var where zeros zeros_like
     bitwise_and bitwise_or bitwise_xor left_shift right_shift invert
     diag diagonal eye moveaxis swapaxes matmul dot einsum column_stack vstack
+    angle atleast_1d digitize fix i0 imag interp iscomplex isin isneginf isposinf isreal
+    polyval ravel real real_if_close sinc
     """.split()
 )
 _METHODS = {
@@ -147,6 +149,9 @@ def _wrap(value: t.Any) -> t.Any:
 
 def _call(function: t.Callable[..., t.Any], *args: t.Any, **kwargs: t.Any) -> t.Any:
     """Evaluate a supported device operation on its hidden CPU storage."""
+    if function is np.where and not isinstance(args[0], DeviceArray):
+        # CuPy calls condition.astype, which a Python bool does not have.
+        raise AttributeError("CuPy where requires a device-array condition")
     result = function(*_unwrap(args), **_unwrap(kwargs))
     if isinstance(result, (bool, int, float, complex)):
         return DeviceArray(np.asarray(result))
@@ -351,13 +356,33 @@ def main() -> int:
             "tests/test_generalized_dirichlet_tail_density.py",
             "tests/test_masked_ufunc_evaluation.py",
             "tests/test_numpy_coupling_edge_cases.py",
+            "tests/test_numpy_unusual_paths.py",
+            "tests/test_copula_dependence_measures.py::test_bivariate_gaussian_cdf_keeps_relative_accuracy_in_the_joint_lower_tail",
+            "tests/test_copula_dependence_measures.py::test_cdf_is_a_copula[gaussian]",
+            "tests/test_copula_dependence_measures.py::test_cdf_is_a_copula[gaussian_negative]",
+            "tests/test_copula_dependence_measures.py::test_blomqvist_beta_is_four_c_half_half_minus_one[gaussian]",
+            "tests/test_copula_dependence_measures.py::test_blomqvist_beta_is_four_c_half_half_minus_one[gaussian_negative]",
+            "tests/test_copula_dependence_measures.py::test_blomqvist_beta_is_four_c_half_half_minus_one[plackett]",
+            "tests/test_copula_dependence_measures.py::test_blomqvist_beta_is_four_c_half_half_minus_one[plackett_negative]",
+            "tests/test_copula_dependence_measures.py::test_pair_copula_cdf_differentiates_to_the_conditional_distribution[gaussian-0]",
+            "tests/test_copula_dependence_measures.py::test_pair_copula_cdf_differentiates_to_the_conditional_distribution[gaussian-90]",
+            "tests/test_copula_dependence_measures.py::test_pair_copula_cdf_differentiates_to_the_conditional_distribution[gaussian-180]",
+            "tests/test_copula_dependence_measures.py::test_pair_copula_cdf_differentiates_to_the_conditional_distribution[gaussian-270]",
+            "tests/test_copula_dependence_measures.py::test_rotated_pair_copula_cdf_follows_the_documented_identities[gaussian]",
             "tests/test_count_quantile_constants.py",
             "tests/test_plackett_sampling_extremes.py",
+            "tests/test_reciprocal_and_log_gamma_sampling.py::test_fixed_parameters_sample_on_the_generators_backend",
+            "tests/test_reciprocal_and_log_gamma_sampling.py::test_stochastic_parameters_stay_aligned_and_coupled",
+            "tests/test_reciprocal_and_log_gamma_sampling.py::test_direct_gamma_samplers_keep_zero_shape_scenarios_nan",
+            "tests/test_reciprocal_and_log_gamma_sampling.py::test_log_gamma_zero_mc_scale_remains_nan",
+            "tests/test_reciprocal_and_log_gamma_sampling.py::test_compound_mean_matches_theory",
+            "tests/test_mm1_cdf_extremes.py",
             "tests/test_event_array_function_dispatch.py",
             "tests/test_correlation_anderson.py",
             "tests/test_correlation_higham_strabic.py",
             "tests/test_correlation_gpu.py",
             "tests/test_frequency_severity_invariants.py",
+            "tests/test_model_selection_constants.py",
             "tests/test_nested_upsample.py",
             "tests/test_stochastic_chain_invariants.py",
             "tests/test_dimension_cumulative_coupling.py",
@@ -370,6 +395,20 @@ def main() -> int:
             "tests/test_extreme_value_small_products.py",
             "tests/test_extreme_value_probability.py",
             "tests/test_clayton_near_independence.py",
+            "tests/test_coupling_copies.py",
+            "tests/test_copula_preflight.py",
+            "tests/test_coupling_group_updates.py",
+            "tests/test_event_evaluation.py",
+            "tests/test_permutation_contract.py",
+            "tests/test_tied_ranks.py",
+            "tests/test_elementwise_functions.py",
+            "tests/test_copula_ties.py::test_row_order_of_a_table_does_not_create_dependence",
+            "tests/test_copula_ties.py::test_constant_variable_passes_no_dependence_to_its_group",
+            "tests/test_copula_ties.py::test_random_ties_do_not_change_the_ranking_of_distinct_values",
+            "tests/test_copula_ties.py::test_events_follow_their_tied_aggregate",
+            "tests/test_copula_ties.py::test_tie_order_is_reproducible_with_the_random_seed",
+            "tests/test_copula_ties.py::test_variables_without_ties_draw_no_random_numbers",
+            "tests/test_scenario_selection_coupling.py",
         ]
     )
 
