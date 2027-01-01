@@ -211,6 +211,10 @@ def _hypergeometric_lev(d: np.ndarray, ngood: float, nbad: float, n: float) -> n
     """
     good, bad, draws = int(ngood), int(nbad), int(n)
     population = good + bad
+    # An all-good population is deterministic. Its one-item case cannot use
+    # the shifted moment identity, which would require an empty population.
+    if population > 0 and ngood == population and nbad == 0 and n == draws and 0 <= draws <= population:
+        return np.minimum(d, draws)
     k = np.floor(d)
     rv = stats.hypergeom(population, good, draws)
     moment = (
